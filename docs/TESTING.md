@@ -48,13 +48,16 @@ botones, que se pulsan con la cruceta/botones o tocándolos con el lápiz. La ap
 3. **Descargar (X para Luma3DS, L para GodMode9).** Abajo sale una barra de progreso con
    `Downloading GodMode9… 1.2 / 3.4 MB`; mientras dura, los cuatro botones salen apagados. Al final la
    tarjeta pasa a `Downloaded` (azul) con `Downloaded and verified in tmp/` y una marca verde, y abajo sale
-   `… files downloaded and verified in sdmc:/3ds/firmsync/tmp/…`.
+   `GodMode9 v2.2.3: 28 files downloaded and verified.` (la ruta completa va al log).
    - PASS, mirándolo en el PC:
      - `tmp/Luma3DSv13.5.zip` con SHA-256 `c2b701143beaf4efd30794839d0802b58ea3d06355580485485bfe6806a0e2a3`
      - `tmp/luma-v13.5/boot.firm`, `boot.3dsx`, `config/ssl/cacert.pem`
      - `tmp/GodMode9-v2.2.3-20260331144941.zip` con SHA-256 `3673b86240efa4b47769d2d22e1c9e234a906c40163ed54c821164143501beca`
      - `tmp/gm9-v2.2.3/GodMode9.firm`, `GodMode9.firm.sha` y la carpeta `gm9/` (26 archivos)
    - Si un componente ya está al día, su botón de descarga está apagado.
+   - Si GitHub publica una versión con una etiqueta que la app no entiende, la tarjeta dice
+     `Unknown version` (`Versión desconocida`) y el botón de descarga sigue activo: solo descarga a
+     `tmp/`; preguntar antes de instalar una versión así es del hito 5.
 4. **Registro (SELECT).** Se ven las últimas líneas del log en la pantalla de arriba; cruceta o lápiz
    desplazan y B vuelve.
 5. **Idioma (R o tocar `EN | ES`).** Toda la pantalla pasa a español y abajo sale «Idioma: español.».

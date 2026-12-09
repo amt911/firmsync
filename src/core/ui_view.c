@@ -36,7 +36,7 @@ static const char *status_text(const fs_uv_comp *c, fs_lang lang)
     case FS_UV_DOWNLOADED:
         return FS_TR(lang, "Downloaded", "Descargada");
     case FS_UV_ERROR:
-        return "Error";
+        return FS_TR(lang, "Error", "Error");
     case FS_UV_UNKNOWN:
     default:
         return FS_TR(lang, "Not checked", "Sin comprobar");
@@ -90,7 +90,7 @@ static void fill_card(fs_ui_card *card, const fs_uv_comp *c, fs_lang lang, const
 
     /* The note stays empty until milestone 6 has a real CTRNAND comparison to show. */
     if (on && c->status == FS_UV_ERROR) {
-        PUT(card->note, has(c->error) ? c->error : "Error");
+        PUT(card->note, has(c->error) ? c->error : FS_TR(lang, "Error", "Error"));
         card->note_ok = false;
     } else if (on && c->status == FS_UV_DOWNLOADED) {
         PUT(card->note, FS_TR(lang, "Downloaded and verified in tmp/", "Descargado y verificado en tmp/"));

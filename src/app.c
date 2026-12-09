@@ -343,8 +343,9 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return fail(app, c, err);
     }
     c->status = FS_CS_DOWNLOADED;
-    say(app, false, FS_TR(app->lang, "%s %s: %d files downloaded and verified in %s", "%s %s: %d archivos descargados y verificados en %s"), c->name,
-        c->latest.tag, c->files, c->tmp_dir);
+    say(app, false, FS_TR(app->lang, "%s %s: %d files downloaded and verified.", "%s %s: %d archivos descargados y verificados."), c->name,
+        c->latest.tag, c->files); /* the screen's one line stays short; the full path goes to the log */
+    fs_log(FS_TR(app->lang, "%s: files kept in %s", "%s: archivos guardados en %s"), c->name, c->tmp_dir);
     return true;
 }
 

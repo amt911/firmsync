@@ -302,8 +302,7 @@ static void begin_busy(session *s, const char *msg, int permille)
     s->busy = true;
     s->busy_msg = msg;
     s->permille = permille;
-    s->label[0] = '\0';
-    present(s);
+    present(s); /* the caller sets s->label first, so this first frame is not empty */
 }
 
 static void end_busy(session *s)
@@ -360,9 +359,9 @@ static void ui_check(session *s)
 static void ui_download(session *s, int i)
 {
     progress_ctx p = {s, s->app->comps[i].name, 0};
+    snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
     begin_busy(s, FS_TR(s->app->lang, "Downloading from GitHub. Do not turn off the console.",
                         "Descargando de GitHub. No apagues la consola."), 0);
-    snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
     fs_app_download(s->app, i, on_ui_progress, &p);
     end_busy(s);
 }
@@ -392,6 +391,13 @@ static void ui_log(session *s)
     fs_log_free_lines(lines, n);
 }
 
+/* Keys pressed during a blocking call would show up as fresh presses on the next scan (a mashed A
+ * would start a second check, START could exit right after a download): read them and drop them. */
+static void discard_input(void)
+{
+    hidScanInput();
+}
+
 static void run_ui(fs_ui *ui, fs_app *app)
 {
     session s;
@@ -402,7 +408,9 @@ static void run_ui(fs_ui *ui, fs_app *app)
     Result rc = ptmuInit();
     s.ptmu = R_SUCCEEDED(rc);
     if (!s.ptmu) {
-        fs_log("WARN ptmuInit 0x%08lX: no battery information", (unsigned long)rc);
+        fs_log(FS_TR(app->lang, "WARN ptmuInit 0x%08lX: no battery information",
+                     "AVISO ptmuInit 0x%08lX: sin información de la batería"),
+               (unsigned long)rc);
     }
     sys_refresh(&s);
     present(&s);
@@ -412,6 +420,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
      * input, for emulator runs that cannot press buttons. Never in a release build. */
     ui_check(&s);
     ui_download_pending(&s);
+    discard_input();
 #endif
 
     bool exiting = false;
@@ -434,18 +443,23 @@ static void run_ui(fs_ui *ui, fs_app *app)
             break;
         case FS_UI_ACT_LOG:
             ui_log(&s);
+            discard_input();
             break;
         case FS_UI_ACT_TOGGLE_LANG:
             fs_app_set_language(app, app->lang == FS_LANG_ES ? FS_LANG_EN : FS_LANG_ES);
+            discard_input();
             break;
         case FS_UI_ACT_CHECK:
             ui_check(&s);
+            discard_input();
             break;
         case FS_UI_ACT_UPDATE_LUMA:
             ui_download(&s, 0);
+            discard_input();
             break;
         case FS_UI_ACT_UPDATE_GM9:
             ui_download(&s, 1);
+            discard_input();
             break;
         case FS_UI_ACT_SYNC_CTRNAND: /* disabled until milestone 6: fs_ui_poll never returns it */
         case FS_UI_ACT_NONE:
@@ -480,7 +494,9 @@ int main(void)
         run_ui(ui, &app);
         fs_ui_exit(ui);
     } else {
-        fs_log("ERROR graphical interface did not start (%s): using the text console", why);
+        fs_log(FS_TR(app.lang, "ERROR graphical interface did not start (%s): using the text console",
+                     "ERROR la interfaz gráfica no arrancó (%s): se usa la consola de texto"),
+               why);
         run_console(&app);
     }
 

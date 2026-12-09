@@ -363,10 +363,10 @@ static void test_truncation(void)
         for (size_t i = 0; i + 1 < n; i += 2)
             CHECK((unsigned char)texts[t][i] == 0xC3 && (unsigned char)texts[t][i + 1] == 0xA9);
     }
-    /* footer made of a long thing is cut too */
+    /* footer with the largest numbers: exact, hand-written (it fits; nothing is cut or overflows) */
     v.rate_remaining = 2147483647;
     v.minutes_since_check = 2147483647;
-    CHECK(strlen(build(&v).footer) < sizeof(m.footer));
+    CHECK_EQ_STR(build(&v).footer, "Checked 35791394 h ago  —  GitHub: 2147483647 requests left");
 }
 
 static void test_control_characters_become_spaces(void)
