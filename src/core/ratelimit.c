@@ -1,6 +1,7 @@
 #include "core/ratelimit.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char lower(char c)
@@ -107,8 +108,14 @@ int64_t fs_rate_limit_wait(int64_t reset_epoch, int64_t server_epoch)
 
 void fs_rate_limit_message(int64_t wait_s, int local_hour, int local_min, fs_lang lang, char *buf, size_t n)
 {
-    const char *head = FS_TR(lang, "GitHub request limit reached. Try again in",
-                             "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en");
+    fs_rate_limit_message_for("GitHub", wait_s, local_hour, local_min, lang, buf, n);
+}
+
+void fs_rate_limit_message_for(const char *site, int64_t wait_s, int local_hour, int local_min, fs_lang lang, char *buf,
+                               size_t n)
+{
+    char head[120];
+    snprintf(head, sizeof(head), FS_TR(lang, "%s request limit reached. Try again in", "Límite de consultas a %s alcanzado. Vuelve a intentarlo en"), site);
     if (wait_s < 60) {
         snprintf(buf, n, "%s %s", head, FS_TR(lang, "less than a minute.", "menos de un minuto."));
         return;
@@ -132,4 +139,86 @@ bool fs_rate_limit_hit(long status, const char *remaining, bool has_retry_after)
         return false;
     }
     return has_retry_after || (remaining != NULL && strcmp(remaining, "0") == 0);
+}
+
+static bool number(const char *s, long *out)
+{
+    char *end = NULL;
+    if (s == NULL || *s < '0' || *s > '9') {
+        return false;
+    }
+    long v = strtol(s, &end, 10);
+    if (end == s || *end != '\0' || v < 0) {
+        return false;
+    }
+    *out = v;
+    return true;
+}
+
+/* `ratelimit: "baseline";r=1999;t=600` -> r and t (t optional). */
+static bool read_ietf(const char *value, fs_rate_info *out)
+{
+    const char *r = strstr(value, ";r=");
+    if (r == NULL) {
+        return false;
+    }
+    char num[24];
+    size_t n = strcspn(r + 3, ";");
+    if (n == 0 || n >= sizeof(num)) {
+        return false;
+    }
+    memcpy(num, r + 3, n);
+    num[n] = '\0';
+    long left, t;
+    if (!number(num, &left)) {
+        return false;
+    }
+    out->remaining = left;
+    out->wait_s = -1;
+    const char *tp = strstr(value, ";t=");
+    if (tp != NULL) {
+        n = strcspn(tp + 3, ";");
+        if (n > 0 && n < sizeof(num)) {
+            memcpy(num, tp + 3, n);
+            num[n] = '\0';
+            if (number(num, &t)) {
+                out->wait_s = t;
+            }
+        }
+    }
+    return true;
+}
+
+bool fs_rate_limit_read(const char *headers, fs_source_kind kind, fs_rate_info *out)
+{
+    char left[24], reset[24], date[48], retry[16], ietf[96];
+    long remaining = 0;
+    out->remaining = -1; /* unknown */
+    out->wait_s = -1;
+    out->retry_after = false;
+    if (headers == NULL || kind == FS_SRC_UDB) {
+        return false;
+    }
+    out->retry_after = fs_http_header(headers, "retry-after", retry, sizeof(retry));
+    if (kind == FS_SRC_CODEBERG) {
+        return fs_http_header(headers, "ratelimit", ietf, sizeof(ietf)) && read_ietf(ietf, out);
+    }
+    bool github = kind == FS_SRC_GITHUB;
+    if (!fs_http_header(headers, github ? "x-ratelimit-remaining" : "ratelimit-remaining", left, sizeof(left)) ||
+        !number(left, &remaining)) {
+        return false;
+    }
+    out->remaining = remaining;
+    int64_t server = 0;
+    if (fs_http_header(headers, github ? "x-ratelimit-reset" : "ratelimit-reset", reset, sizeof(reset)) &&
+        fs_http_header(headers, "date", date, sizeof(date)) && fs_http_parse_date(date, &server)) {
+        out->wait_s = fs_rate_limit_wait(strtoll(reset, NULL, 10), server);
+    }
+    return true;
+}
+
+bool fs_rate_info_limited(long status, const fs_rate_info *info)
+{
+    return fs_rate_limit_hit(status, info->remaining == 0 ? "0" : NULL,
+                             info->retry_after);
 }

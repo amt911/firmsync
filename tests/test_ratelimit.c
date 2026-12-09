@@ -3,6 +3,7 @@
 #include "check.h"
 #include "core/i18n.h"
 #include "core/ratelimit.h"
+#include "core/source.h"
 
 static void check_date(const char *s, bool ok, int64_t expected)
 {
@@ -103,11 +104,77 @@ static void test_is_rate_limited(void)
     CHECK(!fs_rate_limit_hit(500, "0", false));
 }
 
+/* The real headers of each site (docs/RESEARCH.md § Apps: fuentes). */
+static void test_per_source_headers(void)
+{
+    fs_rate_info i;
+    const char *github = "HTTP/2 403 \r\ndate: Wed, 09 Dec 2026 20:09:17 GMT\r\nx-ratelimit-limit: 60\r\n"
+                         "x-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1796847000\r\n";
+    CHECK(fs_rate_limit_read(github, FS_SRC_GITHUB, &i));
+    CHECK_EQ_INT(i.remaining, 0);
+    CHECK_EQ_INT(i.wait_s, 43);
+    CHECK(!i.retry_after);
+    CHECK(fs_rate_info_limited(403, &i));
+    CHECK(!fs_rate_info_limited(404, &i));
+
+    const char *gitlab = "HTTP/2 200 \r\ndate: Wed, 09 Dec 2026 20:09:17 GMT\r\nratelimit-limit: 500\r\n"
+                         "ratelimit-name: throttle_unauthenticated_api\r\nratelimit-observed: 1\r\n"
+                         "ratelimit-remaining: 499\r\nratelimit-reset: 1796847000\r\n";
+    CHECK(fs_rate_limit_read(gitlab, FS_SRC_GITLAB, &i));
+    CHECK_EQ_INT(i.remaining, 499);
+    CHECK_EQ_INT(i.wait_s, 43);
+    CHECK(!fs_rate_info_limited(403, &i)); /* 499 left: a 403 is not the limit */
+    CHECK(fs_rate_info_limited(429, &i));
+    CHECK(!fs_rate_limit_read(gitlab, FS_SRC_GITHUB, &i)); /* GitLab's headers are not GitHub's */
+
+    const char *codeberg = "HTTP/2 200\r\nratelimit-policy: \"baseline\";q=2000;w=600\r\n"
+                           "ratelimit: \"baseline\";r=1999;t=600\r\n";
+    CHECK(fs_rate_limit_read(codeberg, FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.remaining, 1999);
+    CHECK_EQ_INT(i.wait_s, 600);
+    CHECK(!fs_rate_info_limited(403, &i));
+    const char *cb_out = "HTTP/2 429\r\nratelimit: \"baseline\";r=0;t=87\r\nretry-after: 87\r\n";
+    CHECK(fs_rate_limit_read(cb_out, FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.remaining, 0);
+    CHECK_EQ_INT(i.wait_s, 87);
+    CHECK(i.retry_after);
+    CHECK(fs_rate_info_limited(429, &i));
+    CHECK(fs_rate_info_limited(403, &i)); /* exhausted, whatever the status the site picked */
+    CHECK(fs_rate_limit_read("HTTP/2 200\r\nratelimit: \"baseline\";r=7\r\n", FS_SRC_CODEBERG, &i)); /* no t= */
+    CHECK_EQ_INT(i.remaining, 7);
+    CHECK_EQ_INT(i.wait_s, -1);
+    CHECK(!fs_rate_limit_read("HTTP/2 200\r\nratelimit: nonsense\r\n", FS_SRC_CODEBERG, &i));
+    CHECK(!fs_rate_limit_read("HTTP/2 200\r\nratelimit: \"baseline\";r=x;t=1\r\n", FS_SRC_CODEBERG, &i));
+    CHECK(!fs_rate_limit_read("HTTP/2 200\r\n", FS_SRC_CODEBERG, &i));
+    CHECK(!fs_rate_limit_read(NULL, FS_SRC_CODEBERG, &i));
+    /* Universal-DB is a static file: no limit headers are read, whatever is there */
+    CHECK(!fs_rate_limit_read(gitlab, FS_SRC_UDB, &i));
+    /* without a Date header the wait is unknown */
+    CHECK(fs_rate_limit_read("HTTP/2 403\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1796847000\r\n", FS_SRC_GITHUB, &i));
+    CHECK_EQ_INT(i.wait_s, -1);
+    /* a plain 403 with limit left, or no headers at all, is not "limited" */
+    CHECK(fs_rate_limit_read("HTTP/2 403\r\nx-ratelimit-remaining: 12\r\n", FS_SRC_GITHUB, &i));
+    CHECK(!fs_rate_info_limited(403, &i));
+    CHECK(fs_rate_limit_read("HTTP/2 403\r\nx-ratelimit-remaining: 12\r\nretry-after: 5\r\n", FS_SRC_GITHUB, &i));
+    CHECK(fs_rate_info_limited(403, &i));
+}
+
+static void test_message_site(void)
+{
+    char m[200];
+    fs_rate_limit_message_for("GitLab", 1405, -1, -1, FS_LANG_EN, m, sizeof(m));
+    CHECK_EQ_STR(m, "GitLab request limit reached. Try again in 24 min.");
+    fs_rate_limit_message_for("Codeberg", 30, -1, -1, FS_LANG_ES, m, sizeof(m));
+    CHECK_EQ_STR(m, "Límite de consultas a Codeberg alcanzado. Vuelve a intentarlo en menos de un minuto.");
+}
+
 int main(void)
 {
     test_dates();
     test_headers();
     test_wait_and_message();
     test_is_rate_limited();
+    test_per_source_headers();
+    test_message_site();
     return CHECK_DONE();
 }
