@@ -7,15 +7,17 @@ static char lower(char c)
     return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
 }
 
-/* GitHub owner and repo names ignore case. */
-static bool same_repo(const char *a, const char *b)
+bool fs_app_is_running_binary(const char *app_path, const char *self)
 {
-    for (; *a && *b; a++, b++) {
-        if (lower(*a) != lower(*b)) {
+    if (app_path == NULL || self == NULL || self[0] == '\0') {
+        return false;
+    }
+    for (; *app_path && *self; app_path++, self++) {
+        if (lower(*app_path) != lower(*self)) {
             return false;
         }
     }
-    return *a == *b;
+    return *app_path == *self;
 }
 
 fs_app_status fs_app_status_of(const fs_app_entry_t *app, bool present, const uint8_t file_sha256[FS_SHA256_SIZE],
@@ -29,7 +31,7 @@ fs_app_status fs_app_status_of(const fs_app_entry_t *app, bool present, const ui
     } else if (latest->has_digest && memcmp(latest->asset_sha256, file_sha256, FS_SHA256_SIZE) == 0) {
         s = FS_APP_UP_TO_DATE; /* the very bytes of the latest release */
         tag = latest->tag;
-    } else if (r != NULL && same_repo(r->repo, app->repo) && memcmp(r->sha256, file_sha256, FS_SHA256_SIZE) == 0) {
+    } else if (r != NULL && fs_github_repo_equal(r->repo, app->repo) && memcmp(r->sha256, file_sha256, FS_SHA256_SIZE) == 0) {
         tag = r->tag;
         fs_version_t installed;
         if (strcmp(r->tag, latest->tag) == 0) {

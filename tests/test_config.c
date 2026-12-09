@@ -372,6 +372,31 @@ static const char *anemone_plus(const char *lines)
     return buf;
 }
 
+/* The same rules, asked of one app at install time (after apps.ini has loaded). */
+static void test_app_destination_recheck(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse_apps(ANEMONE, &cfg, &err));
+    CHECK(fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    strcpy(cfg.apps[0].path, cfg.luma.sd_path);
+    CHECK(!fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    CHECK(strstr(err.message, "name the same file") != NULL);
+    strcpy(cfg.apps[0].path, "sdmc:/3ds/firmsync/state.json");
+    CHECK(!fs_config_check_app_destination(&cfg, 0, FS_LANG_ES, &err));
+    CHECK(strstr(err.message, "carpeta de FirmSync") != NULL);
+    strcpy(cfg.apps[0].path, "sdmc:/gm9/scripts/x.3dsx");
+    CHECK(!fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    CHECK(strstr(err.message, "gm9_folder_path") != NULL);
+    cfg.napps = 2;
+    cfg.apps[1] = cfg.apps[0];
+    strcpy(cfg.apps[0].path, "sdmc:/3ds/A.3dsx");
+    strcpy(cfg.apps[1].path, "sdmc:/3ds/a.3dsx");
+    CHECK(fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    CHECK(!fs_config_check_app_destination(&cfg, 1, FS_LANG_EN, &err));
+    CHECK(!fs_config_check_app_destination(&cfg, 2, FS_LANG_EN, &err)); /* out of range */
+}
+
 static void test_apps(void)
 {
     static fs_config_t cfg, defaults;
@@ -585,6 +610,7 @@ int main(void)
     test_set_language();
     test_failure_leaves_nothing_enabled();
     test_apps();
+    test_app_destination_recheck();
     test_app_errors();
     test_app_destination_conflicts();
     test_app_messages();

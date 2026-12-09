@@ -256,6 +256,17 @@ static void test_repo_and_pattern(void)
     CHECK(!fs_github_asset_pattern_valid("\xc3\xa9.3dsx"));
 }
 
+static void test_repo_equal(void)
+{
+    CHECK(fs_github_repo_equal("astronautlevel2/Anemone3DS", "astronautlevel2/Anemone3DS"));
+    CHECK(fs_github_repo_equal("AstronautLevel2/anemone3ds", "astronautlevel2/Anemone3DS"));
+    CHECK(!fs_github_repo_equal("astronautlevel2/Anemone3DS", "astronautlevel2/Anemone3D"));
+    CHECK(!fs_github_repo_equal("astronautlevel2/Anemone3D", "astronautlevel2/Anemone3DS"));
+    CHECK(!fs_github_repo_equal("a/b", "a/c"));
+    CHECK(!fs_github_repo_equal(NULL, "a/b"));
+    CHECK(!fs_github_repo_equal("a/b", NULL));
+}
+
 int main(void)
 {
     test_real_latest();
@@ -265,5 +276,6 @@ int main(void)
     test_glob_and_digest();
     test_messages();
     test_repo_and_pattern();
+    test_repo_equal();
     return CHECK_DONE();
 }

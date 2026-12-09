@@ -7,7 +7,6 @@
 #include "core/ui_layout.h"
 #include "core/ui_text.h"
 
-#define FS_STATE_TAG_MAX_FOR_VIEW 128
 #define DASH "—"
 
 /* Copies s (NULL = "") into a fixed buffer: control characters become spaces, the cut is on a
@@ -133,8 +132,6 @@ static void fill_app_rows(fs_ui_model *m, const fs_ui_view *v)
         const char *pill;
         PUT(r->name, a->name);
         r->dimmed = !a->enabled;
-        char inst[FS_STATE_TAG_MAX_FOR_VIEW];
-        snprintf(inst, sizeof(inst), "%s", !a->present ? DASH : (has(a->installed_tag) ? a->installed_tag : "?"));
         if (!a->enabled) {
             r->status = FS_UI_UNKNOWN;
             pill = FS_TR(l, "Disabled", "Desactivado");
@@ -167,12 +164,16 @@ static void fill_app_rows(fs_ui_model *m, const fs_ui_view *v)
                 pill = FS_TR(l, "Not checked", "Sin comprobar");
                 break;
             }
+            const char *lbl_inst = FS_TR(l, "Installed", "Instalada"), *lbl_latest = FS_TR(l, "Latest", "Última");
             if (a->status == FS_UV_APP_ERROR)
                 PUT(r->versions, has(a->error) ? a->error : FS_TR(l, "Error", "Error"));
-            else if (a->status != FS_UV_APP_UNCHECKED && has(a->latest_tag))
-                PUTF(r->versions, "%s → %s", inst, a->latest_tag);
+            else if (a->status == FS_UV_APP_UNCHECKED || !has(a->latest_tag))
+                PUT(r->versions, "");
+            else if (!a->present)
+                PUTF(r->versions, "%s %s", lbl_latest, a->latest_tag);
             else
-                PUT(r->versions, inst);
+                PUTF(r->versions, "%s %s · %s %s", lbl_inst, has(a->installed_tag) ? a->installed_tag : "?", lbl_latest,
+                     a->latest_tag);
         }
         PUT(r->status_text, pill);
     }

@@ -304,40 +304,51 @@ static bool check_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_e
     return true;
 }
 
-/* An app's file may not be one Luma, GodMode9 or another app owns, nor sit in gm9/ or FirmSync's folder. */
-static bool check_app_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
+/* An app's file may not be one Luma, GodMode9 or an earlier app owns, nor sit in gm9/ or FirmSync's folder. */
+bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang lang, fs_config_error_t *err)
 {
+    if (a >= cfg->napps) {
+        return fail(err, 0, "%s", FS_TR(lang, "no such app", "esa app no existe"));
+    }
     named_file files[NFILES];
     config_files(cfg, files);
     const size_t nfiles = NFILES;
+    const fs_app_entry_t *app = &cfg->apps[a];
+    for (size_t i = 0; i < nfiles; i++) {
+        if (same_file(app->path, files[i].path)) {
+            return fail(err, 0,
+                        FS_TR(lang, "%s and [%s] path name the same file (%s)", "%s y [%s] path apuntan al mismo archivo (%s)"),
+                        files[i].name, app->name, app->path);
+        }
+    }
+    for (size_t b = 0; b < a; b++) {
+        if (same_file(app->path, cfg->apps[b].path)) {
+            return fail(err, 0,
+                        FS_TR(lang, "[%s] path and [%s] path name the same file (%s)",
+                              "[%s] path y [%s] path apuntan al mismo archivo (%s)"),
+                        cfg->apps[b].name, app->name, app->path);
+        }
+    }
+    if (inside_folder(app->path, cfg->gm9.gm9_folder_path)) {
+        return fail(err, 0,
+                    FS_TR(lang, "[%s] path (%s) is inside [godmode9] gm9_folder_path (%s)",
+                          "[%s] path (%s) está dentro de [godmode9] gm9_folder_path (%s)"),
+                    app->name, app->path, cfg->gm9.gm9_folder_path);
+    }
+    if (inside_folder(app->path, FIRMSYNC_DIR)) {
+        return fail(err, 0,
+                    FS_TR(lang, "[%s] path (%s) is inside " FIRMSYNC_DIR ", FirmSync's own folder",
+                          "[%s] path (%s) está dentro de " FIRMSYNC_DIR ", la carpeta de FirmSync"),
+                    app->name, app->path);
+    }
+    return true;
+}
+
+static bool check_app_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
+{
     for (size_t a = 0; a < cfg->napps; a++) {
-        const fs_app_entry_t *app = &cfg->apps[a];
-        for (size_t i = 0; i < nfiles; i++) {
-            if (same_file(app->path, files[i].path)) {
-                return fail(err, 0,
-                            FS_TR(lang, "%s and [%s] path name the same file (%s)", "%s y [%s] path apuntan al mismo archivo (%s)"),
-                            files[i].name, app->name, app->path);
-            }
-        }
-        for (size_t b = 0; b < a; b++) {
-            if (same_file(app->path, cfg->apps[b].path)) {
-                return fail(err, 0,
-                            FS_TR(lang, "[%s] path and [%s] path name the same file (%s)",
-                                  "[%s] path y [%s] path apuntan al mismo archivo (%s)"),
-                            cfg->apps[b].name, app->name, app->path);
-            }
-        }
-        if (inside_folder(app->path, cfg->gm9.gm9_folder_path)) {
-            return fail(err, 0,
-                        FS_TR(lang, "[%s] path (%s) is inside [godmode9] gm9_folder_path (%s)",
-                              "[%s] path (%s) está dentro de [godmode9] gm9_folder_path (%s)"),
-                        app->name, app->path, cfg->gm9.gm9_folder_path);
-        }
-        if (inside_folder(app->path, FIRMSYNC_DIR)) {
-            return fail(err, 0,
-                        FS_TR(lang, "[%s] path (%s) is inside " FIRMSYNC_DIR ", FirmSync's own folder",
-                              "[%s] path (%s) está dentro de " FIRMSYNC_DIR ", la carpeta de FirmSync"),
-                        app->name, app->path);
+        if (!fs_config_check_app_destination(cfg, a, lang, err)) {
+            return false;
         }
     }
     return true;

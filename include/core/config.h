@@ -66,6 +66,10 @@ bool fs_config_parse(const char *text, size_t len, fs_lang lang, fs_config_t *cf
  * an app's path may not be a file Luma or GodMode9 own (nor another app's, nor inside gm9/ or
  * sdmc:/3ds/firmsync/). On false, `err` says where and why and `cfg` has no apps; the config.ini
  * settings are left as they were. */
+/* The destination rules of apps.ini for app `a` alone (not a file Luma/GodMode9 or an earlier app owns, not
+ * inside gm9_folder_path or sdmc:/3ds/firmsync/): used on load and again right before an install. */
+bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang lang, fs_config_error_t *err);
+
 bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err);
 
 /* The language a config.ini asks for, read leniently (the rest of the file may be broken): Spanish

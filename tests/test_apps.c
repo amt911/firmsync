@@ -155,6 +155,18 @@ static void test_messages(void)
     CHECK_EQ_STR(fs_app_status_message(FS_APP_UNKNOWN_VERSION, FS_LANG_ES), "Versión desconocida");
 }
 
+static void test_running_binary(void)
+{
+    CHECK(fs_app_is_running_binary("sdmc:/3ds/FirmSync.3dsx", "sdmc:/3ds/FirmSync.3dsx"));
+    CHECK(fs_app_is_running_binary("sdmc:/3ds/firmsync.3dsx", "sdmc:/3ds/FirmSync.3dsx"));
+    CHECK(!fs_app_is_running_binary("sdmc:/3ds/Anemone3DS.3dsx", "sdmc:/3ds/FirmSync.3dsx"));
+    CHECK(!fs_app_is_running_binary("sdmc:/3ds/FirmSync.3dsx", "sdmc:/3ds/FirmSync.3ds"));
+    CHECK(!fs_app_is_running_binary("sdmc:/3ds/FirmSync.3dsx", ""));
+    CHECK(!fs_app_is_running_binary("sdmc:/3ds/FirmSync.3dsx", NULL));
+    CHECK(!fs_app_is_running_binary("sdmc:/3ds/FirmSync.3dsx", "/3ds/FirmSync.3dsx"));
+    CHECK(!fs_app_is_running_binary(NULL, "sdmc:/3ds/FirmSync.3dsx"));
+}
+
 int main(void)
 {
     test_not_installed();
@@ -162,5 +174,6 @@ int main(void)
     test_record();
     test_record_does_not_apply();
     test_messages();
+    test_running_binary();
     return CHECK_DONE();
 }

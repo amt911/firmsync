@@ -56,6 +56,9 @@ bool fs_glob_match(const char *pattern, const char *name);
  * not "." or ".."). It goes into the API URL, so nothing else passes. */
 bool fs_github_repo_valid(const char *repo);
 
+/* Two "owner/name" strings name the same GitHub repo (GitHub ignores case). False for NULL. */
+bool fs_github_repo_equal(const char *a, const char *b);
+
 /* An asset name pattern from config.ini: 1-127 bytes of A-Z a-z 0-9 . _ - and '*', not starting
  * with '.', no "..": what safe asset names are made of, plus the wildcard. */
 bool fs_github_asset_pattern_valid(const char *pattern);

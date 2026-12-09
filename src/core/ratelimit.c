@@ -122,3 +122,14 @@ void fs_rate_limit_message(int64_t wait_s, int local_hour, int local_min, fs_lan
     snprintf(buf, n, "%s %ld min (%s %02ld:%02ld).", head, minutes, FS_TR(lang, "around", "hacia las"), at / 60,
              at % 60);
 }
+
+bool fs_rate_limit_hit(long status, const char *remaining, bool has_retry_after)
+{
+    if (status == 429) {
+        return true;
+    }
+    if (status != 403) {
+        return false;
+    }
+    return has_retry_after || (remaining != NULL && strcmp(remaining, "0") == 0);
+}

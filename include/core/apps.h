@@ -25,6 +25,10 @@ typedef enum {
 fs_app_status fs_app_status_of(const fs_app_entry_t *app, bool present, const uint8_t file_sha256[FS_SHA256_SIZE],
                                const fs_state_t *st, const fs_release_t *latest, const char **installed_tag);
 
+/* The app's file is the FirmSync binary that is running (argv[0], an sdmc:/ path): installing over it
+ * would replace the program in use. Case-insensitive; false when `self` is NULL or empty. */
+bool fs_app_is_running_binary(const char *app_path, const char *self);
+
 const char *fs_app_status_message(fs_app_status s, fs_lang lang);
 
 #endif

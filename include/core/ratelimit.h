@@ -13,6 +13,10 @@
  * trimmed. False if absent or longer than n - 1. */
 bool fs_http_header(const char *headers, const char *name, char *out, size_t n);
 
+/* Does this HTTP answer mean "rate limited"? 429 always; 403 only with X-RateLimit-Remaining 0 or a
+ * Retry-After header (`remaining` is the header value or NULL). Any other 403 is a plain refusal. */
+bool fs_rate_limit_hit(long status, const char *remaining, bool has_retry_after);
+
 /* IMF-fixdate, e.g. "Wed, 09 Dec 2026 10:43:46 GMT" -> seconds since 1970 (UTC). */
 bool fs_http_parse_date(const char *s, int64_t *epoch);
 

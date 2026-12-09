@@ -88,10 +88,26 @@ static void test_wait_and_message(void)
     CHECK_EQ_STR(m, "GitHub request limit reached. Try again in less than a minute.");
 }
 
+static void test_is_rate_limited(void)
+{
+    CHECK(fs_rate_limit_hit(429, NULL, false));
+    CHECK(fs_rate_limit_hit(429, "5", false));
+    CHECK(fs_rate_limit_hit(403, "0", false));
+    CHECK(fs_rate_limit_hit(403, NULL, true));  /* Retry-After on a 403 */
+    CHECK(fs_rate_limit_hit(403, "12", true));
+    CHECK(!fs_rate_limit_hit(403, NULL, false)); /* a plain forbidden: not a limit */
+    CHECK(!fs_rate_limit_hit(403, "12", false));
+    CHECK(!fs_rate_limit_hit(403, "", false));
+    CHECK(!fs_rate_limit_hit(404, "0", true));
+    CHECK(!fs_rate_limit_hit(200, "0", true));
+    CHECK(!fs_rate_limit_hit(500, "0", false));
+}
+
 int main(void)
 {
     test_dates();
     test_headers();
     test_wait_and_message();
+    test_is_rate_limited();
     return CHECK_DONE();
 }

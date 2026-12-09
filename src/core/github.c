@@ -242,3 +242,21 @@ const char *fs_github_result_message(fs_github_result r, fs_lang lang)
     }
     return FS_TR(lang, "Unknown error with GitHub.", "Error desconocido con GitHub.");
 }
+
+static char repo_lower(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+bool fs_github_repo_equal(const char *a, const char *b)
+{
+    if (a == NULL || b == NULL) {
+        return false;
+    }
+    for (; *a != '\0' && *b != '\0'; a++, b++) {
+        if (repo_lower(*a) != repo_lower(*b)) {
+            return false;
+        }
+    }
+    return *a == *b;
+}
