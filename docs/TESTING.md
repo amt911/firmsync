@@ -24,16 +24,20 @@ Esta versión solo lee la consola y escribe dentro de `sdmc:/3ds/firmsync/`. No 
 **Instalar:** copia `FirmSync.3dsx` (de la release o de los *artifacts* del PR) a `sdmc:/3ds/` y
 ábrelo desde el Homebrew Launcher; o instala `FirmSync.cia` con FBI y ábrelo desde el menú HOME.
 
-1. **Arranque.** Arriba sale `FirmSync v…`, la versión de Luma en ejecución (p. ej. `v13.5.0`) y, por
-   componente, la versión que hay en la SD (o «no encontrada»).
-   - PASS: se crea `sdmc:/3ds/firmsync/config.ini` con los valores por defecto y `log.txt` empieza
-     por «FirmSync arranca».
-2. **Comprobar (A).** Sale «Comprobando...» y después, para Luma3DS y GodMode9, la última versión
-   (hoy `v13.5` y `v2.2.3`), el estado y cuántas consultas a GitHub quedan.
+La app sale **en inglés** por defecto; **R** la cambia a español (y vuelta) y lo guarda en
+`config.ini`. Los textos de abajo son los de la pantalla en inglés, con el español entre paréntesis.
+
+1. **Arranque.** Arriba sale `FirmSync v…`, `Running Luma3DS: v13.5.0` (o la que tengas) y, por
+   componente, la versión que hay en la SD (o `not found`).
+   - PASS: se crea `sdmc:/3ds/firmsync/config.ini` con los valores por defecto (`language = en`) y
+     `log.txt` empieza por `FirmSync starts`.
+2. **Comprobar (A).** Sale `Checking...` y después, para Luma3DS y GodMode9, la última versión
+   (hoy `v13.5` y `v2.2.3`), el estado (`update available` / `up to date`) y cuántas consultas a
+   GitHub quedan.
    - PASS: versiones correctas; en el log, una línea por componente.
    - Si sale un error de red o de certificados, apunta el texto exacto: es lo que más me interesa.
-3. **Descargar (B).** Para cada componente con actualización: barra de progreso y al final «N
-   archivos descargados y verificados en sdmc:/3ds/firmsync/tmp/…».
+3. **Descargar (B).** Para cada componente con actualización: `Downloading... N %` y al final
+   `… files downloaded and verified in sdmc:/3ds/firmsync/tmp/…`.
    - PASS, mirándolo en el PC:
      - `tmp/Luma3DSv13.5.zip` con SHA-256 `c2b701143beaf4efd30794839d0802b58ea3d06355580485485bfe6806a0e2a3`
      - `tmp/luma-v13.5/boot.firm`, `boot.3dsx`, `config/ssl/cacert.pem`
@@ -41,9 +45,12 @@ Esta versión solo lee la consola y escribe dentro de `sdmc:/3ds/firmsync/`. No 
      - `tmp/gm9-v2.2.3/GodMode9.firm`, `GodMode9.firm.sha` y la carpeta `gm9/` (26 archivos)
    - Si un componente ya está al día, B no lo descarga.
 4. **Registro (SELECT).** Se ven las últimas líneas del log; B vuelve.
-5. **Nada fuera de su carpeta.** En el PC: `boot.firm`, `luma/payloads/` y `gm9/` de la SD siguen
+5. **Idioma (R).** Pulsa R: toda la pantalla pasa a español y abajo sale «Idioma: español.». Sal con
+   START y vuelve a abrir la app: sigue en español, y `config.ini` tiene `language = es` (el resto
+   del archivo igual; queda un `config.ini.bak` con el anterior). R otra vez vuelve al inglés.
+6. **Nada fuera de su carpeta.** En el PC: `boot.firm`, `luma/payloads/` y `gm9/` de la SD siguen
    igual que antes (mismo tamaño y fecha).
-6. **Sin red.** Activa el modo avión (o apaga el router) y pulsa A: tiene que salir un error de red
+7. **Sin red.** Activa el modo avión (o apaga el router) y pulsa A: tiene que salir un error de red
    claro, sin colgarse. START sale de la app.
 
 Qué me mandas: el resultado de cada paso (PASS o lo que viste) y `sdmc:/3ds/firmsync/log.txt`.

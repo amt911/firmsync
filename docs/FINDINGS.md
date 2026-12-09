@@ -122,3 +122,17 @@ the container's process sits in `.../user.slice/libpod-<id>.scope`, outside it.
 **Why it isn't obvious.** The wrapper succeeds and prints nothing wrong.
 
 Found: 2026-12-09 · area: env
+
+## Translated printf formats: a macro, not a function
+
+`FS_TR(lang, "…%s…", "…%s…")` is a macro (`(lang) == FS_LANG_ES ? es : en`) on purpose: gcc's
+`format` checking follows both literals of a conditional expression, so a wrong argument in either
+language is still a `-Werror` build failure. An inline function returning `const char *` hides the
+literals and the check silently stops. *(verified with gcc 16 `-Wall -Wextra -Werror`, 2026-12-09: `printf(tr(l, "%d", "%d"), "x")` through an inline function compiles clean; through the macro it fails once per language)*
+
+## Re-downloading fills `tmp/` with `.bak` files
+
+`tmp/` goes through the safe-write function like every other write, so downloading the same release
+twice keeps one `<file>.bak` per file there (33 for Luma + GodMode9). Harmless; the install step
+(milestone 5) is the place to clear `tmp/` once its files are in place.
+

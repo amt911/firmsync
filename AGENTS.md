@@ -6,7 +6,7 @@ folder), and **keeps the CTRNAND `boot.firm` in sync with the SD one** so the co
 without an SD card — the two things Universal-Updater leaves to be done by hand (Luma ≥ 12.0 copies
 itself to CTRNAND on its first boot; FirmSync detects and fixes any remaining mismatch). It writes
 to the console's NAND, so **safety has priority over features**. Public repo (GPLv3) by Andrés;
-user-facing text in Spanish.
+interface in English by default, switchable to Spanish.
 
 **This file is `AGENTS.md`, read by every agent.** Codex reads it directly; Claude Code reads
 `CLAUDE.md`, which only imports it. Edit rules here (or in their `docs/agents/` document), never in
@@ -128,8 +128,8 @@ A rule is edited in its document, not here and there at once — except for its 
   Rules are edited in `AGENTS.md` (or its `docs/agents/` document), never in `CLAUDE.md`.
 - **Measured build and test speed** → [docs/agents/test-build-speed.md](docs/agents/test-build-speed.md).
 - **Not applicable here — decided, written so it isn't re-litigated:** web/Compose UI workflow
-  (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is a libctru text console; revisit only at
-  milestone 9 (citro2d). E2E with Playwright/Maestro — its place is taken by the hardware checklist.
+  (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is a small citro2d screen designed from three
+  mockups the user chose between (*User decisions*), not a web or Android app. E2E with Playwright/Maestro — its place is taken by the hardware checklist.
   Deploy/Docker, endpoint permissions, file attachments, Gradle cache — no server, no Android.
 
 ## 🛡️ Console safety — non-negotiable
@@ -354,7 +354,9 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **English by default, Spanish from the UI** (user, 2026-12-09: "el idioma por defecto es el
     inglés, con la posibilidad de cambiarlo al español por interfaz"). Overrides the spec's "Mensajes
     al usuario en español": every on-screen string (UI labels, app and core messages) comes in both,
-    English unless the user picks Spanish; the choice is saved in `config.ini`.
+    English unless the user picks Spanish; the choice is saved in `config.ini` (`[general] language`).
+    Messages come from `FS_TR(lang, en, es)` (`include/core/i18n.h`); the log is written in the
+    language in use.
   - **"Venga, dale a todo"** (2026-12-09): taken as the go-ahead to plan *and* run milestone 4 and the
     UI without a separate plan-approval round. NAND milestones (6, 7) still need their explicit go.
   - **The research PR and the milestone 3 PR were pushed, opened and merged by the agent at the
