@@ -96,27 +96,34 @@ static void load_apps(fs_app *app)
     free(text);
 }
 
-/* state.json: missing = empty; broken = a warning in the log and empty (the file stays as it is until
- * an install succeeds and writes a new one; the safe-write function keeps the old one as .bak). */
+/* state.json: missing = empty and fine. Unreadable, too big, broken, newer schema or out of memory: a
+ * warning in the log, empty in memory and state_ok false, so nothing ever overwrites the file (it may hold
+ * the Luma and GodMode9 records) until the user fixes it. */
 static void load_state(fs_app *app)
 {
     uint8_t *text = NULL;
     size_t len = 0;
     fs_state_init(&app->state);
+    app->state_ok = true;
     if (!fs_file_exists(FS_STATE_PATH)) {
         return;
     }
+    app->state_ok = false;
     if (!fs_read_file(FS_STATE_PATH, 256 * 1024, &text, &len)) {
-        fs_log(FS_TR(app->lang, "WARNING: could not read %s; treated as empty", "AVISO: no se pudo leer %s; se trata como vacío"), FS_STATE_PATH);
+        fs_log(FS_TR(app->lang, "WARNING: could not read %s (or it is too big); state.json will not be written", "AVISO: no se pudo leer %s (o es demasiado grande); no se escribirá state.json"), FS_STATE_PATH);
         return;
     }
     char *json = malloc(len + 1);
-    if (json != NULL) {
+    if (json == NULL) {
+        fs_log(FS_TR(app->lang, "WARNING: out of memory reading %s; state.json will not be written", "AVISO: sin memoria al leer %s; no se escribirá state.json"), FS_STATE_PATH);
+    } else {
         memcpy(json, text, len);
         json[len] = '\0';
         char err[160] = "";
-        if (!fs_state_parse(json, app->lang, &app->state, err, sizeof(err))) {
-            fs_log(FS_TR(app->lang, "WARNING: %s is broken (%s); treated as empty", "AVISO: %s está roto (%s); se trata como vacío"), FS_STATE_PATH, err);
+        if (fs_state_parse(json, app->lang, &app->state, err, sizeof(err))) {
+            app->state_ok = true;
+        } else {
+            fs_log(FS_TR(app->lang, "WARNING: %s is unusable (%s); treated as empty and not overwritten", "AVISO: %s no se puede usar (%s); se trata como vacío y no se sobrescribe"), FS_STATE_PATH, err);
         }
         free(json);
     }
@@ -148,11 +155,6 @@ void fs_app_init(fs_app *app)
     read_sd_versions(app);
     load_apps(app);
     load_state(app);
-    for (size_t i = 0; i < app->cfg.napps; i++) {
-        if (app->cfg.apps[i].enabled) {
-            refresh_app_file(app, (int)i);
-        }
-    }
     char err[160] = "";
     app->net_ready = fs_net_init(app->lang, err, sizeof(err));
     if (!app->net_ready) {
@@ -212,7 +214,9 @@ static fetch_result fetch_latest(fs_app *app, const char *name, const char *repo
         app->rate_remaining = atoi(remaining);
     }
     if (resp.status != 200) {
-        bool limited = resp.status == 403 || resp.status == 429;
+        char retry[16];
+        bool limited = fs_rate_limit_hit(resp.status, resp.headers != NULL && fs_http_header(resp.headers, "x-ratelimit-remaining", remaining, sizeof(remaining)) ? remaining : NULL,
+                                         resp.headers != NULL && fs_http_header(resp.headers, "retry-after", retry, sizeof(retry)));
         explain_http_error(app->lang, err, errlen, &resp);
         fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, err);
         fs_net_free(&resp);
@@ -261,7 +265,7 @@ static void refresh_app_file(fs_app *app, int i)
     if (rt->present && fs_read_file(e->path, FS_ASSET_MAX_SIZE, &data, &len)) {
         fs_sha256(data, len, rt->sha256);
         const fs_app_record_t *rec = fs_state_find_app(&app->state, e->path);
-        if (rec != NULL && strcmp(rec->repo, e->repo) == 0 && memcmp(rec->sha256, rt->sha256, FS_SHA256_SIZE) == 0) {
+        if (rec != NULL && fs_github_repo_equal(rec->repo, e->repo) && memcmp(rec->sha256, rt->sha256, FS_SHA256_SIZE) == 0) {
             snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", rec->tag);
         }
     }
@@ -272,6 +276,9 @@ static fetch_result check_app(fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
+    if (rt->blocked) {
+        return FETCH_OK; /* never offered: nothing to ask GitHub */
+    }
     rt->checked = false;
     rt->failed = true;
     fetch_result r = fetch_latest(app, e->name, e->repo, e->asset, true, &rt->latest, rt->error, sizeof(rt->error));
@@ -296,7 +303,7 @@ bool fs_app_install_offered(const fs_app *app, int i)
         return false;
     }
     const fs_app_rt *rt = &app->apps[i];
-    return app->cfg.apps[i].enabled && rt->checked && !rt->failed &&
+    return app->cfg.apps[i].enabled && !rt->blocked && rt->checked && !rt->failed &&
            (rt->status == FS_APP_NOT_INSTALLED || rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
 }
 
@@ -331,7 +338,7 @@ void fs_app_check(fs_app *app)
         }
         answered = answered || rt->checked;
         updates += rt->checked && (rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
-        errors += rt->failed;
+        errors += rt->failed && !rt->blocked;
     }
     if (answered) {
         app->last_check = time(NULL);
@@ -514,6 +521,11 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return app_fail(app, e, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
     }
 
+    fs_config_error_t derr = {0, ""};
+    if (!fs_config_check_app_destination(&app->cfg, (size_t)i, app->lang, &derr)) { /* second look, right before writing */
+        return app_fail(app, e, derr.message);
+    }
+
     /* 1. The asset itself (not the API), into memory: size and GitHub's digest must match. */
     fs_net_response resp;
     if (!fs_net_get(rt->latest.asset_url, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
@@ -554,33 +566,55 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
     }
     fs_log(FS_TR(app->lang, "%s %s: installed in %s", "%s %s: instalada en %s"), e->name, rt->latest.tag, e->path);
 
-    /* 3. Remember what was written: a .3dsx carries no version. */
+    /* 3. Remember what was written: a .3dsx carries no version. Never over a state.json that could not be
+     * read: it may hold the Luma and GodMode9 records. */
     bool saved = false;
     err[0] = '\0';
-    fs_state_prune_apps(&app->state, &app->cfg);
-    if (fs_state_set_app(&app->state, e->path, e->repo, rt->latest.tag, digest)) {
-        char *json = fs_state_serialize(&app->state);
-        if (json != NULL) {
-            fs_write_req sreq = {FS_STATE_PATH, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
-            saved = fs_safe_write(&sreq, err, sizeof(err));
-            free(json);
+    if (!app->state_ok) {
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "state.json is unreadable and was left alone.", "state.json no se puede leer y no se tocó."));
+    } else {
+        fs_state_prune_apps(&app->state, &app->cfg);
+        if (!fs_state_set_app(&app->state, e->path, e->repo, rt->latest.tag, digest)) {
+            snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "no room for the record in state.json.", "no hay sitio para el registro en state.json."));
+        } else {
+            char *json = fs_state_serialize(&app->state);
+            if (json == NULL) {
+                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not build state.json (out of memory).", "no se pudo crear state.json (sin memoria)."));
+            } else {
+                fs_write_req sreq = {FS_STATE_PATH, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
+                saved = fs_safe_write(&sreq, err, sizeof(err));
+                free(json);
+            }
         }
     }
     rt->present = true;
     memcpy(rt->sha256, digest, sizeof(digest));
-    {
+    if (saved) {
         char newtag[FS_TAG_MAX];
         snprintf(newtag, sizeof(newtag), "%s", rt->latest.tag);
         snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", newtag);
-    }
-    rt->status = FS_APP_UP_TO_DATE;
-    if (saved) {
+        rt->status = FS_APP_UP_TO_DATE;
         say(app, false, FS_TR(app->lang, "%s %s installed.", "%s %s instalada."), e->name, rt->latest.tag);
     } else {
-        say(app, true, FS_TR(app->lang, "%s %s installed, but state.json could not be saved. %s", "%s %s instalada, pero no se pudo guardar state.json. %s"),
+        rt->installed_tag[0] = '\0';
+        rt->status = FS_APP_UNKNOWN_VERSION; /* nothing recorded the version */
+        say(app, true, FS_TR(app->lang, "%s %s installed, but it could not be recorded: %s", "%s %s instalada, pero no se pudo registrar: %s"),
             e->name, rt->latest.tag, err);
     }
     return true;
+}
+
+void fs_app_set_self(fs_app *app, const char *argv0)
+{
+    for (size_t i = 0; i < app->cfg.napps; i++) {
+        fs_app_rt *rt = &app->apps[i];
+        rt->blocked = fs_app_is_running_binary(app->cfg.apps[i].path, argv0);
+        if (rt->blocked) {
+            rt->failed = true;
+            snprintf(rt->error, sizeof(rt->error), "%s", FS_TR(app->lang, "This is FirmSync itself", "Es el propio FirmSync"));
+            fs_log(FS_TR(app->lang, "%s: its path is the running FirmSync; never installed over", "%s: su ruta es el FirmSync en ejecución; no se instala encima"), app->cfg.apps[i].name);
+        }
+    }
 }
 
 void fs_app_set_language(fs_app *app, fs_lang lang)

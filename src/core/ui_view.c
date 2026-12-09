@@ -172,7 +172,7 @@ static void fill_app_rows(fs_ui_model *m, const fs_ui_view *v)
             else if (!a->present)
                 PUTF(r->versions, "%s %s", lbl_latest, a->latest_tag);
             else
-                PUTF(r->versions, "%s %s · %s %s", lbl_inst, has(a->installed_tag) ? a->installed_tag : "?", lbl_latest,
+                PUTF(r->versions, "%s %s  %s %s", lbl_inst, has(a->installed_tag) ? a->installed_tag : "?", lbl_latest,
                      a->latest_tag);
         }
         PUT(r->status_text, pill);

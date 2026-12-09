@@ -212,3 +212,6 @@ Found: 2026-12-09 · area: ui
 - GCC `-Werror=restrict` rejects `snprintf(rt->x, ..., "%s", rt->latest.tag)` inside a function that also takes `app`; copy the source to a local buffer first.
 - Anemone3DS releases carry no GitHub SHA-256 digest: the install confirmation says so and the download is checked by size and TLS only. FBI and similar apps may ship no `.3dsx` asset; the check then reports it as an error row.
 - `-DFIRMSYNC_START_PAGE=1` opens the Apps page for emulator screenshots; the "→" between versions renders as a dash in Azahar's default font.
+- `-DFIRMSYNC_AUTORUN` installs the first offered app WITHOUT the confirmation dialog (the emulator cannot press buttons). Never ship an autorun build; CI builds without it. `-DFIRMSYNC_AUTORUN_CONFIRM` stops at the dialog for screenshots.
+- A state.json that cannot be read, parsed or fits no schema sets `state_ok` false: it is never rewritten (it may hold the Luma and GodMode9 records). An install then still writes the .3dsx but reports that it could not be recorded, and the app shows "Version unknown".
+- Only a 429, or a 403 with `X-RateLimit-Remaining: 0` or `Retry-After`, stops the check as rate limited; any other 403 is an error for that app only.

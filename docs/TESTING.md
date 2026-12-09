@@ -81,11 +81,11 @@ Escribe solo dentro de `sdmc:/3ds/` (el `.3dsx` de cada app) y de `sdmc:/3ds/fir
 1. **Preparar.** Copia [`docs/apps.ini`](apps.ini) a `sdmc:/3ds/firmsync/apps.ini`. Para probar la
    instalación desde cero, borra antes `sdmc:/3ds/Anemone3DS.3dsx` si existe.
 2. **Página Apps.** Abre FirmSync y pulsa **derecha** en la cruceta (o toca la pestaña `Apps` abajo).
-   Arriba salen las apps del archivo, una fila por app, con `Not checked` (`Sin comprobar`); la fila
+   Arriba salen las apps del archivo, una fila por app, con `Not checked` (sin leer los archivos hasta comprobar) (`Sin comprobar`); la fila
    marcada lleva el borde verde y **arriba/abajo** la cambia (con más de 5 apps la lista se desplaza).
    - PASS: los nombres son los de `apps.ini`; **A** está activo y **X** apagado (todavía no se ha comprobado).
 3. **Comprobar (A).** Una consulta a GitHub por app (más Luma y GodMode9). Cada fila pasa a
-   `Not installed` / `Up to date` / `Update available` / `Version unknown` con `instalada → última`.
+   `Not installed` / `Up to date` / `Update available` / `Version unknown` con `Installed v1  Latest v2` (`Instalada …  Última …`; solo `Latest …` si no está instalada).
    - PASS: una app que no está en la SD sale `Not installed`; **X** dice `Install <app>`. Una app
      ya instalada por otro medio sale `Version unknown` y **X** dice `Update <app>`.
 4. **Instalar (X).** Sale la confirmación con la app, la etiqueta, la ruta y el SHA-256 (o «GitHub no da

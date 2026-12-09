@@ -375,6 +375,9 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
     }
 
     for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
+        if (m->page == 1 && (i == FS_UI_ACT_SYNC_CTRNAND || i == FS_UI_ACT_UPDATE_GM9)) {
+            continue; /* the Apps page has no use for the firmware buttons: the slots stay empty */
+        }
         fs_ui_rect r = fs_ui_action_rect(i);
         bool on = m->action_enabled[i] && !busy;
         u32 accent = ACTIONS[i].color;

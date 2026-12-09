@@ -426,13 +426,13 @@ static void test_app_rows_english(void)
     CHECK_EQ_STR(m.apps[1].versions, "Latest 2.6.1");
     CHECK_EQ_INT(m.apps[2].status, FS_UI_UP_TO_DATE);
     CHECK_EQ_STR(m.apps[2].status_text, "Up to date");
-    CHECK_EQ_STR(m.apps[2].versions, "Installed v3.1 · Latest v3.1");
+    CHECK_EQ_STR(m.apps[2].versions, "Installed v3.1  Latest v3.1");
     CHECK_EQ_INT(m.apps[3].status, FS_UI_UPDATE_AVAILABLE);
     CHECK_EQ_STR(m.apps[3].status_text, "Update available");
-    CHECK_EQ_STR(m.apps[3].versions, "Installed v3.0.0 · Latest v3.0.1");
+    CHECK_EQ_STR(m.apps[3].versions, "Installed v3.0.0  Latest v3.0.1");
     CHECK_EQ_INT(m.apps[4].status, FS_UI_UPDATE_AVAILABLE);
     CHECK_EQ_STR(m.apps[4].status_text, "Version unknown");
-    CHECK_EQ_STR(m.apps[4].versions, "Installed ? · Latest v9");
+    CHECK_EQ_STR(m.apps[4].versions, "Installed ?  Latest v9");
     CHECK_EQ_INT(m.apps[5].status, FS_UI_ERROR);
     CHECK_EQ_STR(m.apps[5].status_text, "Error");
     CHECK_EQ_STR(m.apps[5].versions, "HTTP 404");
@@ -466,7 +466,7 @@ static void test_app_rows_spanish(void)
     v.apps[0].present = true;
     v.apps[0].installed_tag = "v3.1";
     v.apps[0].latest_tag = "v3.1";
-    CHECK_EQ_STR(build(&v).apps[0].versions, "Instalada v3.1 · Última v3.1");
+    CHECK_EQ_STR(build(&v).apps[0].versions, "Instalada v3.1  Última v3.1");
     v.apps[0].status = FS_UV_APP_NOT_INSTALLED;
     v.apps[0].present = false;
     v.apps[0].latest_tag = "2.6.1";

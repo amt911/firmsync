@@ -88,10 +88,13 @@ static void draw(screens *s, const fs_app *app)
         for (size_t i = 0; i < app->cfg.napps && i < 6; i++) {
             const fs_app_rt *rt = &app->apps[i];
             const char *st = !app->cfg.apps[i].enabled ? FS_TR(l, "disabled", "desactivada")
-                             : rt->failed             ? "error"
+                             : rt->failed             ? FS_TR(l, "error", "error")
                              : rt->checked            ? fs_app_status_message(rt->status, l)
                                                       : FS_TR(l, "not checked", "sin comprobar");
             say("  %-24.24s %s\n", app->cfg.apps[i].name, st);
+        }
+        if (app->cfg.napps > 6) {
+            say(FS_TR(l, "  ... and %d more\n", "  ... y %d más\n"), (int)app->cfg.napps - 6);
         }
         say("\n");
     } else if (app->apps_error[0]) {
@@ -503,7 +506,12 @@ static void run_ui(fs_ui *ui, fs_app *app)
     ui_download_pending(&s);
     for (size_t i = 0; i < app->cfg.napps; i++) { /* the first app with something to do */
         if (fs_app_install_offered(app, (int)i)) {
-            ui_install(&s, (int)i);
+#ifdef FIRMSYNC_AUTORUN_CONFIRM /* screenshots: stop at the confirmation dialog instead of installing */
+            s.selected = (int)i;
+            ui_install_selected(&s);
+#else
+            ui_install(&s, (int)i); /* NO confirmation in an autorun build: never ship one */
+#endif
             break;
         }
     }
@@ -578,7 +586,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     const char *why = "";
     fs_ui *ui = fs_ui_init(&why); /* starts gfx itself */
@@ -586,6 +594,7 @@ int main(void)
 
     static fs_app app; /* the app state: the one mutable "global", kept off the stack */
     fs_app_init(&app);
+    fs_app_set_self(&app, argc > 0 && argv != NULL && strncmp(argv[0], "sdmc:/", 6) == 0 ? argv[0] : NULL);
     if (R_FAILED(rc)) {
         snprintf(app.message, sizeof(app.message),
                  FS_TR(app.lang, "Could not open romfs (0x%08lX): no certificates.",

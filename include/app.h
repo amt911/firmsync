@@ -48,6 +48,7 @@ typedef struct {
     uint8_t sha256[FS_SHA256_SIZE];   /* of that file (zeros when it could not be read) */
     char installed_tag[FS_STATE_TAG_MAX]; /* from state.json while the hash still matches, "" unknown */
     bool checked;                     /* GitHub answered for this check */
+    bool blocked;                     /* its path is the running FirmSync: never checked or installed */
     bool failed;                      /* the last check of it failed: `error` says why */
     fs_release_t latest;
     fs_app_status status;             /* valid when checked */
@@ -67,6 +68,7 @@ typedef struct {
     bool net_ready;
     char message[240];
     bool message_is_error;
+    bool state_ok;         /* state.json absent or parsed; false = unreadable: never written */
     fs_state_t state;      /* state.json: what FirmSync installed (empty when missing or broken) */
     char apps_error[288];  /* why apps.ini was not loaded, "" = loaded or absent */
     fs_app_rt apps[FS_APPS_MAX]; /* parallel to cfg.apps[0..napps-1] */
@@ -83,6 +85,10 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx);
 
 /* True when the app's status offers an install or update (checked, and not up to date). */
 bool fs_app_install_offered(const fs_app *app, int i);
+
+/* Tells the app which file is running (argv[0], when it is an sdmc:/ path, else NULL): an app whose
+ * path is that file is shown as an error and never installed. Call after fs_app_init. */
+void fs_app_set_self(fs_app *app, const char *argv0);
 
 /* Downloads app `i` of apps.ini into memory (size and GitHub digest checked), writes its .3dsx
  * through the safe-write function and records it in state.json. Under dry_run nothing is renamed
