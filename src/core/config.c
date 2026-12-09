@@ -6,11 +6,12 @@
 
 #define MAX_LINE 511 /* bytes per line, without the line ending */
 
-/* SEC_APP is every [app:<name>] section: one per extra app, its keys go into cfg->apps[i]. */
+/* SEC_APP is every section of apps.ini: one per app, its keys go into cfg->apps[i]. */
 typedef enum { SEC_GENERAL, SEC_LUMA, SEC_GM9, SEC_APP, SEC_COUNT } section_id;
 static const char *const SECTION_NAMES[SEC_APP] = {"general", "luma", "godmode9"};
-#define APP_PREFIX "app:"
 #define FIRMSYNC_DIR "sdmc:/3ds/firmsync"
+#define APP_DEFAULT_ASSET "*.3dsx"
+#define APP_DEFAULT_DIR "sdmc:/3ds/"
 
 typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO, T_ASSET } value_type;
 
@@ -19,7 +20,7 @@ typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO
 #define R_BOOT_FIRM 2u     /* must be exactly /boot.firm */
 #define R_UNDER_LUMA 4u    /* must be under /rw/luma/ */
 #define R_3DSX 8u          /* must end in .3dsx */
-#define R_REQUIRED 16u     /* an [app:] section without it does not load */
+#define R_REQUIRED 16u     /* an app without it does not load */
 
 typedef struct {
     section_id section;
@@ -53,8 +54,8 @@ static const key_def KEYS[] = {
 #define F(field) offsetof(fs_app_entry_t, field)
     {SEC_APP, "enabled", T_BOOL, F(enabled), 0},
     {SEC_APP, "repo", T_REPO, F(repo), R_REQUIRED},
-    {SEC_APP, "asset", T_ASSET, F(asset), R_3DSX | R_REQUIRED},
-    {SEC_APP, "path", T_SD_FILE, F(path), R_3DSX | R_REQUIRED},
+    {SEC_APP, "asset", T_ASSET, F(asset), R_3DSX},
+    {SEC_APP, "path", T_SD_FILE, F(path), R_3DSX},
 };
 #undef F
 #define NKEYS (sizeof(KEYS) / sizeof(KEYS[0]))
@@ -115,8 +116,8 @@ static bool equals(const char *s, size_t n, const char *word)
     return strlen(word) == n && memcmp(s, word, n) == 0;
 }
 
-/* `base` is the fs_config_t, or the fs_app_entry_t of an [app:] key; `sec` names the section in
- * messages ("luma", "app:Anemone3DS"). */
+/* `base` is the fs_config_t, or the fs_app_entry_t of an apps.ini key; `sec` names the section in
+ * messages ("luma", "Anemone3DS"). */
 static bool set_value(const key_def *k, const char *v, size_t n, char *base, const char *sec, int line, fs_lang lang,
                       fs_config_error_t *err)
 {
@@ -265,18 +266,27 @@ static bool inside_folder(const char *path, const char *folder)
     return path[n] == '/' && same_file(prefix, folder);
 }
 
+typedef struct {
+    const char *name;
+    const char *path;
+} named_file;
+
+#define NFILES 4
+
+/* The SD files Luma and GodMode9 own. */
+static void config_files(const fs_config_t *cfg, named_file files[NFILES])
+{
+    files[0] = (named_file){"[luma] sd_path", cfg->luma.sd_path};
+    files[1] = (named_file){"[luma] boot3dsx_path", cfg->luma.boot3dsx_path};
+    files[2] = (named_file){"[luma] cacert_path", cfg->luma.cacert_path};
+    files[3] = (named_file){"[godmode9] sd_payload_path", cfg->gm9.sd_payload_path};
+}
+
 static bool check_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
 {
-    const struct {
-        const char *name;
-        const char *path;
-    } files[] = {
-        {"[luma] sd_path", cfg->luma.sd_path},
-        {"[luma] boot3dsx_path", cfg->luma.boot3dsx_path},
-        {"[luma] cacert_path", cfg->luma.cacert_path},
-        {"[godmode9] sd_payload_path", cfg->gm9.sd_payload_path},
-    };
-    const size_t nfiles = sizeof(files) / sizeof(files[0]);
+    named_file files[NFILES];
+    config_files(cfg, files);
+    const size_t nfiles = NFILES;
     for (size_t i = 0; i < nfiles; i++) {
         for (size_t j = i + 1; j < nfiles; j++) {
             if (same_file(files[i].path, files[j].path)) {
@@ -291,34 +301,42 @@ static bool check_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_e
                         files[i].name, files[i].path, cfg->gm9.gm9_folder_path);
         }
     }
+    return true;
+}
+
+/* An app's file may not be one Luma, GodMode9 or another app owns, nor sit in gm9/ or FirmSync's folder. */
+static bool check_app_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
+{
+    named_file files[NFILES];
+    config_files(cfg, files);
+    const size_t nfiles = NFILES;
     for (size_t a = 0; a < cfg->napps; a++) {
         const fs_app_entry_t *app = &cfg->apps[a];
         for (size_t i = 0; i < nfiles; i++) {
             if (same_file(app->path, files[i].path)) {
                 return fail(err, 0,
-                            FS_TR(lang, "%s and [app:%s] path name the same file (%s)",
-                                  "%s y [app:%s] path apuntan al mismo archivo (%s)"),
+                            FS_TR(lang, "%s and [%s] path name the same file (%s)", "%s y [%s] path apuntan al mismo archivo (%s)"),
                             files[i].name, app->name, app->path);
             }
         }
         for (size_t b = 0; b < a; b++) {
             if (same_file(app->path, cfg->apps[b].path)) {
                 return fail(err, 0,
-                            FS_TR(lang, "[app:%s] path and [app:%s] path name the same file (%s)",
-                                  "[app:%s] path y [app:%s] path apuntan al mismo archivo (%s)"),
+                            FS_TR(lang, "[%s] path and [%s] path name the same file (%s)",
+                                  "[%s] path y [%s] path apuntan al mismo archivo (%s)"),
                             cfg->apps[b].name, app->name, app->path);
             }
         }
         if (inside_folder(app->path, cfg->gm9.gm9_folder_path)) {
             return fail(err, 0,
-                        FS_TR(lang, "[app:%s] path (%s) is inside [godmode9] gm9_folder_path (%s)",
-                              "[app:%s] path (%s) está dentro de [godmode9] gm9_folder_path (%s)"),
+                        FS_TR(lang, "[%s] path (%s) is inside [godmode9] gm9_folder_path (%s)",
+                              "[%s] path (%s) está dentro de [godmode9] gm9_folder_path (%s)"),
                         app->name, app->path, cfg->gm9.gm9_folder_path);
         }
         if (inside_folder(app->path, FIRMSYNC_DIR)) {
             return fail(err, 0,
-                        FS_TR(lang, "[app:%s] path (%s) is inside " FIRMSYNC_DIR ", FirmSync's own folder",
-                              "[app:%s] path (%s) está dentro de " FIRMSYNC_DIR ", la carpeta de FirmSync"),
+                        FS_TR(lang, "[%s] path (%s) is inside " FIRMSYNC_DIR ", FirmSync's own folder",
+                              "[%s] path (%s) está dentro de " FIRMSYNC_DIR ", la carpeta de FirmSync"),
                         app->name, app->path);
         }
     }
@@ -331,23 +349,24 @@ static bool app_name_char(char c)
            c == '_' || c == '+' || c == '-';
 }
 
-/* [app:<name>] opens apps[napps]: a fresh entry, enabled until it says otherwise. */
+/* [<name>] opens apps[napps]: enabled, the release's one .3dsx, until its keys say otherwise. */
 static bool open_app(const char *name, size_t n, fs_config_t *cfg, int line, fs_lang lang, fs_config_error_t *err)
 {
     trim(&name, &n);
-    bool ok = n >= 1 && n < FS_APP_NAME_MAX;
+    /* The name also makes the default path, sdmc:/3ds/<name>.3dsx: these characters keep it a
+     * plain, visible FAT file name. */
+    bool ok = n >= 1 && n < FS_APP_NAME_MAX && name[0] != '.';
     for (size_t i = 0; ok && i < n; i++) {
         ok = app_name_char(name[i]);
     }
     if (!ok) {
         return fail(err, line,
-                    FS_TR(lang, "[" APP_PREFIX "%.*s]: an app name has 1 to %d characters: letters, digits, spaces and . _ + -",
-                          "[" APP_PREFIX "%.*s]: el nombre de una app tiene de 1 a %d caracteres: letras, números, espacios y . _ + -"),
+                    FS_TR(lang, "[%.*s]: an app name has 1 to %d characters (letters, digits, spaces and . _ + -), not starting with '.'",
+                          "[%.*s]: el nombre de una app tiene de 1 a %d caracteres (letras, números, espacios y . _ + -) y no empieza por '.'"),
                     (int)n, name, FS_APP_NAME_MAX - 1);
     }
     if (cfg->napps == FS_APPS_MAX) {
-        return fail(err, line, FS_TR(lang, "[" APP_PREFIX "%.*s]: at most %d apps", "[" APP_PREFIX "%.*s]: como mucho %d apps"),
-                    (int)n, name, FS_APPS_MAX);
+        return fail(err, line, FS_TR(lang, "[%.*s]: at most %d apps", "[%.*s]: como mucho %d apps"), (int)n, name, FS_APPS_MAX);
     }
     fs_app_entry_t *app = &cfg->apps[cfg->napps];
     memcpy(app->name, name, n);
@@ -355,50 +374,76 @@ static bool open_app(const char *name, size_t n, fs_config_t *cfg, int line, fs_
     for (size_t i = 0; i < cfg->napps; i++) {
         if (same_file(cfg->apps[i].name, app->name)) {
             return fail(err, line,
-                        FS_TR(lang, "section [" APP_PREFIX "%s] appears twice (names ignore case)",
-                              "la sección [" APP_PREFIX "%s] aparece dos veces (sin distinguir mayúsculas)"),
+                        FS_TR(lang, "section [%s] appears twice (names ignore case)",
+                              "la sección [%s] aparece dos veces (sin distinguir mayúsculas)"),
                         app->name);
         }
     }
     app->enabled = true;
+    strcpy(app->asset, APP_DEFAULT_ASSET);
     cfg->napps++;
     return true;
 }
 
-/* The [app:] section that started at `line` ends: it needs every R_REQUIRED key. */
-static bool close_app(const fs_config_t *cfg, const bool *seen_key, int line, fs_lang lang, fs_config_error_t *err)
+/* The app section that started at `line` ends: it needs every R_REQUIRED key; a missing path
+ * becomes sdmc:/3ds/<name>.3dsx (a valid SD path, given the name rules in open_app). */
+static bool close_app(fs_config_t *cfg, const bool *seen_key, int line, fs_lang lang, fs_config_error_t *err)
 {
+    fs_app_entry_t *app = &cfg->apps[cfg->napps - 1];
     for (size_t k = 0; k < NKEYS; k++) {
         if (KEYS[k].section == SEC_APP && (KEYS[k].rules & R_REQUIRED) && !seen_key[k]) {
-            return fail(err, line, FS_TR(lang, "[" APP_PREFIX "%s]: missing %s", "[" APP_PREFIX "%s]: falta %s"),
-                        cfg->apps[cfg->napps - 1].name, KEYS[k].key);
+            return fail(err, line, FS_TR(lang, "[%s]: missing %s", "[%s]: falta %s"), app->name, KEYS[k].key);
         }
+    }
+    if (app->path[0] == '\0') {
+        char path[FS_PATH_MAX];
+        snprintf(path, sizeof(path), APP_DEFAULT_DIR "%s.3dsx", app->name);
+        strcpy(app->path, path);
     }
     return true;
 }
 
-static bool parse_into(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err);
+static bool parse_into(const char *text, size_t len, bool apps_file, fs_lang lang, fs_config_t *cfg,
+                       fs_config_error_t *err);
 
 bool fs_config_parse(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err)
 {
-    if (!parse_into(text, len, lang, cfg, err)) {
+    fs_config_defaults(cfg);
+    if (!parse_into(text, len, false, lang, cfg, err)) {
         memset(cfg, 0, sizeof(*cfg)); /* everything disabled, every path empty */
         return false;
     }
     return true;
 }
 
-static bool parse_into(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err)
+static void clear_apps(fs_config_t *cfg)
 {
-    fs_config_defaults(cfg);
+    cfg->napps = 0;
+    memset(cfg->apps, 0, sizeof(cfg->apps));
+}
+
+bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err)
+{
+    clear_apps(cfg);
+    if (!parse_into(text, len, true, lang, cfg, err) || !check_app_destinations(cfg, lang, err)) {
+        clear_apps(cfg); /* no app at all; config.ini's settings stay */
+        return false;
+    }
+    return true;
+}
+
+/* config.ini (fixed sections) or apps.ini (every section an app) into `cfg`. */
+static bool parse_into(const char *text, size_t len, bool apps_file, fs_lang lang, fs_config_t *cfg,
+                       fs_config_error_t *err)
+{
     err->line = 0;
     err->message[0] = '\0';
 
     bool seen_section[SEC_COUNT] = {false};
     bool seen_key[NKEYS] = {false};
     int section = -1;
-    int app_line = 0;                                 /* where the open [app:] section started */
-    char label[sizeof(APP_PREFIX) + FS_APP_NAME_MAX] = ""; /* the open section, as messages name it */
+    int app_line = 0;                /* where the open app section started */
+    char label[FS_APP_NAME_MAX] = ""; /* the open section, as messages name it */
 
     if (len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0) {
         text += 3;
@@ -439,13 +484,13 @@ static bool parse_into(const char *text, size_t len, fs_lang lang, fs_config_t *
                 return false;
             }
             section = -1;
-            if (nn >= strlen(APP_PREFIX) && memcmp(name, APP_PREFIX, strlen(APP_PREFIX)) == 0) {
-                if (!open_app(name + strlen(APP_PREFIX), nn - strlen(APP_PREFIX), cfg, line, lang, err)) {
+            if (apps_file) {
+                if (!open_app(name, nn, cfg, line, lang, err)) {
                     return false;
                 }
                 section = SEC_APP;
                 app_line = line;
-                snprintf(label, sizeof(label), APP_PREFIX "%s", cfg->apps[cfg->napps - 1].name);
+                snprintf(label, sizeof(label), "%s", cfg->apps[cfg->napps - 1].name);
                 for (size_t k = 0; k < NKEYS; k++) {
                     if (KEYS[k].section == SEC_APP) {
                         seen_key[k] = false;
@@ -517,7 +562,7 @@ static bool parse_into(const char *text, size_t len, fs_lang lang, fs_config_t *
     if (section == SEC_APP && !close_app(cfg, seen_key, app_line, lang, err)) {
         return false;
     }
-    return check_destinations(cfg, lang, err);
+    return apps_file || check_destinations(cfg, lang, err);
 }
 
 /* One line of the file: [s, s + n) without its ending; `end` is where the next line starts. */
@@ -703,15 +748,8 @@ size_t fs_config_default_text(char *buf, size_t n)
         "ctrnand_payload_sync = true   ; also keep a copy in CTRNAND (used when booting without SD)\n"
         "ctrnand_payload_path = /rw/luma/payloads/GodMode9.firm\n"
         "\n"
-        "; Other homebrew apps to keep up to date, at most 16: FirmSync only replaces each app's .3dsx\n"
-        "; on the SD with the one from the latest release of its GitHub repo, and only when the file\n"
-        "; is already there. One [app:<name>] section per app; to use this example, remove the ';'\n"
-        "; at the start of its lines.\n"
-        ";[app:Anemone3DS]\n"
-        ";enabled = true\n"
-        ";repo = astronautlevel2/Anemone3DS     ; owner/name, as in github.com/owner/name\n"
-        ";asset = Anemone3DS.3dsx              ; the release file; * matches anything\n"
-        ";path = sdmc:/3ds/Anemone3DS.3dsx\n";
+        "; Other homebrew apps to install and keep up to date go in sdmc:/3ds/firmsync/apps.ini\n"
+        "; (one [name] section with repo = owner/name per app; see the README).\n";
     if (n > 0) {
         snprintf(buf, n, "%s", TEXT);
     }
