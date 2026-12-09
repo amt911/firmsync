@@ -1,0 +1,351 @@
+#include "core/config.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#define MAX_LINE 511 /* bytes per line, without the line ending */
+
+typedef enum { SEC_GENERAL, SEC_LUMA, SEC_GM9, SEC_COUNT } section_id;
+static const char *const SECTION_NAMES[SEC_COUNT] = {"general", "luma", "godmode9"};
+
+typedef enum { T_BOOL, T_PERCENT, T_SD_FILE, T_SD_DIR, T_CTRNAND } value_type;
+
+/* Extra rules on top of the type. */
+#define R_FIRM 1u          /* must end in .firm */
+#define R_BOOT_FIRM 2u     /* must be exactly /boot.firm */
+#define R_UNDER_LUMA 4u    /* must be under /rw/luma/ */
+
+typedef struct {
+    section_id section;
+    const char *key;
+    value_type type;
+    size_t offset;
+    unsigned rules;
+} key_def;
+
+#define F(field) offsetof(fs_config_t, field)
+static const key_def KEYS[] = {
+    {SEC_GENERAL, "include_prereleases", T_BOOL, F(include_prereleases), 0},
+    {SEC_GENERAL, "min_battery_percent", T_PERCENT, F(min_battery_percent), 0},
+    {SEC_GENERAL, "dry_run", T_BOOL, F(dry_run), 0},
+    {SEC_LUMA, "enabled", T_BOOL, F(luma.enabled), 0},
+    {SEC_LUMA, "sd_path", T_SD_FILE, F(luma.sd_path), R_FIRM},
+    {SEC_LUMA, "ctrnand_sync", T_BOOL, F(luma.ctrnand_sync), 0},
+    {SEC_LUMA, "ctrnand_path", T_CTRNAND, F(luma.ctrnand_path), R_BOOT_FIRM},
+    {SEC_LUMA, "update_boot3dsx", T_BOOL, F(luma.update_boot3dsx), 0},
+    {SEC_LUMA, "boot3dsx_path", T_SD_FILE, F(luma.boot3dsx_path), 0},
+    {SEC_LUMA, "update_cacert", T_BOOL, F(luma.update_cacert), 0},
+    {SEC_LUMA, "cacert_path", T_SD_FILE, F(luma.cacert_path), 0},
+    {SEC_GM9, "enabled", T_BOOL, F(gm9.enabled), 0},
+    {SEC_GM9, "sd_payload_path", T_SD_FILE, F(gm9.sd_payload_path), R_FIRM},
+    {SEC_GM9, "update_gm9_folder", T_BOOL, F(gm9.update_gm9_folder), 0},
+    {SEC_GM9, "gm9_folder_path", T_SD_DIR, F(gm9.gm9_folder_path), 0},
+    {SEC_GM9, "ctrnand_payload_sync", T_BOOL, F(gm9.ctrnand_payload_sync), 0},
+    {SEC_GM9, "ctrnand_payload_path", T_CTRNAND, F(gm9.ctrnand_payload_path), R_FIRM | R_UNDER_LUMA},
+};
+#undef F
+#define NKEYS (sizeof(KEYS) / sizeof(KEYS[0]))
+
+void fs_config_defaults(fs_config_t *cfg)
+{
+    memset(cfg, 0, sizeof(*cfg));
+    cfg->include_prereleases = false;
+    cfg->min_battery_percent = 20;
+    cfg->dry_run = false;
+    cfg->luma.enabled = true;
+    strcpy(cfg->luma.sd_path, "sdmc:/boot.firm");
+    cfg->luma.ctrnand_sync = true;
+    strcpy(cfg->luma.ctrnand_path, "/boot.firm");
+    cfg->luma.update_boot3dsx = true;
+    strcpy(cfg->luma.boot3dsx_path, "sdmc:/boot.3dsx");
+    cfg->luma.update_cacert = true;
+    strcpy(cfg->luma.cacert_path, "sdmc:/config/ssl/cacert.pem");
+    cfg->gm9.enabled = true;
+    strcpy(cfg->gm9.sd_payload_path, "sdmc:/luma/payloads/GodMode9.firm");
+    cfg->gm9.update_gm9_folder = true;
+    strcpy(cfg->gm9.gm9_folder_path, "sdmc:/gm9");
+    cfg->gm9.ctrnand_payload_sync = false;
+    strcpy(cfg->gm9.ctrnand_payload_path, "/rw/luma/payloads/GodMode9.firm");
+}
+
+static bool fail(fs_config_error_t *err, int line, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    err->line = line;
+    vsnprintf(err->message, sizeof(err->message), fmt, ap);
+    va_end(ap);
+    return false;
+}
+
+static bool is_space(char c)
+{
+    return c == ' ' || c == '\t';
+}
+
+/* Trims spaces and tabs at both ends of [*s, *s + *n). */
+static void trim(const char **s, size_t *n)
+{
+    while (*n > 0 && is_space(**s)) {
+        (*s)++;
+        (*n)--;
+    }
+    while (*n > 0 && is_space((*s)[*n - 1])) {
+        (*n)--;
+    }
+}
+
+static bool equals(const char *s, size_t n, const char *word)
+{
+    return strlen(word) == n && memcmp(s, word, n) == 0;
+}
+
+static bool set_value(const key_def *k, const char *v, size_t n, fs_config_t *cfg, int line,
+                      fs_config_error_t *err)
+{
+    const char *sec = SECTION_NAMES[k->section];
+    char *field = (char *)cfg + k->offset;
+
+    if (k->type == T_BOOL) {
+        if (equals(v, n, "true")) {
+            *(bool *)field = true;
+        } else if (equals(v, n, "false")) {
+            *(bool *)field = false;
+        } else {
+            return fail(err, line, "[%s] %s: tiene que ser true o false", sec, k->key);
+        }
+        return true;
+    }
+
+    if (k->type == T_PERCENT) {
+        int value = 0;
+        bool ok = n >= 1 && n <= 3 && !(n > 1 && v[0] == '0');
+        for (size_t i = 0; ok && i < n; i++) {
+            ok = v[i] >= '0' && v[i] <= '9';
+            value = value * 10 + (v[i] - '0');
+        }
+        if (!ok || value > 100) {
+            return fail(err, line, "[%s] %s: tiene que ser un número entre 0 y 100", sec, k->key);
+        }
+        *(int *)field = value;
+        return true;
+    }
+
+    /* Paths. */
+    if (n >= FS_PATH_MAX) {
+        return fail(err, line, "[%s] %s: %s", sec, k->key, fs_path_result_message(FS_PATH_TOO_LONG));
+    }
+    char path[FS_PATH_MAX];
+    memcpy(path, v, n);
+    path[n] = '\0';
+    if (k->type == T_SD_DIR && n > 0 && path[n - 1] == '/') {
+        path[n - 1] = '\0'; /* "sdmc:/gm9/" names the same folder as "sdmc:/gm9" */
+    }
+    fs_path_result r = k->type == T_CTRNAND ? fs_path_check_ctrnand(path) : fs_path_check_sd(path);
+    if (r != FS_PATH_OK) {
+        return fail(err, line, "[%s] %s = %s: %s", sec, k->key, path, fs_path_result_message(r));
+    }
+    if ((k->rules & R_FIRM) && !fs_path_has_suffix(path, ".firm")) {
+        return fail(err, line, "[%s] %s = %s: tiene que terminar en .firm", sec, k->key, path);
+    }
+    if ((k->rules & R_BOOT_FIRM) && strcmp(path, "/boot.firm") != 0) {
+        return fail(err, line, "[%s] %s: el boot.firm de CTRNAND solo puede ser /boot.firm", sec, k->key);
+    }
+    if ((k->rules & R_UNDER_LUMA) && strncmp(path, "/rw/luma/", 9) != 0) {
+        return fail(err, line, "[%s] %s = %s: tiene que estar dentro de /rw/luma/", sec, k->key, path);
+    }
+    strcpy(field, path);
+    return true;
+}
+
+static bool same_file(const char *a, const char *b)
+{
+    /* FAT names are case-insensitive. */
+    for (; *a && *b; a++, b++) {
+        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a - 'A' + 'a') : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b - 'A' + 'a') : *b;
+        if (ca != cb) {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
+static bool inside_folder(const char *path, const char *folder)
+{
+    size_t n = strlen(folder);
+    char prefix[FS_PATH_MAX + 1];
+    if (n + 1 >= sizeof(prefix) || strlen(path) <= n) {
+        return false;
+    }
+    memcpy(prefix, path, n);
+    prefix[n] = '\0';
+    return path[n] == '/' && same_file(prefix, folder);
+}
+
+static bool check_destinations(const fs_config_t *cfg, fs_config_error_t *err)
+{
+    const struct {
+        const char *name;
+        const char *path;
+    } files[] = {
+        {"[luma] sd_path", cfg->luma.sd_path},
+        {"[luma] boot3dsx_path", cfg->luma.boot3dsx_path},
+        {"[luma] cacert_path", cfg->luma.cacert_path},
+        {"[godmode9] sd_payload_path", cfg->gm9.sd_payload_path},
+    };
+    const size_t nfiles = sizeof(files) / sizeof(files[0]);
+    for (size_t i = 0; i < nfiles; i++) {
+        for (size_t j = i + 1; j < nfiles; j++) {
+            if (same_file(files[i].path, files[j].path)) {
+                return fail(err, 0, "%s y %s apuntan al mismo archivo (%s)", files[i].name, files[j].name,
+                            files[i].path);
+            }
+        }
+        if (inside_folder(files[i].path, cfg->gm9.gm9_folder_path)) {
+            return fail(err, 0, "%s (%s) está dentro de [godmode9] gm9_folder_path (%s)", files[i].name,
+                        files[i].path, cfg->gm9.gm9_folder_path);
+        }
+    }
+    return true;
+}
+
+bool fs_config_parse(const char *text, size_t len, fs_config_t *cfg, fs_config_error_t *err)
+{
+    fs_config_defaults(cfg);
+    err->line = 0;
+    err->message[0] = '\0';
+
+    bool seen_section[SEC_COUNT] = {false};
+    bool seen_key[NKEYS] = {false};
+    int section = -1;
+
+    if (len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0) {
+        text += 3;
+        len -= 3;
+    }
+
+    int line = 0;
+    size_t pos = 0;
+    while (pos < len) {
+        line++;
+        const char *s = text + pos;
+        const char *nl = memchr(s, '\n', len - pos);
+        size_t n = nl ? (size_t)(nl - s) : len - pos;
+        pos += n + (nl ? 1 : 0);
+        if (n > 0 && s[n - 1] == '\r') {
+            n--;
+        }
+        if (n > MAX_LINE) {
+            return fail(err, line, "línea demasiado larga (el máximo son %d bytes)", MAX_LINE);
+        }
+        if (memchr(s, '\0', n) != NULL) {
+            return fail(err, line, "la línea contiene un byte nulo");
+        }
+        trim(&s, &n);
+        if (n == 0 || s[0] == ';' || s[0] == '#') {
+            continue;
+        }
+
+        if (s[0] == '[') {
+            if (s[n - 1] != ']') {
+                return fail(err, line, "sección mal escrita: %.*s", (int)n, s);
+            }
+            const char *name = s + 1;
+            size_t nn = n - 2;
+            trim(&name, &nn);
+            section = -1;
+            for (int i = 0; i < SEC_COUNT; i++) {
+                if (equals(name, nn, SECTION_NAMES[i])) {
+                    section = i;
+                }
+            }
+            if (section < 0) {
+                return fail(err, line, "sección desconocida: [%.*s]", (int)nn, name);
+            }
+            if (seen_section[section]) {
+                return fail(err, line, "la sección [%s] aparece dos veces", SECTION_NAMES[section]);
+            }
+            seen_section[section] = true;
+            continue;
+        }
+
+        const char *eq = memchr(s, '=', n);
+        if (eq == NULL) {
+            return fail(err, line, "falta el '=' en: %.*s", (int)n, s);
+        }
+        const char *key = s;
+        size_t kn = (size_t)(eq - s);
+        trim(&key, &kn);
+        if (section < 0) {
+            return fail(err, line, "%.*s: la clave está antes de cualquier [sección]", (int)kn, key);
+        }
+
+        const char *value = eq + 1;
+        size_t vn = n - (size_t)(value - s);
+        for (size_t i = 0; i < vn; i++) {
+            if ((value[i] == ';' || value[i] == '#') && (i == 0 || is_space(value[i - 1]))) {
+                vn = i; /* inline comment */
+                break;
+            }
+        }
+        trim(&value, &vn);
+
+        size_t k;
+        for (k = 0; k < NKEYS; k++) {
+            if ((int)KEYS[k].section == section && equals(key, kn, KEYS[k].key)) {
+                break;
+            }
+        }
+        if (k == NKEYS) {
+            return fail(err, line, "[%s] %.*s: clave desconocida", SECTION_NAMES[section], (int)kn, key);
+        }
+        if (seen_key[k]) {
+            return fail(err, line, "[%s] %s aparece dos veces", SECTION_NAMES[section], KEYS[k].key);
+        }
+        seen_key[k] = true;
+        if (vn == 0) {
+            return fail(err, line, "[%s] %s: falta el valor", SECTION_NAMES[section], KEYS[k].key);
+        }
+        if (!set_value(&KEYS[k], value, vn, cfg, line, err)) {
+            return false;
+        }
+    }
+    return check_destinations(cfg, err);
+}
+
+size_t fs_config_default_text(char *buf, size_t n)
+{
+    static const char TEXT[] =
+        "; FirmSync — configuración. Si borras este archivo se vuelve a crear con estos valores.\n"
+        "; Las rutas de la SD empiezan por sdmc:/. En CTRNAND solo se permite /boot.firm o una\n"
+        "; ruta dentro de /rw/luma/.\n"
+        "\n"
+        "[general]\n"
+        "include_prereleases = false\n"
+        "min_battery_percent = 20      ; no escribir en NAND por debajo de esto salvo si está cargando\n"
+        "dry_run = false               ; true: hace todo menos el renombrado final\n"
+        "\n"
+        "[luma]\n"
+        "enabled = true\n"
+        "sd_path = sdmc:/boot.firm\n"
+        "ctrnand_sync = true\n"
+        "ctrnand_path = /boot.firm     ; ruta dentro de CTRNAND\n"
+        "update_boot3dsx = true        ; actualizar también el Homebrew Menu de la release\n"
+        "boot3dsx_path = sdmc:/boot.3dsx\n"
+        "update_cacert = true          ; actualizar también el cacert.pem de la release\n"
+        "cacert_path = sdmc:/config/ssl/cacert.pem\n"
+        "\n"
+        "[godmode9]\n"
+        "enabled = true\n"
+        "sd_payload_path = sdmc:/luma/payloads/GodMode9.firm\n"
+        "update_gm9_folder = true\n"
+        "gm9_folder_path = sdmc:/gm9\n"
+        "ctrnand_payload_sync = false\n"
+        "ctrnand_payload_path = /rw/luma/payloads/GodMode9.firm\n";
+    if (n > 0) {
+        snprintf(buf, n, "%s", TEXT);
+    }
+    return sizeof(TEXT) - 1;
+}
