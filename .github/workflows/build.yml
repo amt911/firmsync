@@ -44,8 +44,18 @@ jobs:
           echo "FirmSync $version"
         shell: bash
 
+      # The pinned libctru package is kept between runs, so a build does not depend on
+      # pkg.devkitpro.org answering (it has refused CI runs with 403). dkp-setup.sh checks its
+      # SHA-256 either way; the key changes whenever the pin in that script changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .dkp-pkg-cache
+          key: libctru-${{ hashFiles('tools/dkp-setup.sh') }}
+
       - name: Pin libctru 2.7.1
         run: tools/dkp-setup.sh
+        env:
+          DKP_PKG_CACHE: .dkp-pkg-cache
 
       - name: Build 3dsx
         run: make VERSION="${{ steps.version.outputs.version }}"

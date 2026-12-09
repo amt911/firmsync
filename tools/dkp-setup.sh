@@ -15,11 +15,18 @@ fi
 
 cache="$(mktemp -d)"
 trap 'rm -rf "$cache"' EXIT
+pkg_name="libctru-$LIBCTRU_VERSION-any.pkg.tar.zst"
+pkg="$cache/$pkg_name"
 
-dkp-pacman -Sy --noconfirm >/dev/null
-dkp-pacman -Sw --noconfirm --cachedir "$cache" libctru >/dev/null
+# DKP_PKG_CACHE (CI): a directory kept between runs. A package found there is used without asking
+# pkg.devkitpro.org, after the same SHA-256 check as a fresh download; a fresh download is copied there.
+if [[ -n "${DKP_PKG_CACHE:-}" && -f "$DKP_PKG_CACHE/$pkg_name" ]]; then
+    cp "$DKP_PKG_CACHE/$pkg_name" "$pkg"
+else
+    dkp-pacman -Sy --noconfirm >/dev/null
+    dkp-pacman -Sw --noconfirm --cachedir "$cache" libctru >/dev/null
+fi
 
-pkg="$cache/libctru-$LIBCTRU_VERSION-any.pkg.tar.zst"
 if [[ ! -f "$pkg" ]]; then
     echo "dkp-setup: the repository no longer serves libctru $LIBCTRU_VERSION" \
          "(it has: $(dkp-pacman -Si libctru | awk '/^Version/ {print $3}')). Re-pin LIBCTRU_VERSION" \
@@ -32,5 +39,9 @@ if ! echo "$LIBCTRU_SHA256  $pkg" | sha256sum -c --quiet - >/dev/null 2>&1; then
     exit 1
 fi
 
+if [[ -n "${DKP_PKG_CACHE:-}" && ! -f "$DKP_PKG_CACHE/$pkg_name" ]]; then
+    mkdir -p "$DKP_PKG_CACHE"
+    cp "$pkg" "$DKP_PKG_CACHE/$pkg_name"
+fi
 dkp-pacman -U --noconfirm "$pkg" >/dev/null
 dkp-pacman -Q libctru

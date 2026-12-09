@@ -215,3 +215,13 @@ Found: 2026-12-09 · area: ui
 - `-DFIRMSYNC_AUTORUN` installs the first offered app WITHOUT the confirmation dialog (the emulator cannot press buttons). Never ship an autorun build; CI builds without it. `-DFIRMSYNC_AUTORUN_CONFIRM` stops at the dialog for screenshots.
 - A state.json that cannot be read, parsed or fits no schema sets `state_ok` false: it is never rewritten (it may hold the Luma and GodMode9 records). An install then still writes the .3dsx but reports that it could not be recorded, and the app shows "Version unknown".
 - Only a 429, or a 403 with `X-RateLimit-Remaining: 0` or `Retry-After`, stops the check as rate limited; any other 403 is an error for that app only.
+
+## CI: pkg.devkitpro.org may refuse the runner
+
+- On 2026-12-09 `dkp-pacman -Sy` in the CI container got `403` from `pkg.devkitpro.org` for both
+  databases, on several retries, while the same request from a workstation answered 200 (plain
+  `curl` without a pacman User-Agent also gets 403 there). CI now keeps the pinned libctru package in
+  `actions/cache` (`.dkp-pkg-cache`, key = hash of `tools/dkp-setup.sh`) and `tools/dkp-setup.sh`
+  uses it when `DKP_PKG_CACHE` is set, after the same SHA-256 check. A cache entry is only saved by a
+  successful run, so the first run after a pin change still needs the server. A corrupted cached file
+  fails closed (SHA-256 mismatch); delete the entry with `gh cache delete` to refetch.
