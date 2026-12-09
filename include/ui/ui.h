@@ -19,7 +19,8 @@ void fs_ui_exit(fs_ui *ui);
 void fs_ui_draw(fs_ui *ui, const fs_ui_model *m);
 
 /* Maps this frame's input to an action: A/X/Y/L or a touch on an ENABLED action button, SELECT
- * (log), START (exit), R or the language chip (toggle). Disabled actions are never returned.
+ * (log), START (exit), R or the language chip (toggle), D-pad left/right or a tap on a page tab
+ * (pages), D-pad up/down (SELECT_UP / SELECT_DOWN; the app owns the selection). Disabled actions are never returned.
  * FS_UI_ACT_EXIT, FS_UI_ACT_LOG and FS_UI_ACT_TOGGLE_LANG are returned even while a progress bar
  * is shown: the APP must not quit mid-write (it refuses or asks first). `touched` means a touch
  * began this frame. */

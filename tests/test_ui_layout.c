@@ -421,6 +421,70 @@ static void test_confirm_ignores_chip_and_r(void)
     CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE);
 }
 
+/* ---- Apps page: tabs, paging keys, selection, scrolling ---- */
+
+static void test_tabs_literal_and_clear(void)
+{
+    expect_rect(fs_ui_tab_rect(0), 12, 4, 100, 24);
+    expect_rect(fs_ui_tab_rect(1), 116, 4, 100, 24);
+    expect_rect(fs_ui_tab_rect(2), 0, 0, 0, 0);
+    expect_rect(fs_ui_tab_rect(-1), 0, 0, 0, 0);
+    for (int t = 0; t < 2; t++)
+        for (int i = 0; i < FS_UI_ACT_COUNT; i++)
+            CHECK(!overlap(fs_ui_tab_rect(t), fs_ui_action_rect(i)));
+    CHECK(!overlap(fs_ui_tab_rect(0), fs_ui_tab_rect(1)));
+}
+
+static void test_page_keys_and_tabs(void)
+{
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, FS_UI_KEY_DLEFT, false, 0, 0), FS_UI_ACT_PAGE_FIRMWARE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, FS_UI_KEY_DRIGHT, false, 0, 0), FS_UI_ACT_PAGE_APPS);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, FS_UI_KEY_DUP, false, 0, 0), FS_UI_ACT_SELECT_UP);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, FS_UI_KEY_DDOWN, false, 0, 0), FS_UI_ACT_SELECT_DOWN);
+    fs_ui_rect t0 = fs_ui_tab_rect(0), t1 = fs_ui_tab_rect(1);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, t0.x + 5, t0.y + 5), FS_UI_ACT_PAGE_FIRMWARE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, t1.x + 5, t1.y + 5), FS_UI_ACT_PAGE_APPS);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, t1.x + t1.w, t1.y + 5), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, t0.x - 1, t0.y + 5), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, false, t1.x + 5, t1.y + 5), FS_UI_ACT_NONE);
+    /* busy: no navigation (the tabs are not even drawn) */
+    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, FS_UI_KEY_DRIGHT, false, 0, 0), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, FS_UI_KEY_DDOWN, false, 0, 0), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, 0, true, t1.x + 5, t1.y + 5), FS_UI_ACT_NONE);
+    /* an enabled action key wins over a D-pad direction pressed in the same frame */
+    CHECK_EQ_INT(fs_ui_pick_action(ALL, false, FS_UI_KEY_X | FS_UI_KEY_DDOWN, false, 0, 0), FS_UI_ACT_UPDATE_LUMA);
+}
+
+static void test_select_move(void)
+{
+    CHECK_EQ_INT(fs_ui_select_move(0, 3, 1), 1);
+    CHECK_EQ_INT(fs_ui_select_move(2, 3, 1), 2);  /* no wrap past the end */
+    CHECK_EQ_INT(fs_ui_select_move(0, 3, -1), 0); /* nor before the start */
+    CHECK_EQ_INT(fs_ui_select_move(1, 3, -1), 0);
+    CHECK_EQ_INT(fs_ui_select_move(5, 3, 0), 2);  /* stale selection is pulled in */
+    CHECK_EQ_INT(fs_ui_select_move(-4, 3, 0), 0);
+    CHECK_EQ_INT(fs_ui_select_move(0, 0, 1), 0);  /* no apps */
+    CHECK_EQ_INT(fs_ui_select_move(7, 0, 0), 0);
+    CHECK_EQ_INT(fs_ui_select_move(3, 16, 1), 4);
+}
+
+static void test_apps_scroll(void)
+{
+    CHECK_EQ_INT(FS_UI_APPS_VISIBLE, 5);
+    CHECK_EQ_INT(fs_ui_apps_scroll(0, 0, 3), 0);
+    CHECK_EQ_INT(fs_ui_apps_scroll(2, 0, 5), 0);  /* fits: no scroll */
+    CHECK_EQ_INT(fs_ui_apps_scroll(4, 0, 8), 0);  /* last visible row */
+    CHECK_EQ_INT(fs_ui_apps_scroll(5, 0, 8), 1);  /* one past: scroll by one */
+    CHECK_EQ_INT(fs_ui_apps_scroll(7, 1, 8), 3);
+    CHECK_EQ_INT(fs_ui_apps_scroll(7, 0, 8), 3);  /* never past the end */
+    CHECK_EQ_INT(fs_ui_apps_scroll(1, 3, 8), 1);  /* selection above the window */
+    CHECK_EQ_INT(fs_ui_apps_scroll(0, 3, 8), 0);
+    CHECK_EQ_INT(fs_ui_apps_scroll(2, 9, 8), 2);  /* stale scroll is clamped, then selection fits */
+    CHECK_EQ_INT(fs_ui_apps_scroll(15, 0, 16), 11);
+    CHECK_EQ_INT(fs_ui_apps_scroll(0, 4, 0), 0);
+    CHECK_EQ_INT(fs_ui_apps_scroll(0, -2, 3), 0);
+}
+
 int main(void)
 {
     test_grid_inside_screen_and_disjoint();
@@ -448,5 +512,9 @@ int main(void)
     test_confirm_touch_held_from_open_blocks_arming();
     test_confirm_arm_boundary();
     test_confirm_ignores_chip_and_r();
+    test_tabs_literal_and_clear();
+    test_page_keys_and_tabs();
+    test_select_move();
+    test_apps_scroll();
     return CHECK_DONE();
 }

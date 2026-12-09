@@ -36,6 +36,46 @@ fs_ui_rect fs_ui_confirm_button_rect(bool yes)
     return r;
 }
 
+fs_ui_rect fs_ui_tab_rect(int index)
+{
+    fs_ui_rect r = {0, 0, 0, 0};
+    if (index == 0 || index == 1) {
+        r.x = 12 + index * 104;
+        r.y = 4;
+        r.w = 100;
+        r.h = 24;
+    }
+    return r;
+}
+
+int fs_ui_select_move(int selected, int napps, int delta)
+{
+    if (napps <= 0)
+        return 0;
+    int v = selected + delta;
+    if (v < 0)
+        v = 0;
+    if (v > napps - 1)
+        v = napps - 1;
+    return v;
+}
+
+int fs_ui_apps_scroll(int selected, int scroll, int napps)
+{
+    int max_scroll = napps > FS_UI_APPS_VISIBLE ? napps - FS_UI_APPS_VISIBLE : 0;
+    if (scroll > max_scroll)
+        scroll = max_scroll;
+    if (scroll < 0)
+        scroll = 0;
+    if (selected < scroll)
+        scroll = selected;
+    if (selected >= scroll + FS_UI_APPS_VISIBLE)
+        scroll = selected - FS_UI_APPS_VISIBLE + 1;
+    if (scroll > max_scroll)
+        scroll = max_scroll;
+    return scroll < 0 ? 0 : scroll;
+}
+
 fs_ui_rect fs_ui_lang_chip_rect(void)
 {
     fs_ui_rect r = {120, 211, 80, 26};
@@ -83,10 +123,22 @@ fs_ui_action fs_ui_pick_action(const bool enabled[FS_UI_ACT_COUNT], bool busy, u
         if ((keys_down & keymap[i].key) && enabled[keymap[i].action])
             return keymap[i].action;
     }
+    if (keys_down & FS_UI_KEY_DLEFT)
+        return FS_UI_ACT_PAGE_FIRMWARE;
+    if (keys_down & FS_UI_KEY_DRIGHT)
+        return FS_UI_ACT_PAGE_APPS;
+    if (keys_down & FS_UI_KEY_DUP)
+        return FS_UI_ACT_SELECT_UP;
+    if (keys_down & FS_UI_KEY_DDOWN)
+        return FS_UI_ACT_SELECT_DOWN;
     if (touched) {
         int hit = fs_ui_hit_action(touch_x, touch_y);
         if (hit >= 0 && enabled[hit])
             return (fs_ui_action)hit;
+        if (fs_ui_rect_contains(fs_ui_tab_rect(0), touch_x, touch_y))
+            return FS_UI_ACT_PAGE_FIRMWARE;
+        if (fs_ui_rect_contains(fs_ui_tab_rect(1), touch_x, touch_y))
+            return FS_UI_ACT_PAGE_APPS;
     }
     return FS_UI_ACT_NONE;
 }

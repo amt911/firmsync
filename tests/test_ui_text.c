@@ -33,6 +33,14 @@ static void test_download_labels(void)
     CHECK_EQ_STR(fs_ui_text(1, FS_STR_BTN_DL_LUMA_2), "Luma3DS");
 }
 
+static void test_apps_labels(void)
+{
+    CHECK_EQ_STR(fs_ui_text(0, FS_STR_TAB_FIRMWARE), "Firmware");
+    CHECK_EQ_STR(fs_ui_text(1, FS_STR_TAB_APPS), "Apps");
+    CHECK_EQ_STR(fs_ui_text(0, FS_STR_APPS_HINT), "D-pad: page / select");
+    CHECK_EQ_STR(fs_ui_text(1, FS_STR_APPS_HINT), "Cruceta: página / elegir");
+}
+
 static void test_lang_selection(void)
 {
     CHECK_EQ_STR(fs_ui_text(-1, FS_STR_BAR_LOG), fs_ui_text(0, FS_STR_BAR_LOG));
@@ -143,6 +151,7 @@ int main(void)
     test_table_complete();
     test_known_values();
     test_download_labels();
+    test_apps_labels();
     test_lang_selection();
     test_format_strings();
     test_sanitize();

@@ -42,7 +42,22 @@ typedef enum {
     FS_UI_ACT_LOG = 100,      /* SELECT */
     FS_UI_ACT_EXIT,           /* START */
     FS_UI_ACT_TOGGLE_LANG = 102, /* R, or a touch on the EN/ES chip in the bottom bar */
+    FS_UI_ACT_PAGE_FIRMWARE,     /* 103: D-pad left, or a tap on the "Firmware" tab */
+    FS_UI_ACT_PAGE_APPS,         /* 104: D-pad right, or a tap on the "Apps" tab */
+    FS_UI_ACT_SELECT_UP,         /* 105: D-pad up (the app moves the selection on the Apps page) */
+    FS_UI_ACT_SELECT_DOWN,       /* 106 */
 } fs_ui_action;
+
+#define FS_UI_MAX_APPS 16
+
+/* One row of the Apps page (top screen). */
+typedef struct {
+    char name[25];
+    fs_ui_status status;      /* picks the pill colour */
+    char status_text[32];     /* pill text */
+    char versions[56];        /* "v3.0.0 → v3.0.1", an error text, ... */
+    bool dimmed;              /* disabled in apps.ini */
+} fs_ui_app_row;
 
 typedef struct {
     int lang;                /* 0 = English (default), 1 = Español: fixed labels drawn by ui.c */
@@ -57,6 +72,14 @@ typedef struct {
     bool message_is_error;
     int progress_permille;   /* 0-1000; -1 = no progress bar */
     char progress_label[64]; /* "Descargando GodMode9… 1,2 / 3,4 MB" */
+    int page;                /* 0 = Firmware (cards), 1 = Apps (rows) */
+    int napps;
+    fs_ui_app_row apps[FS_UI_MAX_APPS];
+    int app_selected;        /* highlighted row, 0..napps-1 */
+    int app_scroll;          /* first visible row */
+    char apps_notice[2][100]; /* empty state / apps.ini error, "" = none; shown when napps == 0 */
+    char install_line1[24];  /* label of the X button on the Apps page: "Install" / "Update" */
+    char install_line2[28];  /*   and the selected app's name */
 } fs_ui_model;
 
 #endif
