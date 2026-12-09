@@ -1,0 +1,77 @@
+[
+  {
+    "id": 303698537,
+    "tag_name": "v2.2.3",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-03-31T13:36:06Z",
+    "assets": [
+      {
+        "name": "GodMode9-v2.2.3-20260331144941.zip",
+        "size": 3493133,
+        "digest": "sha256:3673b86240efa4b47769d2d22e1c9e234a906c40163ed54c821164143501beca",
+        "browser_download_url": "https://github.com/d0k3/GodMode9/releases/download/v2.2.3/GodMode9-v2.2.3-20260331144941.zip"
+      }
+    ]
+  },
+  {
+    "id": 302679741,
+    "tag_name": "v2.2.2",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-03-29T20:07:32Z",
+    "assets": [
+      {
+        "name": "GodMode9-v2.2.2-20260329220448.zip",
+        "size": 3493357,
+        "digest": "sha256:f00a95bfeedf2f7e04474426be11870fd6a2876acd91bfe6f695814f635df00f",
+        "browser_download_url": "https://github.com/d0k3/GodMode9/releases/download/v2.2.2/GodMode9-v2.2.2-20260329220448.zip"
+      }
+    ]
+  },
+  {
+    "id": 256942769,
+    "tag_name": "v2.2.1",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2025-10-24T09:29:03Z",
+    "assets": [
+      {
+        "name": "GodMode9-v2.2.1-20251024082253.zip",
+        "size": 3362618,
+        "digest": "sha256:f435e46ddc0162d836b9c5fac3a291a553be697517da27301d0fe4e3ae65a772",
+        "browser_download_url": "https://github.com/d0k3/GodMode9/releases/download/v2.2.1/GodMode9-v2.2.1-20251024082253.zip"
+      }
+    ]
+  },
+  {
+    "id": 207613966,
+    "tag_name": "v2.2.0",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2026-03-29T20:00:46Z",
+    "assets": [
+      {
+        "name": "GodMode9-v2.2.0-20250322140747.zip",
+        "size": 3180308,
+        "digest": null,
+        "browser_download_url": "https://github.com/d0k3/GodMode9/releases/download/v2.2.0/GodMode9-v2.2.0-20250322140747.zip"
+      }
+    ]
+  },
+  {
+    "id": 62487097,
+    "tag_name": "v2.1.1",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2022-03-22T19:11:38Z",
+    "assets": [
+      {
+        "name": "GodMode9-v2.1.1-20220322194259.zip",
+        "size": 2587358,
+        "digest": null,
+        "browser_download_url": "https://github.com/d0k3/GodMode9/releases/download/v2.1.1/GodMode9-v2.1.1-20220322194259.zip"
+      }
+    ]
+  }
+]

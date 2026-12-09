@@ -1,0 +1,19 @@
+{
+  "id": 303698537,
+  "tag_name": "v2.2.3",
+  "name": "GodMode9 v2.2.3 Tenth Anniversary Hotfix",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-03-31T13:36:06Z",
+  "body": "_You didn’t expect another release this soon, did you?_ Well",
+  "assets": [
+    {
+      "id": 385541397,
+      "name": "GodMode9-v2.2.3-20260331144941.zip",
+      "content_type": "application/zip",
+      "size": 3493133,
+      "digest": "sha256:3673b86240efa4b47769d2d22e1c9e234a906c40163ed54c821164143501beca",
+      "browser_download_url": "https://github.com/d0k3/GodMode9/releases/download/v2.2.3/GodMode9-v2.2.3-20260331144941.zip"
+    }
+  ]
+}
