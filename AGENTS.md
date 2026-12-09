@@ -2,9 +2,10 @@
 
 A **Nintendo 3DS homebrew app** (C99, devkitARM + libctru) that keeps the custom firmware up to date:
 it updates **Luma3DS** (`boot.firm` on the SD) and **GodMode9** (its payload `.firm` *and* its `gm9/`
-folder), and **copies the SD `boot.firm` to CTRNAND** so the console still boots without an SD card —
-the two things Universal-Updater leaves to be done by hand. It writes to the console's NAND, so
-**safety has priority over features**. Public repo (GPLv3) by Andrés; user-facing text in Spanish.
+folder), and **keeps the CTRNAND `boot.firm` in sync with the SD one** so the console still boots
+without an SD card — the two things Universal-Updater leaves to be done by hand (Luma ≥ 12.0 copies
+itself to CTRNAND on its first boot; FirmSync detects and fixes any remaining mismatch). It writes
+to the console's NAND, so **safety has priority over features**. Public repo (GPLv3) by Andrés; user-facing text in Spanish.
 
 **This file is `AGENTS.md`, read by every agent.** Codex reads it directly; Claude Code reads
 `CLAUDE.md`, which only imports it. Edit rules here (or in their `docs/agents/` document), never in
@@ -150,7 +151,9 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD
-  `boot.firm`, refuse by default (forcing takes two confirmations); same hash already there → no-op.
+  `boot.firm`, refuse by default (forcing takes two confirmations) and tell the user that rebooting
+  makes Luma copy itself; same hash already there → no-op; mismatch → offer the sync (*User
+  decisions*, 2026-12-09).
 - **Every NAND write asks for explicit confirmation on screen**, showing the file, the destination
   and the hash.
 - **Downloads are untrusted until validated**: TLS verification always on (CA bundle in romfs;
@@ -318,6 +321,20 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 - **2026-12-09** — Public GitHub repo `firmsync`, created by the agent; GPLv3; a GitHub Actions
   workflow builds the program and attaches it to every published release. The spec above is the
   user's prompt of the same day.
+- **2026-12-09, after `docs/RESEARCH.md`** —
+  - **Luma SD → CTRNAND sync is a mismatch check that writes**: FirmSync always compares the CTRNAND
+    `boot.firm` with the SD one (read-only); when they differ it syncs them through the safe-write
+    function, with every check in *Console safety*. That is the generic mechanism, whatever the
+    reason for the mismatch. Agent's reading, part of the proposal the user approved: if the user
+    created `sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand` (Luma's own opt-out), FirmSync shows
+    the mismatch and does not write unless the user forces it.
+  - **Updating Luma also updates `boot.3dsx` and `config/ssl/cacert.pem`** from the same release zip
+    (configurable paths, defaults `sdmc:/boot.3dsx` and `sdmc:/config/ssl/cacert.pem`), each validated
+    before writing (3DSX magic; PEM with at least one certificate) and written through the safe-write
+    function.
+  - **The research PR was merged by the agent at the user's request** ("mergealo tú directamente").
+    Taken as a one-off for that PR: the *never merge* default below still stands until the user says
+    otherwise.
 
 ## Git & GitHub
 

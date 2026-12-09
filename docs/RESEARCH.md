@@ -26,7 +26,7 @@ Abreviaturas de enlace: `L:` = `https://github.com/LumaTeam/Luma3DS/blob/a50bf16
 
 ## ⚠️ Resumen: lo que cambia respecto al spec
 
-Por orden de importancia. **Los puntos 1 y 2 necesitan una decisión tuya antes del hito 6.**
+Por orden de importancia. Los puntos 1 y 2 ya tienen decisión del usuario (ver el final).
 
 1. **Luma3DS ya copia su `boot.firm` a CTRNAND por sí mismo, desde la v12.0 (feb. 2023).** La primera
    vez que arranca desde la SD una versión más nueva que la última que arrancó, copia el `boot.firm`
@@ -428,8 +428,11 @@ Decidido (técnico, dentro del spec): validación FIRM ampliada (§4), UTF-8 →
 MCU y respaldo conservador en PTM (C), cJSON vendorizado (§7), libctru 2.7.1 (F), primera prueba de
 CTRNAND de solo lectura (§1).
 
-**Abierto, para el usuario:**
+**Decidido por el usuario (2026-12-09), detalle en `AGENTS.md` § *User decisions*:**
 
-1. Con Luma ≥ 12.0 copiándose solo a CTRNAND (A), ¿qué hace la opción «Sincronizar Luma3DS SD →
-   CTRNAND»?
-2. ¿Actualizar también `boot.3dsx` y `config/ssl/cacert.pem` al actualizar Luma (§5)?
+1. «Sincronizar Luma3DS SD → CTRNAND» compara siempre (solo lectura) y, si CTRNAND y la SD no
+   coinciden, los sincroniza escribiendo con la función segura y todas sus comprobaciones: es el
+   mecanismo genérico, sea cual sea el motivo de la diferencia. Si existe el archivo de exclusión de
+   Luma, se muestra la diferencia y no se escribe salvo que el usuario lo fuerce.
+2. Al actualizar Luma se actualizan también `boot.3dsx` y `config/ssl/cacert.pem`, con rutas
+   configurables y validación propia (magic `3DSX`; PEM con al menos un certificado).
