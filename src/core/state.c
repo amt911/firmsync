@@ -11,6 +11,7 @@ void fs_state_init(fs_state_t *st)
     memset(st, 0, sizeof(*st));
 }
 
+static bool fail(char *err, size_t errlen, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static bool fail(char *err, size_t errlen, const char *fmt, ...)
 {
     if (errlen > 0) {
@@ -26,30 +27,32 @@ typedef enum { ABSOLUTE_PATHS, RELATIVE_PATHS } path_kind;
 
 /* Reads {"path": "<64 hex>", ...} into list. */
 static bool read_files(const cJSON *obj, path_kind kind, fs_file_hash_t *list, size_t *count,
-                       const char *what, char *err, size_t errlen)
+                       const char *what, fs_lang lang, char *err, size_t errlen)
 {
     if (!cJSON_IsObject(obj)) {
-        return fail(err, errlen, "%s no es un objeto", what);
+        return fail(err, errlen, FS_TR(lang, "%s is not an object", "%s no es un objeto"), what);
     }
     size_t n = 0;
     for (const cJSON *item = obj->child; item != NULL; item = item->next) {
         const char *path = item->string;
         if (n == FS_STATE_MAX_FILES) {
-            return fail(err, errlen, "%s tiene más de %d archivos", what, FS_STATE_MAX_FILES);
+            return fail(err, errlen, FS_TR(lang, "%s has more than %d files", "%s tiene más de %d archivos"), what,
+                        FS_STATE_MAX_FILES);
         }
         bool path_ok = kind == RELATIVE_PATHS
                            ? fs_path_check_relative(path) == FS_PATH_OK
                            : (fs_path_check_sd(path) == FS_PATH_OK || fs_path_check_ctrnand(path) == FS_PATH_OK);
         if (!path_ok) {
-            return fail(err, errlen, "%s: ruta no válida: %s", what, path);
+            return fail(err, errlen, FS_TR(lang, "%s: invalid path: %s", "%s: ruta no válida: %s"), what, path);
         }
         for (size_t i = 0; i < n; i++) {
             if (strcmp(list[i].path, path) == 0) {
-                return fail(err, errlen, "%s: %s aparece dos veces", what, path);
+                return fail(err, errlen, FS_TR(lang, "%s: %s appears twice", "%s: %s aparece dos veces"), what, path);
             }
         }
         if (!cJSON_IsString(item) || !fs_sha256_from_hex(item->valuestring, list[n].sha256)) {
-            return fail(err, errlen, "%s: %s no tiene un SHA-256 válido", what, path);
+            return fail(err, errlen, FS_TR(lang, "%s: %s has no valid SHA-256", "%s: %s no tiene un SHA-256 válido"), what,
+                        path);
         }
         strcpy(list[n].path, path); /* fits: the path check bounds it to FS_PATH_MAX - 1 */
         n++;
@@ -59,10 +62,10 @@ static bool read_files(const cJSON *obj, path_kind kind, fs_file_hash_t *list, s
 }
 
 static bool read_component(const cJSON *obj, const char *name, fs_component_state_t *comp, fs_state_t *st,
-                           bool has_release, char *err, size_t errlen)
+                           bool has_release, fs_lang lang, char *err, size_t errlen)
 {
     if (!cJSON_IsObject(obj)) {
-        return fail(err, errlen, "\"%s\" no es un objeto", name);
+        return fail(err, errlen, FS_TR(lang, "\"%s\" is not an object", "\"%s\" no es un objeto"), name);
     }
     bool seen_tag = false, seen_files = false, seen_release = false;
     for (const cJSON *item = obj->child; item != NULL; item = item->next) {
@@ -70,72 +73,164 @@ static bool read_component(const cJSON *obj, const char *name, fs_component_stat
         if (strcmp(key, "tag") == 0 && !seen_tag) {
             seen_tag = true;
             if (!cJSON_IsString(item) || strlen(item->valuestring) >= FS_STATE_TAG_MAX) {
-                return fail(err, errlen, "%s.tag no es un texto de menos de %d caracteres", name,
-                            FS_STATE_TAG_MAX);
+                return fail(err, errlen,
+                            FS_TR(lang, "%s.tag is not a text shorter than %d characters",
+                                  "%s.tag no es un texto de menos de %d caracteres"),
+                            name, FS_STATE_TAG_MAX);
             }
             strcpy(comp->tag, item->valuestring);
         } else if (strcmp(key, "files") == 0 && !seen_files) {
             seen_files = true;
-            if (!read_files(item, ABSOLUTE_PATHS, comp->files, &comp->nfiles, "files", err, errlen)) {
+            if (!read_files(item, ABSOLUTE_PATHS, comp->files, &comp->nfiles, "files", lang, err, errlen)) {
                 return false;
             }
         } else if (has_release && strcmp(key, "gm9_release") == 0 && !seen_release) {
             seen_release = true;
-            if (!read_files(item, RELATIVE_PATHS, st->gm9_release, &st->ngm9_release, "gm9_release", err,
+            if (!read_files(item, RELATIVE_PATHS, st->gm9_release, &st->ngm9_release, "gm9_release", lang, err,
                             errlen)) {
                 return false;
             }
         } else {
-            return fail(err, errlen, "%s: clave desconocida o repetida: %s", name, key);
+            return fail(err, errlen, FS_TR(lang, "%s: unknown or repeated key: %s", "%s: clave desconocida o repetida: %s"), name,
+                        key);
         }
     }
     return true;
 }
 
-static bool parse_into(const cJSON *root, fs_state_t *st, char *err, size_t errlen)
+/* Same file on FAT: names compare without case (ASCII). */
+static bool same_file(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a - 'A' + 'a') : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b - 'A' + 'a') : *b;
+        if (ca != cb) {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
+static bool app_path_ok(const char *path)
+{
+    return fs_path_check_sd(path) == FS_PATH_OK && fs_path_has_suffix(path, ".3dsx");
+}
+
+/* "apps": {"sdmc:/x.3dsx": {"repo": "o/n", "tag": "v1", "sha256": "<hex>"}, ...} */
+static bool read_apps(const cJSON *obj, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
+{
+    if (!cJSON_IsObject(obj)) {
+        return fail(err, errlen, FS_TR(lang, "%s is not an object", "%s no es un objeto"), "apps");
+    }
+    for (const cJSON *entry = obj->child; entry != NULL; entry = entry->next) {
+        const char *path = entry->string;
+        if (st->napps == FS_APPS_MAX) {
+            return fail(err, errlen, FS_TR(lang, "apps: more than %d apps", "apps: más de %d apps"), FS_APPS_MAX);
+        }
+        if (!app_path_ok(path)) {
+            return fail(err, errlen, FS_TR(lang, "apps: invalid path: %s", "apps: ruta no válida: %s"), path);
+        }
+        if (fs_state_find_app(st, path) != NULL) {
+            return fail(err, errlen, FS_TR(lang, "apps: %s appears twice", "apps: %s aparece dos veces"), path);
+        }
+        if (!cJSON_IsObject(entry)) {
+            return fail(err, errlen, FS_TR(lang, "apps: %s is not an object", "apps: %s no es un objeto"), path);
+        }
+        fs_app_record_t *r = &st->apps[st->napps];
+        bool seen_repo = false, seen_tag = false, seen_hash = false;
+        for (const cJSON *item = entry->child; item != NULL; item = item->next) {
+            const char *key = item->string;
+            const char *v = cJSON_IsString(item) ? item->valuestring : NULL;
+            if (strcmp(key, "repo") == 0 && !seen_repo) {
+                seen_repo = true;
+                if (!fs_github_repo_valid(v)) {
+                    return fail(err, errlen, FS_TR(lang, "apps: %s: invalid repo", "apps: %s: repo no válido"), path);
+                }
+                strcpy(r->repo, v); /* fits: the check bounds it to FS_REPO_MAX - 1 */
+            } else if (strcmp(key, "tag") == 0 && !seen_tag) {
+                seen_tag = true;
+                if (v == NULL || strlen(v) >= FS_STATE_TAG_MAX) {
+                    return fail(err, errlen,
+                                FS_TR(lang, "apps: %s: tag is not a text shorter than %d characters",
+                                      "apps: %s: tag no es un texto de menos de %d caracteres"),
+                                path, FS_STATE_TAG_MAX);
+                }
+                strcpy(r->tag, v);
+            } else if (strcmp(key, "sha256") == 0 && !seen_hash) {
+                seen_hash = true;
+                if (v == NULL || !fs_sha256_from_hex(v, r->sha256)) {
+                    return fail(err, errlen, FS_TR(lang, "apps: %s has no valid SHA-256", "apps: %s no tiene un SHA-256 válido"),
+                                path);
+                }
+            } else {
+                return fail(err, errlen, FS_TR(lang, "apps: %s: unknown or repeated key: %s", "apps: %s: clave desconocida o repetida: %s"),
+                            path, key);
+            }
+        }
+        const char *missing = !seen_repo ? "repo" : !seen_tag ? "tag" : !seen_hash ? "sha256" : NULL;
+        if (missing != NULL) {
+            return fail(err, errlen, FS_TR(lang, "apps: %s: %s is missing", "apps: %s: falta %s"), path, missing);
+        }
+        strcpy(r->path, path); /* fits: the path check bounds it to FS_PATH_MAX - 1 */
+        st->napps++;
+    }
+    return true;
+}
+
+static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
 {
     if (!cJSON_IsObject(root)) {
-        return fail(err, errlen, "state.json no es un objeto JSON");
+        return fail(err, errlen, "%s", FS_TR(lang, "state.json is not a JSON object", "state.json no es un objeto JSON"));
     }
-    bool seen_schema = false, seen_luma = false, seen_gm9 = false;
+    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false;
     for (const cJSON *item = root->child; item != NULL; item = item->next) {
         const char *key = item->string;
         if (strcmp(key, "schema") == 0 && !seen_schema) {
             seen_schema = true;
             if (!cJSON_IsNumber(item) || item->valuedouble != (double)FS_STATE_SCHEMA) {
-                return fail(err, errlen, "versión de state.json no soportada");
+                return fail(err, errlen, "%s",
+                            FS_TR(lang, "unsupported state.json version", "versión de state.json no soportada"));
             }
         } else if (strcmp(key, "luma") == 0 && !seen_luma) {
             seen_luma = true;
-            if (!read_component(item, "luma", &st->luma, st, false, err, errlen)) {
+            if (!read_component(item, "luma", &st->luma, st, false, lang, err, errlen)) {
                 return false;
             }
         } else if (strcmp(key, "godmode9") == 0 && !seen_gm9) {
             seen_gm9 = true;
-            if (!read_component(item, "godmode9", &st->gm9, st, true, err, errlen)) {
+            if (!read_component(item, "godmode9", &st->gm9, st, true, lang, err, errlen)) {
+                return false;
+            }
+        } else if (strcmp(key, "apps") == 0 && !seen_apps) {
+            seen_apps = true;
+            if (!read_apps(item, st, lang, err, errlen)) {
                 return false;
             }
         } else {
-            return fail(err, errlen, "clave desconocida o repetida en state.json: %s", key);
+            return fail(err, errlen,
+                        FS_TR(lang, "unknown or repeated key in state.json: %s", "clave desconocida o repetida en state.json: %s"),
+                        key);
         }
     }
     if (!seen_schema) {
-        return fail(err, errlen, "state.json no dice su versión (schema)");
+        return fail(err, errlen, "%s",
+                    FS_TR(lang, "state.json does not say its version (schema)", "state.json no dice su versión (schema)"));
     }
     return true;
 }
 
-bool fs_state_parse(const char *json, fs_state_t *st, char *err, size_t errlen)
+bool fs_state_parse(const char *json, fs_lang lang, fs_state_t *st, char *err, size_t errlen)
 {
     fs_state_init(st);
     if (json == NULL) {
-        return fail(err, errlen, "state.json vacío");
+        return fail(err, errlen, "%s", FS_TR(lang, "state.json is empty", "state.json vacío"));
     }
     cJSON *root = cJSON_ParseWithOpts(json, NULL, 1);
     if (root == NULL) {
-        return fail(err, errlen, "state.json no es JSON válido (¿archivo cortado?)");
+        return fail(err, errlen, "%s",
+                    FS_TR(lang, "state.json is not valid JSON (cut short?)", "state.json no es JSON válido (¿archivo cortado?)"));
     }
-    bool ok = parse_into(root, st, err, errlen);
+    bool ok = parse_into(root, st, lang, err, errlen);
     cJSON_Delete(root);
     if (!ok) {
         fs_state_init(st);
@@ -173,6 +268,17 @@ char *fs_state_serialize(const fs_state_t *st)
          add_files(gm9, "files", st->gm9.files, st->gm9.nfiles) &&
          add_files(gm9, "gm9_release", st->gm9_release, st->ngm9_release);
 
+    cJSON *apps = ok ? cJSON_AddObjectToObject(root, "apps") : NULL;
+    ok = ok && apps != NULL;
+    for (size_t i = 0; ok && i < st->napps; i++) {
+        const fs_app_record_t *r = &st->apps[i];
+        char hex[FS_SHA256_HEX_SIZE];
+        fs_sha256_to_hex(r->sha256, hex);
+        cJSON *entry = cJSON_AddObjectToObject(apps, r->path);
+        ok = entry != NULL && cJSON_AddStringToObject(entry, "repo", r->repo) != NULL &&
+             cJSON_AddStringToObject(entry, "tag", r->tag) != NULL && cJSON_AddStringToObject(entry, "sha256", hex) != NULL;
+    }
+
     char *text = ok ? cJSON_Print(root) : NULL;
     cJSON_Delete(root);
     return text;
@@ -186,4 +292,56 @@ const uint8_t *fs_state_gm9_release_hash(const fs_state_t *st, const char *relpa
         }
     }
     return NULL;
+}
+
+const fs_app_record_t *fs_state_find_app(const fs_state_t *st, const char *path)
+{
+    for (size_t i = 0; i < st->napps; i++) {
+        if (same_file(st->apps[i].path, path)) {
+            return &st->apps[i];
+        }
+    }
+    return NULL;
+}
+
+bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const char *tag,
+                      const uint8_t sha256[FS_SHA256_SIZE])
+{
+    if (!app_path_ok(path) || !fs_github_repo_valid(repo) || strlen(tag) >= FS_STATE_TAG_MAX) {
+        return false;
+    }
+    fs_app_record_t *r = (fs_app_record_t *)fs_state_find_app(st, path);
+    if (r == NULL) {
+        if (st->napps == FS_APPS_MAX) {
+            return false;
+        }
+        r = &st->apps[st->napps++];
+    }
+    memset(r, 0, sizeof(*r));
+    strcpy(r->path, path);
+    strcpy(r->repo, repo);
+    strcpy(r->tag, tag);
+    memcpy(r->sha256, sha256, FS_SHA256_SIZE);
+    return true;
+}
+
+void fs_state_prune_apps(fs_state_t *st, const fs_config_t *cfg)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < st->napps; i++) {
+        bool named = false;
+        for (size_t j = 0; j < cfg->napps && !named; j++) {
+            named = same_file(st->apps[i].path, cfg->apps[j].path);
+        }
+        if (named) {
+            if (kept != i) {
+                st->apps[kept] = st->apps[i];
+            }
+            kept++;
+        }
+    }
+    for (size_t i = kept; i < st->napps; i++) {
+        memset(&st->apps[i], 0, sizeof(st->apps[i]));
+    }
+    st->napps = kept;
 }

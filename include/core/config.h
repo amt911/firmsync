@@ -5,8 +5,22 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "core/github.h"
 #include "core/i18n.h"
 #include "core/paths.h"
+
+#define FS_APPS_MAX 16     /* [app:<name>] sections */
+#define FS_APP_NAME_MAX 25 /* bytes including the NUL */
+
+/* An extra homebrew app FirmSync only updates: one .3dsx on the SD from a repo's latest release
+ * (docs/superpowers/specs/2026-12-09-extra-apps-design.md). */
+typedef struct {
+    char name[FS_APP_NAME_MAX];     /* as written after "app:"; shown on screen */
+    bool enabled;
+    char repo[FS_REPO_MAX];         /* "owner/name" */
+    char asset[FS_ASSET_NAME_MAX];  /* asset name pattern, ends in .3dsx */
+    char path[FS_PATH_MAX];         /* sdmc:/....3dsx */
+} fs_app_entry_t;
 
 typedef struct {
     fs_lang language; /* [general] language = en | es; English by default */
@@ -31,6 +45,8 @@ typedef struct {
         bool ctrnand_payload_sync;
         char ctrnand_payload_path[FS_PATH_MAX];
     } gm9;
+    size_t napps; /* file order */
+    fs_app_entry_t apps[FS_APPS_MAX];
 } fs_config_t;
 
 typedef struct {

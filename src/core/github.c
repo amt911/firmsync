@@ -33,6 +33,57 @@ bool fs_digest_parse(const char *s, uint8_t out[FS_SHA256_SIZE])
     return fs_sha256_from_hex(s + sizeof(prefix) - 1, out);
 }
 
+static bool is_alnum(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+bool fs_github_repo_valid(const char *repo)
+{
+    if (repo == NULL) {
+        return false;
+    }
+    const char *slash = strchr(repo, '/');
+    if (slash == NULL) {
+        return false;
+    }
+    size_t owner = (size_t)(slash - repo);
+    const char *name = slash + 1;
+    size_t n = strlen(name);
+    if (owner < 1 || owner > 39 || n < 1 || n > 100 || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < owner; i++) {
+        if (!is_alnum(repo[i]) && repo[i] != '-') {
+            return false;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (!is_alnum(name[i]) && name[i] != '.' && name[i] != '_' && name[i] != '-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool fs_github_asset_pattern_valid(const char *pattern)
+{
+    if (pattern == NULL) {
+        return false;
+    }
+    size_t n = strlen(pattern);
+    if (n == 0 || n >= FS_ASSET_NAME_MAX || pattern[0] == '.' || strstr(pattern, "..") != NULL) {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) {
+        char c = pattern[i];
+        if (!is_alnum(c) && c != '.' && c != '-' && c != '_' && c != '*') {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* Asset names become file names under sdmc:/3ds/firmsync/tmp/: keep them boring. */
 static bool safe_asset_name(const char *name)
 {
@@ -42,8 +93,7 @@ static bool safe_asset_name(const char *name)
     }
     for (size_t i = 0; i < n; i++) {
         char c = name[i];
-        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
-                  c == '-' || c == '_';
+        bool ok = is_alnum(c) || c == '.' || c == '-' || c == '_';
         if (!ok) {
             return false;
         }
