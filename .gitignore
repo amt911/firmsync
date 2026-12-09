@@ -25,3 +25,4 @@ graphify-out/
 .superpowers/
 # dev tooling venv
 tools/.venv/
+.dkp-pkg-cache/

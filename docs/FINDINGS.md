@@ -222,4 +222,17 @@ Found: 2026-12-09 · area: ui
 - GitLab release links carry no size and no digest, and Codeberg none either: only GitHub can be checked by SHA-256; the others by `Content-Length` (curl's `MAXFILESIZE_LARGE` refuses an over-cap download before the transfer) and TLS. The confirmation says which.
 - Universal-DB has 7 entries with `version: null` and 6 without `updated`: the tag becomes "?" and the status falls back to the tag logic when there is no date. FBI is `fbi-nh` there, not `fbi`.
 - Codeberg's rate limit uses the IETF draft header (`ratelimit: "baseline";r=1999;t=600`), GitLab's `ratelimit-remaining` / `ratelimit-reset` (an epoch), GitHub's `x-ratelimit-*`; a limit only stops the apps of that site.
-- The data file is parsed once per Universal-DB app (cJSON, about 3 MB on a 32-bit build) after one download shared by all of them.
+- The data file is downloaded once per check (raw cap 6 MiB) and parsed once per check (`fs_udb_parse`; cJSON, about 3 MB on a 32-bit build); the tree is shared by every Universal-DB app and freed at the end of the check.
+
+## CI: pkg.devkitpro.org may refuse the runner
+
+- On 2026-12-09 `dkp-pacman -Sy` in the CI container got `403` from `pkg.devkitpro.org` for both
+  databases on several retries, while the same request from a workstation answered 200 (plain `curl`
+  without a pacman User-Agent also gets 403 there). An hour later it answered again, then refused
+  again: it is intermittent. `tools/dkp-setup.sh` now tries three times, 30 s apart, and CI keeps the
+  pinned libctru package in `actions/cache` (`.dkp-pkg-cache`, key `libctru-<version>-<sha256>` read
+  from the script), which the script uses when `DKP_PKG_CACHE` is set, after the same SHA-256 check.
+- A cache entry is only saved by a successful run, so the first run after a pin change still needs
+  the server; a twice-weekly scheduled run keeps the entry from being evicted (7 days unused).
+- A cached copy that fails the check is dropped and downloaded again. An entry that was hit is never
+  re-saved, so delete a bad one with `gh cache delete` to let the next good run store a clean copy.
