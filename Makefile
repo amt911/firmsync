@@ -91,6 +91,11 @@ CFLAGS	:=	-g -std=c99 -Wall -Wextra -Werror -O2 -mword-relocations \
 			-ffunction-sections \
 			$(ARCH)
 
+# CFLAGS_EXTRA (e.g. -DFIRMSYNC_AUTORUN for emulator smoke runs) only from the make command line:
+# an exported shell variable must never change what a normal build produces.
+ifeq ($(origin CFLAGS_EXTRA),environment)
+$(error CFLAGS_EXTRA comes from the environment; pass it on the make command line instead)
+endif
 CFLAGS	+=	$(INCLUDE) -D__3DS__ $(CFLAGS_EXTRA)
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11

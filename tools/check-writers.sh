@@ -1,38 +1,91 @@
 #!/usr/bin/env bash
-# The single-writer rule (AGENTS.md § Console safety): only src/fsutil.c (fs_safe_write) may open
-# files for writing, rename, remove or create directories; src/log.c may only append to the log.
-# Fails, listing the offending lines, if any other source file does. Run by `make check-writers`
-# and in CI.
+# The single-writer rule (AGENTS.md § Console safety): only src/fsutil.c (fs_safe_write and its
+# helpers) may open files, rename, remove or create directories; src/log.c may only open the log,
+# to append to it or to read its tail. Run by `make check-writers` and in CI.
+#
+# Two scans, because a text scan alone is easy to slip past (a mode in a variable, a nested call,
+# a call split over lines):
+#   1. Source text: any call of a file-opening or file-changing function outside the two files.
+#   2. Symbols (`--objects DIR`, after a 3DS build): what each object file actually links against.
+#      Only fsutil.o may reference these functions, and log.o only fopen and friends.
+# Fails, listing the offenders, on any hit — and also when a scan itself cannot run.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-pattern='fopen\([^)]*"[wa+]|freopen\(|open\([^)]*O_(WRONLY|RDWR|CREAT)|rename\(|remove\(|unlink\(|rmdir\(|mkdir\(|truncate\(|FSFILE_(Write|SetSize)|FSUSER_(CreateFile|OpenFile|RenameFile|DeleteFile|CreateDirectory|DeleteDirectory|RenameDirectory)'
+objects=""
+nm="${NM:-arm-none-eabi-nm}"
+if [[ "${1:-}" == "--objects" ]]; then
+    objects="${2:?--objects needs a directory}"
+fi
+
+[[ -d src && -d include ]] || { echo "check-writers: src/ or include/ missing"; exit 2; }
+
+# Functions that open, create, change or remove files, directories or archives.
+open_fns='fopen|freopen|fdopen|open|openat|creat|tmpfile|mkstemp'
+change_fns='rename|renameat|remove|unlink|unlinkat|rmdir|mkdir|mkdirat|truncate|ftruncate|symlink|link|chmod|utime|utimes'
+ctr_fns='FSFILE_Write|FSFILE_SetSize|FSUSER_(CreateFile|OpenFile|OpenFileDirectly|RenameFile|DeleteFile|CreateDirectory|DeleteDirectory|DeleteDirectoryRecursively|RenameDirectory|ControlArchive|FormatSaveData|CreateSystemSaveData|DeleteSystemSaveData|DeleteExtSaveData|CreateExtSaveData)|archive_write_disk_[a-z_]+|archive_read_extract2?'
+all_fns="$open_fns|$change_fns|$ctr_fns"
 
 bad=0
+
+# --- 1. Source text ------------------------------------------------------------------------------
+scan() { # pattern files... ; prints matches, fails only on grep errors
+    local rc=0
+    grep -nE "$@" || rc=$?
+    [[ $rc -le 1 ]] || { echo "check-writers: grep failed ($rc)"; exit 2; }
+}
+mapfile -t files < <(find src include -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' -o -name '*.S' -o -name '*.cpp' \) | sort)
+[[ ${#files[@]} -gt 0 ]] || { echo "check-writers: no sources found"; exit 2; }
+
 while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
     file="${hit%%:*}"
     case "$file" in
-        src/fsutil.c) ;; # the safe-write function and its helpers
+        src/fsutil.c) ;;
         src/log.c)
-            if ! grep -qE 'fopen\(FS_LOG_PATH, "a"\)' <<<"$hit"; then
-                echo "not allowed in log.c (append to the log only): $hit"
+            # Only fopen(FS_LOG_PATH, "a") (append) and fopen(FS_LOG_PATH, "r") (tail), alone on the line.
+            if ! grep -qE '^[^:]*:[0-9]+:[^(]*\bfopen\(FS_LOG_PATH, "[ar]"\);' <<<"$hit" ||
+                [[ $(grep -oE "\b($all_fns)\(" <<<"$hit" | wc -l) -ne 1 ]]; then
+                echo "not allowed in log.c (open the log to append or read only): $hit"
                 bad=1
             fi
             ;;
         *)
-            echo "write outside fs_safe_write: $hit"
+            echo "file write outside fs_safe_write: $hit"
             bad=1
             ;;
     esac
-done < <(grep -rnE "$pattern" src include --include='*.c' --include='*.h' | grep -v '^src/core/' || true)
+done < <(scan "\b($all_fns)[[:space:]]*\(" "${files[@]}")
 
-# The pure core never touches files at all.
-if grep -rnE 'fopen\(|rename\(|remove\(|mkdir\(' src/core include/core; then
-    echo "src/core must not touch files"
-    bad=1
+# --- 2. Linked symbols -----------------------------------------------------------------------------
+if [[ -n "$objects" ]]; then
+    command -v "$nm" >/dev/null || { echo "check-writers: $nm not found"; exit 2; }
+    mapfile -t objs < <(find "$objects" -maxdepth 1 -name '*.o' | sort)
+    [[ ${#objs[@]} -gt 0 ]] || { echo "check-writers: no object files in $objects"; exit 2; }
+    for o in "${objs[@]}"; do
+        base="$(basename "$o")"
+        syms="$("$nm" -u "$o" | awk '{print $NF}')" || { echo "check-writers: $nm failed on $o"; exit 2; }
+        hits="$(grep -xE "($all_fns)" <<<"$syms" || true)"
+        case "$base" in
+            fsutil.o) ;;
+            log.o)
+                extra="$(grep -vxE 'fopen' <<<"$hits" || true)"
+                if [[ -n "$extra" ]]; then
+                    echo "log.o links against: $(tr '\n' ' ' <<<"$extra")"
+                    bad=1
+                fi
+                ;;
+            *)
+                if [[ -n "$hits" ]]; then
+                    echo "$base links against: $(tr '\n' ' ' <<<"$hits")"
+                    bad=1
+                fi
+                ;;
+        esac
+    done
 fi
 
 if [[ "$bad" -ne 0 ]]; then
     exit 1
 fi
-echo "check-writers: OK (only fsutil.c writes; log.c appends)"
+echo "check-writers: OK (only fsutil.c writes; log.c only opens the log${objects:+; symbols of ${#objs[@]} objects checked})"

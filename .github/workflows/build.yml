@@ -53,6 +53,9 @@ jobs:
       - name: Build cia
         run: make cia VERSION="${{ steps.version.outputs.version }}"
 
+      - name: Single-writer rule (linked symbols)
+        run: NM="$DEVKITARM/bin/arm-none-eabi-nm" tools/check-writers.sh --objects build
+
       - name: Checksums
         run: sha256sum FirmSync.3dsx FirmSync.cia | tee SHA256SUMS
 
@@ -72,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Single-writer rule
+      - name: Single-writer rule (source text)
         run: make check-writers
 
       - name: Host tests
