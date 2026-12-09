@@ -72,3 +72,37 @@ botones, que se pulsan con la cruceta/botones o tocándolos con el lápiz. La ap
 
 Qué me mandas: el resultado de cada paso (PASS o lo que viste), una foto de las dos pantallas en los
 pasos 2 y 3, y `sdmc:/3ds/firmsync/log.txt`.
+
+## Apps — instalar y actualizar apps de `apps.ini`
+
+Escribe solo dentro de `sdmc:/3ds/` (el `.3dsx` de cada app) y de `sdmc:/3ds/firmsync/` (`state.json`,
+`log.txt`). No toca Luma, GodMode9, la NAND ni el `boot.firm`.
+
+1. **Preparar.** Copia [`docs/apps.ini`](apps.ini) a `sdmc:/3ds/firmsync/apps.ini`. Para probar la
+   instalación desde cero, borra antes `sdmc:/3ds/Anemone3DS.3dsx` si existe.
+2. **Página Apps.** Abre FirmSync y pulsa **derecha** en la cruceta (o toca la pestaña `Apps` abajo).
+   Arriba salen las apps del archivo, una fila por app, con `Not checked` (`Sin comprobar`); la fila
+   marcada lleva el borde verde y **arriba/abajo** la cambia (con más de 5 apps la lista se desplaza).
+   - PASS: los nombres son los de `apps.ini`; **A** está activo y **X** apagado (todavía no se ha comprobado).
+3. **Comprobar (A).** Una consulta a GitHub por app (más Luma y GodMode9). Cada fila pasa a
+   `Not installed` / `Up to date` / `Update available` / `Version unknown` con `instalada → última`.
+   - PASS: una app que no está en la SD sale `Not installed`; **X** dice `Install <app>`. Una app
+     ya instalada por otro medio sale `Version unknown` y **X** dice `Update <app>`.
+4. **Instalar (X).** Sale la confirmación con la app, la etiqueta, la ruta y el SHA-256 (o «GitHub no da
+   suma de comprobación…»). **B** o `No` cancela y no escribe nada; `Yes (A)` se activa tras medio segundo.
+   Después sale la barra de progreso y al final `<app> <tag> installed.` (`instalada.`); la fila pasa a `Up to date`.
+   - PASS en el PC: `sdmc:/3ds/<App>.3dsx` existe y su SHA-256 es el del archivo de la release en
+     GitHub; `sdmc:/3ds/firmsync/state.json` tiene en `apps` un registro con la ruta, el repo, la
+     etiqueta y ese mismo SHA-256; `log.txt` tiene las líneas `wrote …`, `installed in …`.
+5. **Actualizar.** Con un `.3dsx` anterior en la SD, A → `Update available` o `Version unknown` y X lo
+   reemplaza. La versión anterior queda como `<app>.3dsx.bak` (la copia vieja de ese `.bak`, si había,
+   solo se borra cuando la nueva existe). Para volver atrás, renombra el `.bak` a `.3dsx`.
+6. **Errores.** Con un `apps.ini` roto (una clave desconocida, un repo mal escrito) la página Apps dice
+   `apps.ini has an error` y la línea; Luma3DS y GodMode9 se siguen comprobando. Sin `apps.ini` sale
+   `No apps yet` con la ruta donde copiarlo. Un `state.json` roto solo deja un aviso en el log: las
+   apps salen `Version unknown` hasta que instales una.
+7. **Idioma y consola de texto.** R (o `EN | ES`) cambia también los textos de esta página. Si la
+   interfaz gráfica no arrancara, la pantalla de texto lista las apps y su estado (sin instalar).
+
+Qué me mandas: el resultado de cada paso, una foto de la página Apps tras A y tras X, el
+`state.json` y `log.txt`.

@@ -491,6 +491,9 @@ static void run_ui(fs_ui *ui, fs_app *app)
                (unsigned long)rc);
     }
     sys_refresh(&s);
+#ifdef FIRMSYNC_START_PAGE /* screenshots: open on that page (make CFLAGS_EXTRA="-DFIRMSYNC_START_PAGE=1") */
+    s.page = FIRMSYNC_START_PAGE;
+#endif
     present(&s);
 
 #ifdef FIRMSYNC_AUTORUN
