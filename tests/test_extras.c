@@ -273,6 +273,9 @@ static void test_limits(void)
     s->files[0].size = (uint64_t)FS_EXTRAS_MAX_BYTES * 4000; /* sizes that would overflow a 32-bit sum */
     s->files[1].size = (uint64_t)1 << 63;
     expect_plan_error(s, true, FS_EXTRAS_TOO_BIG, "16 MiB", &d);
+    s->files[0].size = 16;
+    s->files[1].size = UINT64_MAX; /* 16 + UINT64_MAX wraps to 15: the sum alone would let it through */
+    expect_plan_error(s, true, FS_EXTRAS_TOO_BIG, "16 MiB", &d);
     free(s);
 
     /* depth: 8 folders is fine, 9 is not */
