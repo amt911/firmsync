@@ -11,6 +11,7 @@
 #include "fsutil.h"
 #include "log.h"
 #include "luma.h"
+#include "version.h"
 #include "zip_reader.h"
 
 #define API_BASE "https://api.github.com/repos/"
@@ -77,7 +78,7 @@ void fs_app_init(fs_app *app)
     *gm9 = (fs_comp){.name = "GodMode9", .kind = FS_COMPONENT_GM9, .repo = "d0k3/GodMode9",
                      .pattern = "GodMode9-*.zip"};
     fs_make_parents(FS_APP_DIR "/x");
-    fs_log("FirmSync starts");
+    fs_log("FirmSync v%s", FIRMSYNC_VERSION);
     load_config(app);
     app->luma_running = fs_luma_running_version(&app->running);
     if (!app->cfg_ok) {
@@ -136,7 +137,7 @@ static void check_one(fs_app *app, fs_comp *c)
     c->status = FS_CS_ERROR;
     if (!fs_net_get(url, true, API_MAX, NULL, NULL, &resp, app->lang, err, sizeof(err))) {
         snprintf(c->error, sizeof(c->error), "%s", err);
-        fs_log("ERROR comprobando %s: %s", c->name, err);
+        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), c->name, err);
         return;
     }
     char remaining[16];
@@ -145,7 +146,7 @@ static void check_one(fs_app *app, fs_comp *c)
     }
     if (resp.status != 200) {
         explain_http_error(app->lang, c, &resp);
-        fs_log("ERROR comprobando %s: %s", c->name, c->error);
+        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), c->name, c->error);
         fs_net_free(&resp);
         return;
     }
@@ -155,7 +156,7 @@ static void check_one(fs_app *app, fs_comp *c)
     fs_net_free(&resp);
     if (gr != FS_GH_OK) {
         snprintf(c->error, sizeof(c->error), "%s", fs_github_result_message(gr, app->lang));
-        fs_log("ERROR comprobando %s: %s", c->name, c->error);
+        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), c->name, c->error);
         return;
     }
     c->checked = true;
@@ -253,6 +254,10 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     /* 2. Keep the archive in tmp/. */
     char tag[FS_TAG_MAX], path[FS_PATH_MAX];
     dir_safe(c->latest.tag, tag, sizeof(tag));
+    if (!c->latest.has_digest) { /* older releases: only TLS and the size vouch for the archive */
+        fs_log(FS_TR(app->lang, "%s %s: GitHub gives no SHA-256 for %s; checked by size and TLS only", "%s %s: GitHub no da SHA-256 de %s; solo se comprueba el tamaño y TLS"), c->name, c->latest.tag,
+               c->latest.asset_name);
+    }
     snprintf(path, sizeof(path), FS_TMP_DIR "/%s", c->latest.asset_name);
     fs_write_req zreq = {path, resp.body, resp.len, FS_KIND_FILE, c->latest.has_digest ? c->latest.asset_sha256 : NULL,
                          false, app->lang};
@@ -281,7 +286,8 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     }
 
     /* 4. Unpack and validate every kept file into tmp/<component>-<tag>/. */
-    snprintf(c->tmp_dir, sizeof(c->tmp_dir), FS_TMP_DIR "/%s-%s", c->kind == FS_COMPONENT_LUMA ? "luma" : "gm9", tag);
+    int dn = snprintf(c->tmp_dir, sizeof(c->tmp_dir), FS_TMP_DIR "/%s-%s", c->kind == FS_COMPONENT_LUMA ? "luma" : "gm9",
+                      tag);
     uint8_t *firm = NULL, *sha = NULL;
     size_t firm_len = 0, sha_len = 0;
     bool ok = true;
@@ -294,7 +300,15 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
             ok = false;
             break;
         }
-        snprintf(path, sizeof(path), "%s/%s", c->tmp_dir, it->path);
+        int pn = snprintf(path, sizeof(path), "%s/%s", c->tmp_dir, it->path);
+        if (dn < 0 || (size_t)dn >= sizeof(c->tmp_dir) || pn < 0 || (size_t)pn >= sizeof(path)) {
+            /* A cut path would name a different file: refuse instead. */
+            snprintf(err, sizeof(err), FS_TR(app->lang, "Path too long inside the archive: %.120s", "Ruta demasiado larga dentro del archivo: %.120s"),
+                     it->path);
+            free(data);
+            ok = false;
+            break;
+        }
         fs_write_req req = {path, data, size, it->kind, NULL, false, app->lang};
         ok = fs_safe_write(&req, err, sizeof(err));
         if (ok) {
@@ -344,7 +358,7 @@ void fs_app_set_language(fs_app *app, fs_lang lang)
             fs_config_set_language((const char *)text, len, lang, out, need + 1);
             /* Never save a file that does not load: parse what would be written first. */
             fs_config_t check;
-            fs_config_error_t cerr;
+            fs_config_error_t cerr = {0, ""};
             if (fs_config_parse(out, need, lang, &check, &cerr) && check.language == lang) {
                 fs_write_req req = {FS_CONFIG_PATH, (const uint8_t *)out, need, FS_KIND_FILE, NULL, false, lang};
                 saved = fs_safe_write(&req, err, sizeof(err));

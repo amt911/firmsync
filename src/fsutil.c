@@ -47,8 +47,8 @@ bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len)
 bool fs_make_parents(const char *path)
 {
     char buf[FS_PATH_MAX];
-    if (strncmp(path, "sdmc:/", 6) != 0 || strlen(path) >= sizeof(buf)) {
-        return false;
+    if (fs_path_check_sd(path) != FS_PATH_OK || strlen(path) >= sizeof(buf)) {
+        return false; /* same path rules as fs_safe_write: no "..", no FAT-illegal names */
     }
     strcpy(buf, path);
     for (char *p = buf + 6; *p != '\0'; p++) {
@@ -115,7 +115,7 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
     char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8];
     char new_hex[FS_SHA256_HEX_SIZE], old_hex[FS_SHA256_HEX_SIZE] = "-";
     uint8_t digest[FS_SHA256_SIZE];
-    bool ok = false, backed_up = false;
+    bool ok = false, backed_up = false, keep_tmp = false;
 
     /* 1. Validate before touching anything. */
     fs_path_result pr = fs_path_check_sd(req->path);
@@ -201,6 +201,7 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
     if (rename(tmp, req->path) != 0) {
         snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place.", "No se pudo colocar %s."), req->path);
         if (backed_up && rename(bak, req->path) != 0) {
+            keep_tmp = true; /* nothing is at req->path now: the verified new file stays as .tmp */
             fs_log(FS_TR(req->lang, "ERROR: %s could not be restored from %s", "ERROR: %s no se pudo restaurar desde %s"), req->path, bak);
         }
         goto out_remove_tmp;
@@ -212,7 +213,9 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
     goto out;
 
 out_remove_tmp:
-    remove(tmp);
+    if (!keep_tmp) {
+        remove(tmp);
+    }
 out:
     aptSetSleepAllowed(sleep_was);
     aptSetHomeAllowed(home_was);

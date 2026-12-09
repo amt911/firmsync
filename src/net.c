@@ -167,7 +167,12 @@ bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progr
         if (body.too_big) {
             snprintf(err, errlen, FS_TR(lang, "The response is over the size limit (%zu bytes).", "La respuesta supera el tamaño máximo (%zu bytes)."), max_len);
         } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
-            snprintf(err, errlen, "Cancelado.");
+            snprintf(err, errlen, "%s", FS_TR(lang, "Cancelled.", "Cancelado."));
+        } else if (cc == CURLE_PEER_FAILED_VERIFICATION || cc == CURLE_SSL_CACERT_BADFILE) {
+            snprintf(err, errlen,
+                     FS_TR(lang, "Secure connection refused (curl %d: %s). Check the console's date and time.",
+                           "Conexión segura rechazada (curl %d: %s). Revisa la fecha y hora de la consola."),
+                     (int)cc, curl_easy_strerror(cc));
         } else {
             snprintf(err, errlen, FS_TR(lang, "Network error %d: %s", "Error de red %d: %s"), (int)cc, curl_easy_strerror(cc));
         }
@@ -178,10 +183,15 @@ bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progr
     if (body.data == NULL) { /* empty body */
         body.data = calloc(1, 1);
     }
+    if (body.data == NULL) {
+        free(head.data);
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory for the network.", "Sin memoria para la red."));
+        return false;
+    }
     resp->body = body.data;
     resp->len = body.len;
     resp->headers = (char *)head.data;
-    return resp->body != NULL;
+    return true;
 }
 
 void fs_net_free(fs_net_response *resp)

@@ -18,7 +18,7 @@
 bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len);
 bool fs_file_exists(const char *path);
 
-/* Creates every missing directory of `path`'s parent; only under sdmc:/. */
+/* Creates every missing directory of `path`'s parent; `path` must pass fs_path_check_sd. */
 bool fs_make_parents(const char *path);
 
 typedef struct {

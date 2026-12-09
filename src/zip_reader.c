@@ -43,6 +43,9 @@ bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, fs_lan
     }
     out->entries = calloc(FS_ARCHIVE_MAX_ENTRIES + 1, sizeof(*out->entries));
     bool ok = out->entries != NULL;
+    if (!ok) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to open the zip.", "Sin memoria para abrir el zip."));
+    }
     struct archive_entry *e;
     int rc;
     while (ok && (rc = archive_read_next_header(a, &e)) == ARCHIVE_OK) {
