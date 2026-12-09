@@ -38,6 +38,18 @@ Found: YYYY-MM-DD · area: build | tests | ci | console | emulator
 
 ## Findings
 
+### UBSan only prints by default: a test with undefined behaviour still passes
+
+**Symptom.** `make test` printed `lib/sha256/sha256.c:49:19: runtime error: left shift of 128 by 24
+places cannot be represented in type 'int'` and then `0 failed`, exit 0.
+**Cause.** `-fsanitize=undefined` recovers and continues unless told otherwise; and B-Con's SHA-256
+shifts a promoted `unsigned char` (an `int`) into the sign bit.
+**Fix / workaround.** Host flags carry `-fno-sanitize-recover=all` (UB aborts the test). B-Con was
+dropped; `src/core/hash.c` is an own FIPS 180-4 implementation on `uint32_t`.
+**Why it isn't obvious.** The digests were right and the suite was green.
+
+Found: 2026-12-09 · area: tests
+
 ### devkitpro.org answers 403 to curl and to agent web fetches
 
 **Symptom.** `curl https://devkitpro.org/wiki/...`, `https://pkg.devkitpro.org/...` and

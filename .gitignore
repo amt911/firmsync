@@ -20,3 +20,8 @@ tools/src/
 # agent tooling
 graphify-out/
 .mypy_cache/
+
+# superpowers execution workspace
+.superpowers/
+# dev tooling venv
+tools/.venv/
