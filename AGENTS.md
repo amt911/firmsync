@@ -235,7 +235,7 @@ firmsync/
 │   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy,
 │   │                       #   ui_layout (buttons, hit-testing, input -> action, confirm-dialog guard), ui_text (EN/ES labels),
 │   │                       #   ui_view (app data -> screen model: pills, fields, actions, footer, Apps page, install confirmation),
-│   │                       #   apps (installed-version status of extra apps; apps.ini lives in config)
+│   │                       #   apps (installed-version status of extra apps; apps.ini lives in config), source (GitHub/Codeberg/GitLab/Universal-DB forms and URL rules)
 │   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
 ├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)

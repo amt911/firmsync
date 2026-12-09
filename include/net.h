@@ -21,10 +21,12 @@ typedef bool (*fs_net_progress)(void *ctx, uint64_t done, uint64_t total);
 bool fs_net_init(fs_lang lang, char *err, size_t errlen);
 void fs_net_exit(void);
 
-/* GET over https only (redirects too, at most 5). `api` adds GitHub's Accept header. The body may
- * not exceed max_len. On false, err says why in `lang` (with the curl code). A non-2xx status is
- * NOT a failure here: the caller reads resp->status and resp->headers (rate limits). */
-bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progress, void *ctx,
+/* GET over https only (redirects too, at most 5). `accept` is the Accept header (NULL for none); `gzip`
+ * asks for a compressed answer and unpacks it (when curl was built with zlib). The body, decoded, may
+ * not exceed max_len; a Content-Length over it is refused before the transfer. On false, err says why
+ * in `lang` (with the curl code). A non-2xx status is NOT a failure here: the caller reads resp->status
+ * and resp->headers (rate limits). */
+bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
                 fs_net_response *resp, fs_lang lang, char *err, size_t errlen);
 void fs_net_free(fs_net_response *resp);
 

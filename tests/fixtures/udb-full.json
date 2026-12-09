@@ -1,0 +1,154 @@
+[
+ {
+  "slug": "netpass",
+  "title": "NetPass",
+  "version": "v2.1.4",
+  "updated": "2026-11-08T13:42:24.847Z",
+  "systems": [
+   "3DS"
+  ],
+  "unique_ids": [
+   1009012
+  ],
+  "downloads": {
+   "netpass.3dsx": {
+    "size": 8276192,
+    "url": "https://gitlab.com/3ds-netpass/netpass/-/raw/79cc4033b16a4c9772f9541fa4031159ebff9241/netpass.3dsx?inline=false"
+   },
+   "netpass.cia": {
+    "size": 8287168,
+    "url": "https://gitlab.com/3ds-netpass/netpass/-/raw/79cc4033b16a4c9772f9541fa4031159ebff9241/netpass.cia?inline=false"
+   }
+  },
+  "gitlab": "3ds-netpass/netpass"
+ },
+ {
+  "slug": "checkpoint",
+  "title": "Checkpoint",
+  "version": "v5.3.0",
+  "updated": "2026-10-13T19:22:44Z",
+  "systems": [
+   "3DS"
+  ],
+  "unique_ids": [
+   774143
+  ],
+  "downloads": {
+   "Checkpoint.3dsx": {
+    "size": 3652156,
+    "url": "https://github.com/BernardoGiordano/Checkpoint/releases/download/v5.3.0/Checkpoint.3dsx"
+   },
+   "Checkpoint.cia": {
+    "size": 2646976,
+    "url": "https://github.com/BernardoGiordano/Checkpoint/releases/download/v5.3.0/Checkpoint.cia"
+   }
+  },
+  "github": "BernardoGiordano/Checkpoint"
+ },
+ {
+  "slug": "ctr-alarmo",
+  "title": "CTR Alarmo",
+  "version": "1.1.0",
+  "updated": "2026-02-17T03:08:44Z",
+  "systems": [
+   "3DS"
+  ],
+  "unique_ids": [
+   805402
+  ],
+  "downloads": {
+   "CtrAlarmo.3dsx": {
+    "size": 1263176,
+    "url": "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.1.0/CtrAlarmo.3dsx"
+   },
+   "CtrAlarmo.cia": {
+    "size": 1307584,
+    "url": "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.1.0/CtrAlarmo.cia"
+   }
+  },
+  "forgejo": "FelixHomebrew/CtrAlarmo",
+  "forgejo_host": "codeberg.org"
+ },
+ {
+  "slug": "anemone3ds",
+  "title": "Anemone3DS",
+  "version": "v3.0.1",
+  "updated": "2024-06-18T00:21:50Z",
+  "systems": [
+   "3DS"
+  ],
+  "unique_ids": [
+   765920
+  ],
+  "downloads": {
+   "Anemone3DS.3dsx": {
+    "size": 1723908,
+    "url": "https://github.com/astronautlevel2/Anemone3DS/releases/download/v3.0.1/Anemone3DS.3dsx"
+   },
+   "Anemone3DS.cia": {
+    "size": 1733568,
+    "url": "https://github.com/astronautlevel2/Anemone3DS/releases/download/v3.0.1/Anemone3DS.cia"
+   }
+  },
+  "github": "astronautlevel2/Anemone3DS"
+ },
+ {
+  "slug": "fbi-nh",
+  "title": "FBI-NH",
+  "version": "2.6.1",
+  "updated": "2021-05-18T05:59:19Z",
+  "systems": [
+   "3DS"
+  ],
+  "unique_ids": [
+   1015809
+  ],
+  "downloads": {
+   "FBI.3dsx": {
+    "size": 1185720,
+    "url": "https://github.com/nh-server/FBI-NH/releases/download/2.6.1/FBI.3dsx"
+   },
+   "FBI.cia": {
+    "size": 1192896,
+    "url": "https://github.com/nh-server/FBI-NH/releases/download/2.6.1/FBI.cia"
+   },
+   "FBI.zip": {
+    "size": 4228271,
+    "url": "https://github.com/nh-server/FBI-NH/releases/download/2.6.1/FBI.zip"
+   }
+  },
+  "github": "nh-server/FBI-NH"
+ },
+ {
+  "slug": "ntr-launcher",
+  "title": "NTR Launcher",
+  "version": "3.2",
+  "updated": "2024-12-12T02:44:18Z",
+  "systems": [
+   "DS"
+  ],
+  "downloads": {
+   "NTR_Launcher.zip": {
+    "size": 4556042,
+    "url": "https://github.com/ApacheThunder/NTR_Launcher/releases/download/3.2/NTR_Launcher.zip"
+   }
+  },
+  "github": "ApacheThunder/NTR_Launcher"
+ },
+ {
+  "slug": "lolsnes",
+  "title": "lolSnes",
+  "version": "v1.0",
+  "updated": "2013-08-31T00:23:48Z",
+  "systems": [
+   "DS"
+  ],
+  "downloads": {
+   "lolsnes.7z": {
+    "size": 104976,
+    "url": "http://lolsnes.kuribo64.net/lolsnes.7z"
+   }
+  },
+  "github": "Arisotura/lolSnes"
+ }
+]

@@ -310,6 +310,7 @@ static void build_model(session *s)
         fs_uv_app *va = &v->apps[i];
         va->enabled = e->enabled;
         va->name = e->name;
+        va->source = fs_source_label(e->source.kind);
         va->present = rt->present;
         va->installed_tag = rt->installed_tag;
         va->latest_tag = rt->checked ? rt->latest.tag : "";
@@ -451,7 +452,11 @@ static void ui_install_selected(session *s)
     char title[48], lines[3][FS_UI_CONFIRM_LINE_MAX];
     const char *shown[3] = {lines[0], lines[1], lines[2]};
     fs_ui_build_install_confirm(s->app->lang, rt->status != FS_APP_NOT_INSTALLED, e->name, rt->latest.tag, e->path,
-                                rt->latest.has_digest, rt->latest.asset_sha256, title, sizeof(title), lines);
+                                fs_source_label(e->source.kind),
+                                rt->latest.has_digest ? FS_UI_INTEGRITY_SHA256
+                                : rt->latest.has_size ? FS_UI_INTEGRITY_SIZE
+                                                      : FS_UI_INTEGRITY_TLS,
+                                rt->latest.asset_sha256, title, sizeof(title), lines);
     build_model(s);
     if (fs_ui_confirm(s->ui, &s->model, title, shown, 3, false)) {
         ui_install(s, i);

@@ -173,13 +173,13 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
             memcpy(repo, v, n);
             repo[n] = '\0';
         }
-        if (!fits || !fs_github_repo_valid(repo)) {
-            return fail(err, line,
-                        FS_TR(lang, "[%s] %s = %.*s: must be owner/name, as in the GitHub address",
-                              "[%s] %s = %.*s: tiene que ser propietario/nombre, como en la dirección de GitHub"),
-                        sec, k->key, (int)n, v);
+        fs_source_t source;
+        char why[320] = "";
+        if (!fits || !fs_source_parse(repo, lang, &source, why, sizeof(why))) {
+            return fail(err, line, "[%s] %s: %s", sec, k->key,
+                        fits ? why : FS_TR(lang, "too long", "demasiado largo"));
         }
-        strcpy(field, repo);
+        fs_source_canonical(&source, field, FS_REPO_MAX);
         return true;
     }
 
@@ -406,6 +406,7 @@ static bool close_app(fs_config_t *cfg, const bool *seen_key, int line, fs_lang 
             return fail(err, line, FS_TR(lang, "[%s]: missing %s", "[%s]: falta %s"), app->name, KEYS[k].key);
         }
     }
+    fs_source_parse(app->repo, lang, &app->source, NULL, 0); /* repo was checked when it was read */
     if (app->path[0] == '\0') {
         char path[FS_PATH_MAX];
         snprintf(path, sizeof(path), APP_DEFAULT_DIR "%s.3dsx", app->name);

@@ -1,0 +1,68 @@
+[
+ {
+  "id": 8037030,
+  "tag_name": "1.1.0",
+  "target_commitish": "main",
+  "name": "v 1.1.0",
+  "hide_archive_links": false,
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-02-17T04:08:44+01:00",
+  "published_at": "2026-02-17T04:08:44+01:00",
+  "assets": [
+   {
+    "id": 1011633,
+    "name": "CtrAlarmo.3dsx",
+    "size": 1263176,
+    "download_count": 961,
+    "created_at": "2026-02-17T04:14:40+01:00",
+    "uuid": "4cd59f7d-eed2-4545-bc5d-fff986683071",
+    "browser_download_url": "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.1.0/CtrAlarmo.3dsx",
+    "type": "attachment"
+   },
+   {
+    "id": 1011636,
+    "name": "CtrAlarmo.cia",
+    "size": 1307584,
+    "download_count": 2603,
+    "created_at": "2026-02-17T04:14:42+01:00",
+    "uuid": "70f3c400-f355-4672-bfe7-f00eab09620e",
+    "browser_download_url": "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.1.0/CtrAlarmo.cia",
+    "type": "attachment"
+   }
+  ]
+ },
+ {
+  "id": 8037033,
+  "tag_name": "1.0.2-b1",
+  "target_commitish": "main",
+  "name": "v 1.0.2-b1",
+  "hide_archive_links": false,
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2025-10-02T21:11:55+02:00",
+  "published_at": "2025-10-02T21:11:55+02:00",
+  "assets": [
+   {
+    "id": 1011639,
+    "name": "CtrAlarm.3dsx",
+    "size": 1261740,
+    "download_count": 5,
+    "created_at": "2026-02-15T13:39:19+01:00",
+    "uuid": "4b3cb164-6f6c-471a-8c5a-fdddea071c82",
+    "browser_download_url": "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.0.2-b1/CtrAlarm.3dsx",
+    "type": "attachment"
+   },
+   {
+    "id": 1011642,
+    "name": "CtrAlarm.cia",
+    "size": 1307584,
+    "download_count": 3,
+    "created_at": "2026-02-16T00:47:26+01:00",
+    "uuid": "926e827b-f73c-40d6-b379-aab0553cdd59",
+    "browser_download_url": "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.0.2-b1/CtrAlarm.cia",
+    "type": "attachment"
+   }
+  ]
+ }
+]

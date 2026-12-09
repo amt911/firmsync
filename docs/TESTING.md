@@ -106,3 +106,25 @@ Escribe solo dentro de `sdmc:/3ds/` (el `.3dsx` de cada app) y de `sdmc:/3ds/fir
 
 Qué me mandas: el resultado de cada paso, una foto de la página Apps tras A y tras X, el
 `state.json` y `log.txt`.
+
+### Apps — fuentes distintas de GitHub (Codeberg, GitLab, Universal-DB)
+
+Mismas reglas de escritura que arriba (solo `sdmc:/3ds/`). Usa el `apps.ini` de [`docs/apps.ini`](apps.ini): una
+app por fuente.
+
+1. **Comprobar (A).** Cada fila lleva a la derecha, en pequeño, de dónde sale: `GitHub`, `Codeberg`, `GitLab` o
+   `Universal-DB`. Hay una consulta por app; todas las de Universal-DB comparten una sola descarga de
+   `data/full.json` (unos 0,5 MB comprimido). El pie `GitHub: N consultas` sigue contando solo las de GitHub.
+   - PASS: cada app sale `Not installed` (o `Up to date` / `Update available` si ya la tienes) con `Latest <versión>`.
+2. **Instalar (X).** La confirmación dice qué se comprobó del archivo: `SHA-256 from GitHub: …` (GitHub),
+   `Codeberg: size only, no checksum` / `Universal-DB: size only, no checksum` (solo el tamaño) o
+   `GitLab: no size or checksum, TLS only`.
+   - PASS en el PC: el SHA-256 de `sdmc:/3ds/<App>.3dsx` es el del archivo que da la dirección de la release
+     (descárgalo con `curl -L` en una carpeta nueva y compara). `state.json` guarda en `apps` la dirección
+     completa como `repo` (`https://gitlab.com/…`), la etiqueta y, para Universal-DB, `updated`.
+3. **Universal-DB.** Una app de Universal-DB está `Up to date` mientras el `updated` de su entrada sea el que
+   se guardó al instalarla (así lo decide también Universal-Updater): una versión `git` que se reconstruye
+   aparece como `Update available` aunque la etiqueta no cambie. Un nombre que no existe da
+   `Universal-DB has no entry with that name.`; una entrada solo de DS, `This Universal-DB entry is not for the 3DS.`
+4. **Errores.** Una dirección fuera de las admitidas hace que la página Apps diga `apps.ini has an error` con la
+   lista de formas válidas. Si una fuente limita las consultas, solo se paran las apps de esa fuente.

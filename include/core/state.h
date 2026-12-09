@@ -9,6 +9,7 @@
 #include "core/config.h"
 #include "core/hash.h"
 #include "core/i18n.h"
+#include "core/github.h"
 #include "core/paths.h"
 
 #define FS_STATE_SCHEMA 1
@@ -30,8 +31,9 @@ typedef struct {
  * installed one is known (only while the file still has this hash). */
 typedef struct {
     char path[FS_PATH_MAX]; /* sdmc:/....3dsx */
-    char repo[FS_REPO_MAX];
+    char repo[FS_REPO_MAX];   /* as fs_source_canonical writes it */
     char tag[FS_STATE_TAG_MAX];
+    char updated[FS_UPDATED_MAX]; /* Universal-DB apps: the entry's `updated` when installed, "" for the rest */
     uint8_t sha256[FS_SHA256_SIZE];
 } fs_app_record_t;
 
@@ -63,6 +65,10 @@ const fs_app_record_t *fs_state_find_app(const fs_state_t *st, const char *path)
  * .3dsx, bad repo, tag too long) or when FS_APPS_MAX other files are recorded already. */
 bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const char *tag,
                       const uint8_t sha256[FS_SHA256_SIZE]);
+
+/* The same with the `updated` date of a Universal-DB entry (NULL or "" for none); False too when it is too long. */
+bool fs_state_set_app_updated(fs_state_t *st, const char *path, const char *repo, const char *tag, const char *updated,
+                              const uint8_t sha256[FS_SHA256_SIZE]);
 
 /* Drops the records of files no app in `cfg` names any more (order kept, freed slots zeroed). */
 void fs_state_prune_apps(fs_state_t *st, const fs_config_t *cfg);

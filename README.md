@@ -22,8 +22,11 @@ dejan también los dos archivos como *artifacts* del workflow.
 
 FirmSync también puede instalar y mantener al día otras apps homebrew (Anemone3DS, FBI, Checkpoint…)
 a partir de una lista tuya. Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y
-deja las apps que quieras: una sección `[Nombre]` por app, con `repo = propietario/nombre` del
-repositorio de GitHub (lo demás es opcional: `asset`, `path`, `enabled`). En la app, pasa a la página
+deja las apps que quieras: una sección `[Nombre]` por app, con `repo =` de dónde salen las versiones
+(lo demás es opcional: `asset`, `path`, `enabled`). `repo` admite `propietario/nombre` o
+`https://github.com/propietario/nombre` (GitHub), `https://codeberg.org/propietario/nombre`,
+`https://gitlab.com/grupo/nombre` y `https://db.universal-team.net/3ds/<nombre>` (Universal-DB); cualquier
+otra dirección, `http://` o una dirección con `?` se rechaza. En la app, pasa a la página
 **Apps** con la cruceta (izquierda/derecha) o tocando su pestaña, pulsa **A** para comprobar y **X**
 para instalar o actualizar la app marcada; antes te pregunta con el archivo, la ruta y el SHA-256.
 Solo se instalan archivos `.3dsx` (los de la carpeta `3ds/` del Homebrew Launcher). Si `apps.ini`
