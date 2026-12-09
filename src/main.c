@@ -13,6 +13,7 @@
 typedef struct {
     PrintConsole top, bottom;
     int last_permille;
+    fs_lang lang;
 } screens;
 
 /* printf through the CP437 converter: the console font has no UTF-8. */
@@ -28,20 +29,23 @@ static void say(const char *fmt, ...)
     fputs(cp437, stdout);
 }
 
-static const char *status_text(const fs_comp *c)
+static const char *status_text(const fs_comp *c, fs_lang lang)
 {
     switch (c->status) {
-    case FS_CS_UNKNOWN: return "sin comprobar";
-    case FS_CS_UP_TO_DATE: return "al día";
-    case FS_CS_UPDATE: return c->latest.version_known ? "actualización disponible" : "versión desconocida";
-    case FS_CS_DOWNLOADED: return "descargada y verificada";
-    case FS_CS_ERROR: return "error";
+    case FS_CS_UNKNOWN: return FS_TR(lang, "not checked", "sin comprobar");
+    case FS_CS_UP_TO_DATE: return FS_TR(lang, "up to date", "al día");
+    case FS_CS_UPDATE:
+        return c->latest.version_known ? FS_TR(lang, "update available", "actualización disponible")
+                                       : FS_TR(lang, "unknown version", "versión desconocida");
+    case FS_CS_DOWNLOADED: return FS_TR(lang, "downloaded and verified", "descargada y verificada");
+    case FS_CS_ERROR: return FS_TR(lang, "error", "error");
     }
     return "?";
 }
 
 static void draw(screens *s, const fs_app *app)
 {
+    const fs_lang l = app->lang;
     char v[24];
     consoleSelect(&s->top);
     consoleClear();
@@ -49,37 +53,40 @@ static void draw(screens *s, const fs_app *app)
     say("--------------------------------------------------\n");
     if (app->luma_running) {
         fs_version_format(&app->running, v, sizeof(v));
-        say("Luma3DS en ejecución: %s\n\n", v);
+        say(FS_TR(l, "Running Luma3DS: %s\n\n", "Luma3DS en ejecución: %s\n\n"), v);
     } else {
-        say("Luma3DS en ejecución: no detectado\n\n");
+        say("%s", FS_TR(l, "Running Luma3DS: not detected\n\n", "Luma3DS en ejecución: no detectado\n\n"));
     }
     for (int i = 0; i < 2; i++) {
         const fs_comp *c = &app->comps[i];
         if (!c->enabled) {
-            say("%-9s desactivado en config.ini\n\n", c->name);
+            say(FS_TR(l, "%-9s disabled in config.ini\n\n", "%-9s desactivado en config.ini\n\n"), c->name);
             continue;
         }
         if (c->have_sd) {
             fs_version_format(&c->sd, v, sizeof(v));
         } else {
-            snprintf(v, sizeof(v), "no encontrada");
+            snprintf(v, sizeof(v), "%s", FS_TR(l, "not found", "no encontrada"));
         }
         say("%-9s SD: %s", c->name, v);
         if (c->checked) {
-            say("   última: %s", c->latest.tag);
+            say(FS_TR(l, "   latest: %s", "   última: %s"), c->latest.tag);
         }
-        say("\n          %s\n", status_text(c));
+        say("\n          %s\n", status_text(c, l));
         if (c->status == FS_CS_ERROR && c->error[0]) {
             say("          %.80s\n", c->error);
         }
         say("\n");
     }
     if (app->rate_remaining >= 0) {
-        say("GitHub: %d consultas libres esta hora\n", app->rate_remaining);
+        say(FS_TR(l, "GitHub: %d requests left this hour\n", "GitHub: %d consultas libres esta hora\n"),
+            app->rate_remaining);
     }
     say("--------------------------------------------------\n");
-    say("(A) Comprobar actualizaciones\n(B) Descargar las actualizaciones a tmp/\n");
-    say("(SELECT) Ver registro   (START) Salir\n");
+    say("%s", FS_TR(l, "(A) Check for updates\n(B) Download the updates to tmp/\n",
+                    "(A) Comprobar actualizaciones\n(B) Descargar las actualizaciones a tmp/\n"));
+    say("%s", FS_TR(l, "(SELECT) Log  (R) Español  (START) Exit\n",
+                    "(SELECT) Registro  (R) English  (START) Salir\n"));
 
     consoleSelect(&s->bottom);
     consoleClear();
@@ -95,15 +102,15 @@ static bool on_progress(void *ctx, uint64_t done, uint64_t total)
     if (permille / 50 != s->last_permille / 50) { /* every 5 % */
         s->last_permille = permille;
         consoleSelect(&s->bottom);
-        say("\rDescargando... %3d %%  (%llu / %llu KB)", permille / 10, (unsigned long long)(done / 1024),
-            (unsigned long long)(total / 1024));
+        say(FS_TR(s->lang, "\rDownloading... %3d %%  (%llu / %llu KB)", "\rDescargando... %3d %%  (%llu / %llu KB)"),
+            permille / 10, (unsigned long long)(done / 1024), (unsigned long long)(total / 1024));
         gfxFlushBuffers();
         gfxSwapBuffers();
     }
     return aptMainLoop();
 }
 
-static void show_log(screens *s)
+static void show_log(screens *s, fs_lang lang)
 {
     char *lines[28];
     int n = fs_log_tail(lines, 28);
@@ -115,13 +122,27 @@ static void show_log(screens *s)
     fs_log_free_lines(lines, n);
     consoleSelect(&s->bottom);
     consoleClear();
-    say("Registro: sdmc:/3ds/firmsync/log.txt\nPulsa B para volver.\n");
+    say("%s", FS_TR(lang, "Log: sdmc:/3ds/firmsync/log.txt\nPress B to go back.\n",
+                    "Registro: sdmc:/3ds/firmsync/log.txt\nPulsa B para volver.\n"));
     while (aptMainLoop()) {
         hidScanInput();
         if (hidKeysDown() & KEY_B) {
             break;
         }
         gspWaitForVBlank();
+    }
+}
+
+static void download_all(screens *s, fs_app *app)
+{
+    for (int i = 0; i < 2; i++) {
+        if (app->comps[i].enabled && app->comps[i].status == FS_CS_UPDATE) {
+            s->last_permille = -100;
+            s->lang = app->lang;
+            consoleSelect(&s->bottom);
+            say("\n%s %s\n", app->comps[i].name, app->comps[i].latest.tag);
+            fs_app_download(app, i, on_progress, s);
+        }
     }
 }
 
@@ -137,7 +158,9 @@ int main(void)
     static fs_app app; /* the app state: the one mutable "global", kept off the stack */
     fs_app_init(&app);
     if (R_FAILED(rc)) {
-        snprintf(app.message, sizeof(app.message), "No se pudo abrir romfs (0x%08lX): sin certificados.",
+        snprintf(app.message, sizeof(app.message),
+                 FS_TR(app.lang, "Could not open romfs (0x%08lX): no certificates.",
+                       "No se pudo abrir romfs (0x%08lX): sin certificados."),
                  (unsigned long)rc);
         app.message_is_error = true;
         fs_log("ERROR romfsInit 0x%08lX", (unsigned long)rc);
@@ -148,12 +171,7 @@ int main(void)
     /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without
      * input, for emulator runs that cannot press buttons. Never in a release build. */
     fs_app_check(&app);
-    for (int i = 0; i < 2; i++) {
-        if (app.comps[i].enabled && app.comps[i].status == FS_CS_UPDATE) {
-            s.last_permille = -100;
-            fs_app_download(&app, i, on_progress, &s);
-        }
-    }
+    download_all(&s, &app);
     draw(&s, &app);
 #endif
 
@@ -165,21 +183,17 @@ int main(void)
         }
         if (down & KEY_A) {
             consoleSelect(&s.bottom);
-            say("Comprobando...\n");
+            say("%s", FS_TR(app.lang, "Checking...\n", "Comprobando...\n"));
             fs_app_check(&app);
             draw(&s, &app);
         } else if (down & KEY_B) {
-            for (int i = 0; i < 2; i++) {
-                if (app.comps[i].enabled && app.comps[i].status == FS_CS_UPDATE) {
-                    s.last_permille = -100;
-                    consoleSelect(&s.bottom);
-                    say("\n%s %s\n", app.comps[i].name, app.comps[i].latest.tag);
-                    fs_app_download(&app, i, on_progress, &s);
-                }
-            }
+            download_all(&s, &app);
+            draw(&s, &app);
+        } else if (down & KEY_R) {
+            fs_app_set_language(&app, app.lang == FS_LANG_ES ? FS_LANG_EN : FS_LANG_ES);
             draw(&s, &app);
         } else if (down & KEY_SELECT) {
-            show_log(&s);
+            show_log(&s, app.lang);
             draw(&s, &app);
         }
         gspWaitForVBlank();

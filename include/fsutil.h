@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "core/hash.h"
+#include "core/i18n.h"
 #include "core/release_plan.h" /* fs_content_kind */
 
 #define FS_APP_DIR "sdmc:/3ds/firmsync"
@@ -27,6 +28,7 @@ typedef struct {
     fs_content_kind kind;    /* how to validate `data` before writing */
     const uint8_t *expected; /* SHA-256 the data must have (e.g. GitHub's digest); NULL = none */
     bool dry_run;            /* do everything except the final rename */
+    fs_lang lang;            /* language of the error message and the log lines */
 } fs_write_req;
 
 /* 1 validate (path rules, content by kind, expected hash) -> 2 HOME and sleep off (restored on

@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/i18n.h"
+
 typedef struct {
     long status;   /* HTTP status, 0 if the request never got one */
     uint8_t *body; /* malloc'd, NUL-terminated (len excludes it); free with fs_net_free */
@@ -16,14 +18,14 @@ typedef struct {
 /* Called during a transfer; return false to cancel it. */
 typedef bool (*fs_net_progress)(void *ctx, uint64_t done, uint64_t total);
 
-bool fs_net_init(char *err, size_t errlen);
+bool fs_net_init(fs_lang lang, char *err, size_t errlen);
 void fs_net_exit(void);
 
 /* GET over https only (redirects too, at most 5). `api` adds GitHub's Accept header. The body may
- * not exceed max_len. On false, err says why in Spanish (with the curl code). A non-2xx status is
+ * not exceed max_len. On false, err says why in `lang` (with the curl code). A non-2xx status is
  * NOT a failure here: the caller reads resp->status and resp->headers (rate limits). */
 bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progress, void *ctx,
-                fs_net_response *resp, char *err, size_t errlen);
+                fs_net_response *resp, fs_lang lang, char *err, size_t errlen);
 void fs_net_free(fs_net_response *resp);
 
 #endif

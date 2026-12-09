@@ -38,6 +38,7 @@ typedef struct {
 } fs_comp;
 
 typedef struct {
+    fs_lang lang; /* interface language: config.ini [general] language, English by default */
     fs_config_t cfg;
     bool cfg_ok;
     char cfg_error[288];
@@ -58,5 +59,10 @@ void fs_app_check(fs_app *app);
 
 /* Downloads, verifies, unpacks and validates component `i` into sdmc:/3ds/firmsync/tmp/. */
 bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx);
+
+/* Switches the interface language and saves it in config.ini through the safe-write function
+ * (the rewritten file must parse before it is written). The language changes even when saving
+ * fails; the message says so. */
+void fs_app_set_language(fs_app *app, fs_lang lang);
 
 #endif

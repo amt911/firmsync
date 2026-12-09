@@ -30,18 +30,20 @@ typedef struct {
 /* The soc buffer must outlive socExit; it is owned by the net layer for the app's lifetime. */
 static u32 *soc_buffer;
 
-bool fs_net_init(char *err, size_t errlen)
+bool fs_net_init(fs_lang lang, char *err, size_t errlen)
 {
     soc_buffer = memalign(SOC_ALIGN, SOC_BUFFERSIZE);
     if (soc_buffer == NULL) {
-        snprintf(err, errlen, "Sin memoria para la red.");
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory for the network.", "Sin memoria para la red."));
         return false;
     }
     Result rc = socInit(soc_buffer, SOC_BUFFERSIZE);
     if (R_FAILED(rc)) {
         free(soc_buffer);
         soc_buffer = NULL;
-        snprintf(err, errlen, "No se pudo iniciar la red (socInit 0x%08lX). ¿Wi-Fi activado?", (unsigned long)rc);
+        snprintf(err, errlen,
+                 FS_TR(lang, "Could not start the network (socInit 0x%08lX). Is Wi-Fi on?", "No se pudo iniciar la red (socInit 0x%08lX). ¿Wi-Fi activado?"),
+                 (unsigned long)rc);
         return false;
     }
     CURLcode cc = curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -49,7 +51,7 @@ bool fs_net_init(char *err, size_t errlen)
         socExit();
         free(soc_buffer);
         soc_buffer = NULL;
-        snprintf(err, errlen, "No se pudo iniciar cURL (%d).", (int)cc);
+        snprintf(err, errlen, FS_TR(lang, "Could not start cURL (%d).", "No se pudo iniciar cURL (%d)."), (int)cc);
         return false;
     }
     return true;
@@ -119,12 +121,12 @@ static int on_progress(void *ud, curl_off_t total, curl_off_t done, curl_off_t u
 }
 
 bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progress, void *ctx,
-                fs_net_response *resp, char *err, size_t errlen)
+                fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
 {
     memset(resp, 0, sizeof(*resp));
     CURL *c = curl_easy_init();
     if (c == NULL) {
-        snprintf(err, errlen, "No se pudo preparar la conexión.");
+        snprintf(err, errlen, "%s", FS_TR(lang, "Could not set up the connection.", "No se pudo preparar la conexión."));
         return false;
     }
     sink body = {NULL, 0, 0, max_len, false};
@@ -163,11 +165,11 @@ bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progr
 
     if (cc != CURLE_OK) {
         if (body.too_big) {
-            snprintf(err, errlen, "La respuesta supera el tamaño máximo (%zu bytes).", max_len);
+            snprintf(err, errlen, FS_TR(lang, "The response is over the size limit (%zu bytes).", "La respuesta supera el tamaño máximo (%zu bytes)."), max_len);
         } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
             snprintf(err, errlen, "Cancelado.");
         } else {
-            snprintf(err, errlen, "Error de red %d: %s", (int)cc, curl_easy_strerror(cc));
+            snprintf(err, errlen, FS_TR(lang, "Network error %d: %s", "Error de red %d: %s"), (int)cc, curl_easy_strerror(cc));
         }
         free(body.data);
         free(head.data);

@@ -6,16 +6,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-static struct archive *open_zip(const uint8_t *zip, size_t zip_len, char *err, size_t errlen)
+static struct archive *open_zip(const uint8_t *zip, size_t zip_len, fs_lang lang, char *err, size_t errlen)
 {
     struct archive *a = archive_read_new();
     if (a == NULL) {
-        snprintf(err, errlen, "Sin memoria para abrir el zip.");
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to open the zip.", "Sin memoria para abrir el zip."));
         return NULL;
     }
     archive_read_support_format_zip(a);
     if (archive_read_open_memory(a, zip, zip_len) != ARCHIVE_OK) {
-        snprintf(err, errlen, "El zip no se puede abrir (libarchive %d: %s).", archive_errno(a),
+        snprintf(err, errlen, FS_TR(lang, "The zip cannot be opened (libarchive %d: %s).", "El zip no se puede abrir (libarchive %d: %s)."), archive_errno(a),
                  archive_error_string(a) ? archive_error_string(a) : "?");
         archive_read_free(a);
         return NULL;
@@ -33,11 +33,11 @@ void fs_zip_free_listing(fs_zip_listing *l)
     l->n = 0;
 }
 
-bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, char *err, size_t errlen)
+bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, fs_lang lang, char *err, size_t errlen)
 {
     out->entries = NULL;
     out->n = 0;
-    struct archive *a = open_zip(zip, zip_len, err, errlen);
+    struct archive *a = open_zip(zip, zip_len, lang, err, errlen);
     if (a == NULL) {
         return false;
     }
@@ -47,7 +47,7 @@ bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, char *
     int rc;
     while (ok && (rc = archive_read_next_header(a, &e)) == ARCHIVE_OK) {
         if (out->n > FS_ARCHIVE_MAX_ENTRIES) {
-            snprintf(err, errlen, "%s", fs_plan_result_message(FS_PLAN_TOO_MANY));
+            snprintf(err, errlen, "%s", fs_plan_result_message(FS_PLAN_TOO_MANY, lang));
             ok = false;
             break;
         }
@@ -61,7 +61,7 @@ bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, char *
         }
         if (copy == NULL || size < 0 || size > (int64_t)UINT32_MAX) {
             free(copy);
-            snprintf(err, errlen, "Entrada del zip no válida.");
+            snprintf(err, errlen, "%s", FS_TR(lang, "Invalid zip entry.", "Entrada del zip no válida."));
             ok = false;
             break;
         }
@@ -69,7 +69,7 @@ bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, char *
         archive_read_data_skip(a);
     }
     if (ok && rc != ARCHIVE_EOF) {
-        snprintf(err, errlen, "El zip está dañado (libarchive %d: %s).", archive_errno(a),
+        snprintf(err, errlen, FS_TR(lang, "The zip is damaged (libarchive %d: %s).", "El zip está dañado (libarchive %d: %s)."), archive_errno(a),
                  archive_error_string(a) ? archive_error_string(a) : "?");
         ok = false;
     }
@@ -81,13 +81,13 @@ bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, char *
 }
 
 bool fs_zip_extract(const uint8_t *zip, size_t zip_len, size_t index, uint32_t expected_size, uint8_t **data,
-                    char *err, size_t errlen)
+                    fs_lang lang, char *err, size_t errlen)
 {
     *data = NULL;
     if (errlen > 0) {
         err[0] = '\0';
     }
-    struct archive *a = open_zip(zip, zip_len, err, errlen);
+    struct archive *a = open_zip(zip, zip_len, lang, err, errlen);
     if (a == NULL) {
         return false;
     }
@@ -100,7 +100,7 @@ bool fs_zip_extract(const uint8_t *zip, size_t zip_len, size_t index, uint32_t e
         }
         uint8_t *buf = malloc(expected_size > 0 ? expected_size : 1);
         if (buf == NULL) {
-            snprintf(err, errlen, "Sin memoria para descomprimir.");
+            snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to unpack.", "Sin memoria para descomprimir."));
             break;
         }
         size_t got = 0;
@@ -117,7 +117,8 @@ bool fs_zip_extract(const uint8_t *zip, size_t zip_len, size_t index, uint32_t e
             }
         }
         if (got != expected_size) {
-            snprintf(err, errlen, "El tamaño descomprimido no coincide con el del zip.");
+            snprintf(err, errlen, "%s",
+                     FS_TR(lang, "The unpacked size does not match the zip's.", "El tamaño descomprimido no coincide con el del zip."));
             free(buf);
             break;
         }
@@ -126,7 +127,7 @@ bool fs_zip_extract(const uint8_t *zip, size_t zip_len, size_t index, uint32_t e
         break;
     }
     if (!ok && err[0] == '\0') {
-        snprintf(err, errlen, "No se pudo descomprimir la entrada %zu.", index);
+        snprintf(err, errlen, FS_TR(lang, "Could not unpack entry %zu.", "No se pudo descomprimir la entrada %zu."), index);
     }
     archive_read_free(a);
     return ok;
