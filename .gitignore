@@ -1,0 +1,22 @@
+# build outputs
+build/
+*.3dsx
+*.smdh
+*.elf
+*.cia
+*.bnr
+*.icn
+*.lst
+*.map
+# host tests / coverage
+tests/bin/
+*.gcda
+*.gcno
+*.gcov
+coverage/
+# CIA tools fetched by tools/setup-cia-tools.sh
+tools/bin/
+tools/src/
+# agent tooling
+graphify-out/
+.mypy_cache/
