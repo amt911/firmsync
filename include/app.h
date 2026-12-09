@@ -65,6 +65,7 @@ typedef struct {
     uint64_t cia_title_id;
     uint16_t cia_title_version;
     uint64_t cia_size;
+    bool extras_fresh;                /* the app was not installed when its install began: extras replace, not .new */
 } fs_app_rt;
 
 typedef struct {
@@ -87,6 +88,11 @@ typedef struct {
     int udb_state;         /* 0 not asked this check, 1 downloaded, 2 failed: udb_error says why */
     char udb_error[200];
     fs_app_rt apps[FS_APPS_MAX]; /* parallel to cfg.apps[0..napps-1] */
+    /* the extra files of the app the confirmation is about (fs_app_plan_extras) */
+    int extras_state;            /* 0 the app has none, 1 a plan, 2 refused: extras_error says why */
+    unsigned extras_files;       /* to be written (conflicts included) */
+    unsigned extras_conflicts;
+    char extras_error[320];
 } fs_app;
 
 void fs_app_init(fs_app *app);
@@ -109,6 +115,10 @@ void fs_app_set_self(fs_app *app, const char *argv0);
  * through the safe-write function and records it in state.json. Under dry_run nothing is renamed
  * and state.json is not written. */
 bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx);
+
+/* Looks at sdmc:/3ds/firmsync/extras/<name>/ (read-only) and works out what would be copied if app `i` were installed
+ * now, for the confirmation: sets app->extras_state, extras_files, extras_conflicts and extras_error. */
+void fs_app_plan_extras(fs_app *app, int i);
 
 /* The app's CIA is part of this install (the release has one and it is offered). */
 bool fs_app_cia_offered(const fs_app *app, int i);

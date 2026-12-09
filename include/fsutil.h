@@ -9,6 +9,7 @@
 
 #include "core/apps.h"
 #include "core/cia.h"
+#include "core/extras.h"
 #include "core/hash.h"
 #include "core/i18n.h"
 #include "core/release_plan.h" /* fs_content_kind */
@@ -88,5 +89,28 @@ typedef struct {
  * AM_CancelCIAInstall runs before Finish when they differ from what was validated) -> AM_FinishCiaInstall; AM_CancelCIAInstall on any failure after the start.
  * Never NAND media, never a firmware install, never a ticket deletion. */
 bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, char *err, size_t errlen);
+
+/* ---- per-app extra files (docs/superpowers/specs/2026-12-09-apps-sources-cia-extras-design.md § 3) ---- */
+
+typedef enum { FS_EXTRAS_LIST_ABSENT, FS_EXTRAS_LIST_OK, FS_EXTRAS_LIST_FAILED } fs_extras_list_result;
+
+/* Read-only recursive listing of FS_EXTRAS_DIR/<app_name>/: names, sizes and SHA-256, sorted by path. It stops at
+ * FS_EXTRAS_MAX_FILES + 1 files and does not enter folders deeper than FS_EXTRAS_MAX_DEPTH (scan->truncated and
+ * scan->too_deep say so); it hashes (one file at a time, streamed) only while the total stays within
+ * FS_EXTRAS_MAX_BYTES, so what it reads is bounded. ABSENT = no such folder (the app has no extras). */
+fs_extras_list_result fs_extras_list(const char *app_name, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen);
+
+/* fs_extras_disk_fn over the SD: does `dest` exist, and its SHA-256 (streamed, any size). False for a folder in the way. */
+bool fs_extras_disk_state(const char *dest, bool *exists, uint8_t sha256[FS_SHA256_SIZE], void *ctx);
+
+typedef struct {
+    unsigned written, replaced, conflicts, skipped, failed;
+} fs_extras_apply_result;
+
+/* Writes the plan's files from FS_EXTRAS_DIR/<app_name>/ through fs_safe_write (each destination is checked again
+ * with fs_extras_dest_check right before its write, and the bytes must still have the planned SHA-256), and logs
+ * every file. Stops at the first failure (err says which). `fresh` as in the plan. dry_run: logs, writes nothing. */
+bool fs_extras_apply(const fs_config_t *cfg, const char *app_name, const fs_extras_plan *plan, bool fresh, bool dry_run,
+                     fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen);
 
 #endif
