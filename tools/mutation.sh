@@ -66,7 +66,15 @@ test_goals() {
             goals="$goals test-$g"
         fi
     done
-    echo "$goals"
+    # A test file with no module of its own name (test_forges.c tests github.c) counts too.
+    for g in $(grep -l "#include \"core/$name.h\"" tests/test_*.c 2>/dev/null); do
+        g="$(basename "$g" .c)"
+        g="${g#test_}"
+        if [[ " $goals " != *" test-$g "* ]]; then
+            goals="$goals test-$g"
+        fi
+    done
+    echo "${goals# }"
 }
 
 # Phase 1: generate the valid mutants of each file (pruned by a real compile).
