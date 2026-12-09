@@ -181,7 +181,11 @@ void fs_app_check(fs_app *app)
     if (errors > 0) {
         say(app, true, "No se pudo comprobar todo: mira el registro.");
     } else if (updates > 0) {
-        say(app, false, "Hay %d actualización%s disponible%s.", updates, updates > 1 ? "es" : "", updates > 1 ? "s" : "");
+        if (updates == 1) {
+            say(app, false, "Hay 1 actualización disponible.");
+        } else {
+            say(app, false, "Hay %d actualizaciones disponibles.", updates);
+        }
     } else {
         say(app, false, "Todo está al día.");
     }

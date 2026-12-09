@@ -144,6 +144,19 @@ int main(void)
     }
     draw(&s, &app);
 
+#ifdef FIRMSYNC_AUTORUN
+    /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without
+     * input, for emulator runs that cannot press buttons. Never in a release build. */
+    fs_app_check(&app);
+    for (int i = 0; i < 2; i++) {
+        if (app.comps[i].enabled && app.comps[i].status == FS_CS_UPDATE) {
+            s.last_permille = -100;
+            fs_app_download(&app, i, on_progress, &s);
+        }
+    }
+    draw(&s, &app);
+#endif
+
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown();
