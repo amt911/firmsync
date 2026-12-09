@@ -26,9 +26,9 @@ static const char *const TABLE[FS_STR_COUNT][2] = {
     [FS_STR_CHARGING] = {"Charging %d %%", "Cargando %d %%"},
 };
 
-const char *fs_ui_text(int lang, fs_ui_str id)
+const char *fs_ui_text(int lang, int id)
 {
-    if ((int)id < 0 || id >= FS_STR_COUNT)
+    if (id < 0 || id >= FS_STR_COUNT)
         return "";
     return TABLE[id][lang == 1 ? 1 : 0];
 }

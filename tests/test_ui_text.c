@@ -29,7 +29,7 @@ static void test_lang_selection(void)
 {
     CHECK_EQ_STR(fs_ui_text(-1, FS_STR_BAR_LOG), fs_ui_text(0, FS_STR_BAR_LOG));
     CHECK_EQ_STR(fs_ui_text(2, FS_STR_BAR_LOG), fs_ui_text(0, FS_STR_BAR_LOG));
-    CHECK_EQ_STR(fs_ui_text(0, (fs_ui_str)-1), "");
+    CHECK_EQ_STR(fs_ui_text(0, -1), "");
     CHECK_EQ_STR(fs_ui_text(1, FS_STR_COUNT), "");
     /* the two languages really differ where the words differ */
     CHECK(strcmp(fs_ui_text(0, FS_STR_BAR_LOG), fs_ui_text(1, FS_STR_BAR_LOG)) != 0);

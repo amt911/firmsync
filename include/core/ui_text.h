@@ -33,7 +33,7 @@ typedef enum {
 
 /* lang 0 = English, 1 = Spanish; any other value gives English. Never NULL for a valid id; an
  * invalid id gives "". */
-const char *fs_ui_text(int lang, fs_ui_str id);
+const char *fs_ui_text(int lang, int id);
 
 /* Copies `in` to `out` (capacity `cap`, always NUL-terminated if cap > 0): control characters
  * (< 0x20, 0x7F, including '\n' and '\t') become spaces, and the copy is cut on a UTF-8

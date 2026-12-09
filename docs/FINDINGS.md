@@ -144,3 +144,14 @@ own constant `COL(r,g,b)` macro (same bit layout). Also: `-lcitro2d -lcitro3d` m
 **Why it isn't obvious.** `C2D_Color32` is `static inline`, and the t3s format has no comment syntax.
 
 Found: 2026-12-09 · area: ui
+
+### Confirm dialogs must ignore input that predates them
+
+**Symptom (review).** A held A, or a touch already down, when `fs_ui_confirm` opened could accept the
+write at once; the Yes/No buttons also overlapped the Y/L action buttons.
+**Fix.** `fs_ui_confirm_step` (src/core/ui_layout.c, host-tested): armed only after 30 frames with all
+keys released once; touch acts on release if it began inside Yes; the guard restarts after HOME/sleep
+(`aptHook`). Circle-pad tilt is excluded from "all keys released" so a drifting stick cannot block it.
+**Why it isn't obvious.** `hidKeysDown()` alone looks safe, but KEY_TOUCH and held keys carry over.
+
+Found: 2026-12-09 · area: ui

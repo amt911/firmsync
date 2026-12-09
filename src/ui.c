@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "core/ui_layout.h"
+#include "core/ui_text.h"
 #include "icon_t3x.h"
 
 /* The pure layer's key bits must be libctru's. */
@@ -17,6 +18,8 @@ typedef char key_a_matches_[(FS_UI_KEY_A == KEY_A) ? 1 : -1];
 typedef char key_b_matches_[(FS_UI_KEY_B == KEY_B) ? 1 : -1];
 typedef char key_select_matches_[(FS_UI_KEY_SELECT == KEY_SELECT) ? 1 : -1];
 typedef char key_start_matches_[(FS_UI_KEY_START == KEY_START) ? 1 : -1];
+typedef char key_r_matches_[(FS_UI_KEY_R == KEY_R) ? 1 : -1];
+typedef char key_touch_matches_[(FS_UI_KEY_TOUCH == KEY_TOUCH) ? 1 : -1];
 typedef char key_l_matches_[(FS_UI_KEY_L == KEY_L) ? 1 : -1];
 typedef char key_x_matches_[(FS_UI_KEY_X == KEY_X) ? 1 : -1];
 typedef char key_y_matches_[(FS_UI_KEY_Y == KEY_Y) ? 1 : -1];
@@ -24,6 +27,7 @@ typedef char key_y_matches_[(FS_UI_KEY_Y == KEY_Y) ? 1 : -1];
 #define TOP_W 400
 #define TOP_H 240
 #define TEXT_GLYPHS 4096
+#define TEXT_MAX 192 /* bytes of one drawn string (>= its glyph count) */
 /* Text scale for a "mockup pixel size" (the mockup was drawn in Noto Sans px). */
 #define PX(n) ((n) * 0.043f)
 
@@ -50,7 +54,8 @@ typedef char key_y_matches_[(FS_UI_KEY_Y == KEY_Y) ? 1 : -1];
 struct fs_ui {
     C3D_RenderTarget *top;
     C3D_RenderTarget *bottom;
-    C2D_TextBuf buf;
+    C2D_TextBuf buf;     /* glyphs of the strings drawn this frame */
+    C2D_TextBuf measure; /* scratch for width measurements */
     C2D_Font font; /* NULL = system font */
     C2D_SpriteSheet sheet;
     C2D_Sprite icon;
@@ -61,25 +66,55 @@ struct fs_ui {
 
 enum { ALIGN_LEFT, ALIGN_RIGHT, ALIGN_CENTER };
 
-/* Draws `str` with its vertical centre at y. `maxw` > 0 shrinks the text (down to 60 %) to fit.
- * Returns the drawn width. `bold` is faked by a second pass half a pixel to the right. */
+static float measure(fs_ui *ui, const char *str, float scale)
+{
+    C2D_Text t;
+    float w, h;
+    C2D_TextBufClear(ui->measure);
+    C2D_TextFontParse(&t, ui->font, ui->measure, str);
+    C2D_TextGetDimensions(&t, scale, scale, &w, &h);
+    return w;
+}
+
+/* Draws `str` with its vertical centre at y. Control characters are drawn as spaces. `maxw` > 0:
+ * the text first shrinks (down to 60 %), then is cut with "…" on a UTF-8 boundary so it never
+ * exceeds maxw. Returns the drawn width. `bold` is faked by a second pass half a pixel right. */
 static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 color, int align,
                   bool bold, float maxw)
 {
+    char b[TEXT_MAX], e[TEXT_MAX + 4];
+    const char *shown = b;
     C2D_Text t;
     float w, h, scale = PX(px);
-    if (str == NULL || str[0] == '\0')
+
+    fs_ui_sanitize(str, b, sizeof(b));
+    if (b[0] == '\0')
         return 0.0f;
-    C2D_TextFontParse(&t, ui->font, ui->buf, str);
-    C2D_TextOptimize(&t);
-    C2D_TextGetDimensions(&t, scale, scale, &w, &h);
+    w = measure(ui, b, scale);
     if (maxw > 0.0f && w > maxw) {
         float k = maxw / w;
-        if (k < 0.6f)
-            k = 0.6f;
-        scale *= k;
-        C2D_TextGetDimensions(&t, scale, scale, &w, &h);
+        scale *= k < 0.6f ? 0.6f : k;
+        w = measure(ui, b, scale);
+        if (w > maxw) {
+            snprintf(e, sizeof(e), "\xE2\x80\xA6");
+            while (fs_ui_utf8_pop(b)) {
+                snprintf(e, sizeof(e), "%s\xE2\x80\xA6", b);
+                if (measure(ui, e, scale) <= maxw)
+                    break;
+                snprintf(e, sizeof(e), "\xE2\x80\xA6");
+            }
+            shown = e;
+        }
     }
+    /* Never drop text silently: when the glyph buffer could overflow, submit what is queued
+     * (drawing copies the glyphs into the GPU command queue) and start the buffer again. */
+    if (C2D_TextBufGetNumGlyphs(ui->buf) + TEXT_MAX > TEXT_GLYPHS) {
+        C2D_Flush();
+        C2D_TextBufClear(ui->buf);
+    }
+    C2D_TextFontParse(&t, ui->font, ui->buf, shown);
+    C2D_TextOptimize(&t);
+    C2D_TextGetDimensions(&t, scale, scale, &w, &h);
     float left = align == ALIGN_RIGHT ? x - w : align == ALIGN_CENTER ? x - w / 2.0f : x;
     float top = y - h / 2.0f;
     C2D_DrawText(&t, C2D_WithColor, left, top, 0.0f, scale, scale, color);
@@ -90,13 +125,9 @@ static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 co
 
 static float text_width(fs_ui *ui, const char *str, float px)
 {
-    C2D_Text t;
-    float w, h;
-    if (str == NULL || str[0] == '\0')
-        return 0.0f;
-    C2D_TextFontParse(&t, ui->font, ui->buf, str);
-    C2D_TextGetDimensions(&t, PX(px), PX(px), &w, &h);
-    return w;
+    char b[TEXT_MAX];
+    fs_ui_sanitize(str, b, sizeof(b));
+    return b[0] == '\0' ? 0.0f : measure(ui, b, PX(px));
 }
 
 static void rrect(float x, float y, float w, float h, float r, u32 c)
@@ -150,7 +181,10 @@ static void draw_header(fs_ui *ui, const fs_ui_model *m)
 
     float right = 392;
     if (m->battery_percent >= 0 && m->battery_percent <= 100) {
-        snprintf(buf, sizeof(buf), m->charging ? "Cargando %d %%" : "%d %%", m->battery_percent);
+        if (m->charging)
+            snprintf(buf, sizeof(buf), fs_ui_text(m->lang, FS_STR_CHARGING), m->battery_percent);
+        else
+            snprintf(buf, sizeof(buf), "%d %%", m->battery_percent);
         right -= text(ui, buf, right, 14, 10, C_MUTED, ALIGN_RIGHT, false, 0) + 10;
     }
     for (int i = 0; i < 3; i++) {
@@ -186,18 +220,20 @@ static void status_colors(fs_ui_status s, u32 *bg, u32 *fg)
 static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
 {
     u32 pbg, pfg;
+    float pillw = 0;
     rrect_outline(8, y, 384, 88, 10, C_CARD, C_CARD_LINE, 1);
-    text(ui, c->title, 20, y + 16, 14, C_TEXT, ALIGN_LEFT, true, 150);
 
     if (c->status_text[0] != '\0') {
         status_colors(c->status, &pbg, &pfg);
         float tw = text_width(ui, c->status_text, 9) + 0.6f;
-        float maxw = 240;
-        if (tw > maxw)
-            tw = maxw;
-        rrect(382 - (tw + 14), y + 8, tw + 14, 16, 8, pbg);
-        text(ui, c->status_text, 382 - 7, y + 16, 9, pfg, ALIGN_RIGHT, true, maxw);
+        if (tw > 200)
+            tw = 200;
+        pillw = tw + 14;
+        rrect(382 - pillw, y + 8, pillw, 16, 8, pbg);
+        text(ui, c->status_text, 382 - 7, y + 16, 9, pfg, ALIGN_RIGHT, true, tw);
     }
+    /* the title never runs under the pill */
+    text(ui, c->title, 20, y + 16, 14, C_TEXT, ALIGN_LEFT, true, 360 - (pillw > 0 ? pillw + 8 : 0));
 
     for (int i = 0; i < 3; i++) {
         float x = 20 + 110 * i;
@@ -221,28 +257,41 @@ static void draw_top_main(fs_ui *ui, const fs_ui_model *m)
 /* ---- bottom screen -------------------------------------------------------------------------- */
 
 static const struct {
-    const char *line1;
-    const char *line2;
+    fs_ui_str line1;
+    fs_ui_str line2;
     const char *key;
     u32 color;
 } ACTIONS[FS_UI_ACT_COUNT] = {
-    {"Comprobar", "actualizaciones", "A", C_OK},
-    {"Actualizar", "Luma3DS (SD)", "X", C_BTN_X},
-    {"Sincronizar", "SD con CTRNAND", "Y", C_WARN},
-    {"Actualizar", "GodMode9", "L", C_BTN_L},
+    {FS_STR_BTN_CHECK_1, FS_STR_BTN_CHECK_2, "A", C_OK},
+    {FS_STR_BTN_LUMA_1, FS_STR_BTN_LUMA_2, "X", C_BTN_X},
+    {FS_STR_BTN_SYNC_1, FS_STR_BTN_SYNC_2, "Y", C_WARN},
+    {FS_STR_BTN_GM9_1, FS_STR_BTN_GM9_2, "L", C_BTN_L},
 };
 
-static void draw_bottom_bar(fs_ui *ui)
+/* Bottom bar: SELECT / language chip (also R) / START. `log_label` replaces the SELECT text. */
+static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, const char *right)
 {
     C2D_DrawRectSolid(0, 208, 0.0f, FS_UI_BOTTOM_W, 32, C_HEADER);
-    text(ui, "SELECT  Registro", 12, 224, 10, C_MUTED, ALIGN_LEFT, false, 0);
-    text(ui, "START  Salir", 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 0);
+    text(ui, left, 12, 224, 10, C_MUTED, ALIGN_LEFT, false, 100);
+    text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 100);
+    if (right == NULL)
+        return;
+    fs_ui_rect c = fs_ui_lang_chip_rect();
+    rrect_outline((float)c.x, (float)c.y, (float)c.w, (float)c.h, 13, C_DISABLED, C_CARD_LINE, 1);
+    for (int i = 0; i < 2; i++) {
+        float hx = (float)c.x + 3 + i * (float)(c.w / 2 - 3);
+        float hw = (float)(c.w / 2 - 3);
+        bool active = (lang == 1) == (i == 1);
+        if (active)
+            rrect(hx, (float)c.y + 3, hw, (float)c.h - 6, 10, C_OK);
+        text(ui, i == 0 ? "EN" : "ES", hx + hw / 2, (float)c.y + (float)c.h / 2, 11,
+             active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, 0);
+    }
 }
 
 static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
 {
     bool busy = m->progress_permille >= 0;
-    char buf[8];
 
     if (busy) {
         text(ui, m->progress_label, 12, 11, 11, C_TEXT, ALIGN_LEFT, true, 296);
@@ -253,8 +302,8 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             rrect(12, 22, fw < 6.0f ? 6.0f : fw, 6, 3, C_OK);
         }
     } else {
-        text(ui, "Acciones", 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 0);
-        text(ui, "Toca o pulsa el botón", 308, 16, 9, C_MUTED, ALIGN_RIGHT, false, 0);
+        text(ui, fs_ui_text(m->lang, FS_STR_ACTIONS_TITLE), 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 120);
+        text(ui, fs_ui_text(m->lang, FS_STR_ACTIONS_HINT), 308, 16, 9, C_MUTED, ALIGN_RIGHT, false, 170);
     }
 
     for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
@@ -264,21 +313,20 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
         rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 12, on ? C_CARD : C_DISABLED,
                       on ? accent : C_CARD_LINE, 2);
         C2D_DrawCircleSolid((float)r.x + 22, (float)r.y + 36, 0.0f, 13, on ? accent : C_CARD_LINE);
-        snprintf(buf, sizeof(buf), "%s", ACTIONS[i].key);
-        text(ui, buf, (float)r.x + 22, (float)r.y + 36, 12, C_ON_BTN, ALIGN_CENTER, true, 0);
-        text(ui, ACTIONS[i].line1, (float)r.x + 44, (float)r.y + 28, 12, on ? C_TEXT : C_MUTED,
+        text(ui, ACTIONS[i].key, (float)r.x + 22, (float)r.y + 36, 12, C_ON_BTN, ALIGN_CENTER, true, 0);
+        text(ui, fs_ui_text(m->lang, ACTIONS[i].line1), (float)r.x + 44, (float)r.y + 28, 12, on ? C_TEXT : C_MUTED,
              ALIGN_LEFT, true, 97);
-        text(ui, ACTIONS[i].line2, (float)r.x + 44, (float)r.y + 45, 10, on ? C_TEXT : C_MUTED,
+        text(ui, fs_ui_text(m->lang, ACTIONS[i].line2), (float)r.x + 44, (float)r.y + 45, 10, on ? C_TEXT : C_MUTED,
              ALIGN_LEFT, false, 97);
     }
 
     if (m->message[0] != '\0')
         text(ui, m->message, 12, 195, 10, m->message_is_error ? C_ERR : C_TEXT, ALIGN_LEFT, false, 296);
-    draw_bottom_bar(ui);
+    draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_BAR_LOG), fs_ui_text(m->lang, FS_STR_BAR_EXIT));
 }
 
-static void draw_bottom_confirm(fs_ui *ui, const char *title, const char *const *lines, int nlines,
-                                bool danger)
+static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const char *const *lines,
+                                int nlines, bool danger, bool armed)
 {
     u32 accent = danger ? C_WARN : C_OK;
     u32 on_accent = danger ? C_ON_WARN : C_ON_OK;
@@ -288,6 +336,8 @@ static void draw_bottom_confirm(fs_ui *ui, const char *title, const char *const 
         mark((float)p.x + 20, (float)p.y + 20, false);
     text(ui, title, (float)p.x + (danger ? 34 : 16), (float)p.y + 20, 14, C_TEXT, ALIGN_LEFT, true,
          (float)p.w - 50);
+    if (lines == NULL || nlines < 0)
+        nlines = 0;
     if (nlines > 6)
         nlines = 6;
     for (int i = 0; i < nlines; i++)
@@ -295,11 +345,12 @@ static void draw_bottom_confirm(fs_ui *ui, const char *title, const char *const 
              ALIGN_LEFT, false, (float)p.w - 32);
 
     fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
-    rrect((float)yes.x, (float)yes.y, (float)yes.w, (float)yes.h, 10, accent);
-    text(ui, "Sí (A)", (float)yes.x + yes.w / 2.0f, (float)yes.y + yes.h / 2.0f, 14, on_accent,
-         ALIGN_CENTER, true, 0);
+    /* until armed (see fs_ui_confirm_step) "Yes" is dimmed: it does not react yet */
+    rrect((float)yes.x, (float)yes.y, (float)yes.w, (float)yes.h, 10, armed ? accent : C_CARD_LINE);
+    text(ui, fs_ui_text(lang, FS_STR_YES), (float)yes.x + yes.w / 2.0f, (float)yes.y + yes.h / 2.0f, 14,
+         armed ? on_accent : C_MUTED, ALIGN_CENTER, true, (float)yes.w - 8);
     rrect_outline((float)no.x, (float)no.y, (float)no.w, (float)no.h, 10, C_DISABLED, C_CARD_LINE, 2);
-    text(ui, "No (B)", (float)no.x + no.w / 2.0f, (float)no.y + no.h / 2.0f, 14, C_TEXT, ALIGN_CENTER,
+    text(ui, fs_ui_text(lang, FS_STR_NO), (float)no.x + no.w / 2.0f, (float)no.y + no.h / 2.0f, 14, C_TEXT, ALIGN_CENTER,
          true, 0);
 }
 
@@ -311,23 +362,23 @@ static void draw_bottom_confirm(fs_ui *ui, const char *title, const char *const 
 
 static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, int n, int first)
 {
-    char buf[48];
+    char buf[64];
     draw_header(ui, m);
     rrect(8, 32, 384, 194, 10, C_CARD);
     for (int i = 0; i < LOG_VISIBLE && first + i < n; i++)
         text(ui, lines[first + i], 18, LOG_TOP + 8 + LOG_LINE_H * i, 9, C_TEXT, ALIGN_LEFT, false, 366);
     int last = first + LOG_VISIBLE < n ? first + LOG_VISIBLE : n;
-    snprintf(buf, sizeof(buf), "Líneas %d–%d de %d", n > 0 ? first + 1 : 0, last, n);
+    snprintf(buf, sizeof(buf), fs_ui_text(m->lang, FS_STR_LOG_RANGE), n > 0 ? first + 1 : 0, last, n);
     text(ui, buf, 200, 233, 9, C_MUTED, ALIGN_CENTER, false, 0);
 }
 
-static void draw_bottom_log(fs_ui *ui, int n, int first)
+static void draw_bottom_log(fs_ui *ui, int lang, int n, int first)
 {
-    text(ui, "Registro", 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 0);
+    text(ui, fs_ui_text(lang, FS_STR_LOG_TITLE), 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 200);
     rrect(12, 36, 296, 120, 10, C_CARD);
-    text(ui, "Cruceta o stick: desplazar", 26, 62, 11, C_TEXT, ALIGN_LEFT, false, 270);
-    text(ui, "Arrastrar con el lápiz: desplazar", 26, 86, 11, C_TEXT, ALIGN_LEFT, false, 270);
-    text(ui, "B: volver", 26, 110, 11, C_TEXT, ALIGN_LEFT, false, 270);
+    text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_SCROLL), 26, 62, 11, C_TEXT, ALIGN_LEFT, false, 270);
+    text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_DRAG), 26, 86, 11, C_TEXT, ALIGN_LEFT, false, 270);
+    text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_BACK), 26, 110, 11, C_TEXT, ALIGN_LEFT, false, 270);
     /* scroll position track */
     rrect(296, 44, 6, 104, 3, C_CARD_LINE);
     if (n > LOG_VISIBLE) {
@@ -335,8 +386,7 @@ static void draw_bottom_log(fs_ui *ui, int n, int first)
         float ty = 44.0f + (104.0f - th) * (float)first / (float)(n - LOG_VISIBLE);
         rrect(296, ty, 6, th, 3, C_OK);
     }
-    C2D_DrawRectSolid(0, 208, 0.0f, FS_UI_BOTTOM_W, 32, C_HEADER);
-    text(ui, "B  Volver", 12, 224, 10, C_MUTED, ALIGN_LEFT, false, 0);
+    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), NULL);
 }
 
 /* ---- frames --------------------------------------------------------------------------------- */
@@ -369,36 +419,56 @@ fs_ui_action fs_ui_poll(const fs_ui_model *m, uint32_t keys_down, bool touched, 
                              touch_y);
 }
 
+/* Circle-pad tilt must not block the "all keys released" guard (a drifting stick would). */
+#define CONFIRM_IGNORED_KEYS (KEY_CPAD_UP | KEY_CPAD_DOWN | KEY_CPAD_LEFT | KEY_CPAD_RIGHT)
+
+static void on_apt_hook(APT_HookType hook, void *param)
+{
+    if (hook == APTHOOK_ONRESTORE || hook == APTHOOK_ONWAKEUP)
+        *(volatile bool *)param = true;
+}
+
 bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines,
                    int nlines, bool danger)
 {
+    fs_ui_confirm_state st;
+    volatile bool resumed = false;
+    aptHookCookie cookie;
+    bool answer = false;
+
+    fs_ui_confirm_init(&st);
+    aptHook(&cookie, on_apt_hook, (void *)&resumed);
     while (aptMainLoop()) {
+        if (resumed) { /* back from HOME / sleep: the guard starts again */
+            resumed = false;
+            fs_ui_confirm_resume(&st);
+        }
         hidScanInput();
-        u32 down = hidKeysDown();
-        if (down & KEY_B)
-            return false;
-        if (down & KEY_A)
-            return true;
-        if (down & KEY_TOUCH) {
-            touchPosition tp;
+        u32 held = hidKeysHeld() & ~CONFIRM_IGNORED_KEYS;
+        bool touched = (held & KEY_TOUCH) != 0;
+        touchPosition tp = {0, 0};
+        if (touched)
             hidTouchRead(&tp);
-            if (fs_ui_rect_contains(fs_ui_confirm_button_rect(true), tp.px, tp.py))
-                return true;
-            if (fs_ui_rect_contains(fs_ui_confirm_button_rect(false), tp.px, tp.py))
-                return false;
+        fs_ui_confirm_result r = fs_ui_confirm_step(&st, hidKeysDown(), held, touched, tp.px, tp.py);
+        if (r != FS_UI_CONFIRM_NONE) {
+            answer = (r == FS_UI_CONFIRM_YES);
+            break;
         }
         frame_begin(ui);
         scene(ui->top);
         draw_top_main(ui, m);
         scene(ui->bottom);
-        draw_bottom_confirm(ui, title, lines, nlines, danger);
+        draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st));
         C3D_FrameEnd(0);
     }
-    return false;
+    aptUnhook(&cookie);
+    return answer;
 }
 
 void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, int nlines)
 {
+    if (lines == NULL || nlines < 0)
+        nlines = 0;
     int max_first = nlines > LOG_VISIBLE ? nlines - LOG_VISIBLE : 0;
     float pos = (float)max_first; /* newest lines first in view */
     int last_touch_y = -1;
@@ -436,26 +506,35 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
         scene(ui->top);
         draw_top_log(ui, m, lines, nlines, first);
         scene(ui->bottom);
-        draw_bottom_log(ui, nlines, first);
+        draw_bottom_log(ui, m->lang, nlines, first);
         C3D_FrameEnd(0);
     }
 }
 
 /* ---- init / exit ---------------------------------------------------------------------------- */
 
-fs_ui *fs_ui_init(void)
+fs_ui *fs_ui_init(const char **why)
 {
+    const char *dummy;
+    if (why == NULL)
+        why = &dummy;
+    *why = "";
+
     fs_ui *ui = calloc(1, sizeof(*ui));
-    if (ui == NULL)
+    if (ui == NULL) {
+        *why = "out of memory";
         return NULL;
+    }
 
     gfxInitDefault();
     if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE)) {
+        *why = "C3D_Init failed (GPU command buffer)";
         gfxExit();
         free(ui);
         return NULL;
     }
     if (!C2D_Init(C2D_DEFAULT_MAX_OBJECTS)) {
+        *why = "C2D_Init failed";
         C3D_Fini();
         gfxExit();
         free(ui);
@@ -466,9 +545,15 @@ fs_ui *fs_ui_init(void)
     ui->top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     ui->bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     ui->buf = C2D_TextBufNew(TEXT_GLYPHS);
+    ui->measure = C2D_TextBufNew(TEXT_MAX + 8);
     /* ui->font stays NULL: citro2d then uses the console's own system font (its Latin set has every
      * Spanish accent). C2D_FontLoadSystem() fails under Azahar without dumped system files. */
-    if (ui->top == NULL || ui->bottom == NULL || ui->buf == NULL) {
+    if (ui->top == NULL || ui->bottom == NULL) {
+        *why = "render target creation failed";
+    } else if (ui->buf == NULL || ui->measure == NULL) {
+        *why = "text buffer allocation failed";
+    }
+    if ((*why)[0] != '\0') {
         fs_ui_exit(ui);
         return NULL;
     }
@@ -490,6 +575,12 @@ void fs_ui_exit(fs_ui *ui)
         C2D_SpriteSheetFree(ui->sheet);
     if (ui->buf != NULL)
         C2D_TextBufDelete(ui->buf);
+    if (ui->measure != NULL)
+        C2D_TextBufDelete(ui->measure);
+    if (ui->top != NULL)
+        C3D_RenderTargetDelete(ui->top);
+    if (ui->bottom != NULL)
+        C3D_RenderTargetDelete(ui->bottom);
     C2D_Fini();
     C3D_Fini();
     gfxExit();
