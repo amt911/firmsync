@@ -4,6 +4,7 @@
 #define FIRMSYNC_APP_H
 
 #include <stdbool.h>
+#include <time.h>
 
 #include "core/config.h"
 #include "core/github.h"
@@ -46,6 +47,7 @@ typedef struct {
     fs_version_t running;
     fs_comp comps[2]; /* [0] Luma3DS, [1] GodMode9 */
     int rate_remaining; /* -1 unknown */
+    time_t last_check;  /* when the last check got an answer, 0 = never */
     bool net_ready;
     char message[240];
     bool message_is_error;

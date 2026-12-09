@@ -148,6 +148,11 @@ static void test_disabled_component_fields(void)
     CHECK_EQ_STR(m.cards[1].fields[0].value, "—");
     CHECK_EQ_STR(m.cards[1].fields[1].value, "—");
     CHECK_EQ_STR(m.cards[1].note, "");
+    v.comps[1].status = FS_UV_ERROR; /* stale error or download of a disabled component: no note */
+    v.comps[1].error = "old error";
+    CHECK_EQ_STR(build(&v).cards[1].note, "");
+    v.comps[1].status = FS_UV_DOWNLOADED;
+    CHECK_EQ_STR(build(&v).cards[1].note, "");
 }
 
 static void test_notes(void)

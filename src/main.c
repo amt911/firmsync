@@ -1,14 +1,17 @@
-// FirmSync — milestone 4: check and download updates, shown on the text console.
-// (The citro2d front end on feat/ui-citro2d replaces this screen when both are merged.)
+// FirmSync — milestone 4: check and download updates. The citro2d screens (src/ui.c) are the
+// interface; if they cannot start, the old text console below keeps the app usable.
 #ifndef FIRMSYNC_UI_DEMO /* the UI demo (src/ui_demo.c) brings its own main */
 #include <3ds.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "app.h"
 #include "core/text.h"
+#include "core/ui_view.h"
 #include "log.h"
+#include "ui/ui.h"
 #include "version.h"
 
 typedef struct {
@@ -147,13 +150,320 @@ static void download_all(screens *s, fs_app *app)
     }
 }
 
-int main(void)
+/* The text-console interface: the fallback when the citro2d screens cannot start. */
+static void run_console(fs_app *app_p)
 {
+    fs_app *app_ = app_p;
     gfxInitDefault();
     screens s;
     memset(&s, 0, sizeof(s));
     consoleInit(GFX_TOP, &s.top);
     consoleInit(GFX_BOTTOM, &s.bottom);
+    draw(&s, app_);
+
+#ifdef FIRMSYNC_AUTORUN
+    fs_app_check(app_);
+    download_all(&s, app_);
+    draw(&s, app_);
+#endif
+
+    while (aptMainLoop()) {
+        hidScanInput();
+        u32 down = hidKeysDown();
+        if (down & KEY_START) {
+            break;
+        }
+        if (down & KEY_A) {
+            consoleSelect(&s.bottom);
+            say("%s", FS_TR(app_->lang, "Checking...\n", "Comprobando...\n"));
+            fs_app_check(app_);
+            draw(&s, app_);
+        } else if (down & KEY_B) {
+            download_all(&s, app_);
+            draw(&s, app_);
+        } else if (down & KEY_R) {
+            fs_app_set_language(app_, app_->lang == FS_LANG_ES ? FS_LANG_EN : FS_LANG_ES);
+            draw(&s, app_);
+        } else if (down & KEY_SELECT) {
+            show_log(&s, app_->lang);
+            draw(&s, app_);
+        }
+        gspWaitForVBlank();
+    }
+    gfxExit();
+}
+
+/* ---- the citro2d interface ------------------------------------------------------------------- */
+
+typedef struct {
+    fs_ui *ui;
+    fs_app *app;
+    fs_ui_view view;
+    fs_ui_model model;
+    char sd[2][24];
+    char running[24];
+    char label[64];
+    const char *busy_msg; /* shown instead of app->message while an operation runs */
+    bool busy;
+    int permille;
+    bool ptmu; /* ptmuInit worked */
+    int battery;
+    bool charging;
+    int wifi;
+} session;
+
+static void sys_refresh(session *s)
+{
+    s->wifi = osGetWifiStrength();
+    s->battery = -1;
+    s->charging = false;
+    if (!s->ptmu) {
+        return;
+    }
+    static const int bucket[6] = {5, 20, 40, 60, 80, 100}; /* PTMU level 0-5 */
+    u8 level = 0, charge = 0;
+    Result rc = PTMU_GetBatteryLevel(&level);
+    if (R_SUCCEEDED(rc) && level < 6) {
+        s->battery = bucket[level];
+    }
+    rc = PTMU_GetBatteryChargeState(&charge);
+    s->charging = R_SUCCEEDED(rc) && charge != 0;
+}
+
+static fs_uv_status view_status(fs_comp_status st)
+{
+    switch (st) {
+    case FS_CS_UP_TO_DATE: return FS_UV_UP_TO_DATE;
+    case FS_CS_UPDATE: return FS_UV_UPDATE;
+    case FS_CS_DOWNLOADED: return FS_UV_DOWNLOADED;
+    case FS_CS_ERROR: return FS_UV_ERROR;
+    case FS_CS_UNKNOWN: break;
+    }
+    return FS_UV_UNKNOWN;
+}
+
+static void build_model(session *s)
+{
+    const fs_app *app = s->app;
+    fs_ui_view *v = &s->view;
+    memset(v, 0, sizeof(*v));
+    v->lang = app->lang;
+    v->version = FIRMSYNC_VERSION;
+    v->battery_percent = s->battery;
+    v->charging = s->charging;
+    v->wifi_bars = s->wifi;
+    for (int i = 0; i < 2; i++) {
+        const fs_comp *c = &app->comps[i];
+        fs_uv_comp *vc = &v->comps[i];
+        s->sd[i][0] = '\0';
+        if (c->have_sd) {
+            fs_version_format(&c->sd, s->sd[i], sizeof(s->sd[i]));
+        }
+        vc->enabled = c->enabled;
+        vc->title = c->name;
+        vc->have_sd = c->have_sd;
+        vc->sd_version = s->sd[i];
+        vc->checked = c->checked;
+        vc->latest_tag = c->latest.tag;
+        vc->status = view_status(c->status);
+        vc->latest_version_known = c->latest.version_known;
+        vc->error = c->error;
+        vc->folder_files = -1;
+    }
+    s->running[0] = '\0';
+    if (app->luma_running) {
+        fs_version_format(&app->running, s->running, sizeof(s->running));
+        v->luma_running = s->running;
+    }
+    v->rate_remaining = app->rate_remaining;
+    v->minutes_since_check = -1;
+    if (app->last_check != 0) {
+        time_t now = time(NULL);
+        v->minutes_since_check = now > app->last_check ? (int)((now - app->last_check) / 60) : 0;
+    }
+    v->can_check = app->cfg_ok && app->net_ready;
+    v->busy = s->busy;
+    v->message = s->busy_msg != NULL ? s->busy_msg : app->message;
+    v->message_is_error = s->busy_msg != NULL ? false : app->message_is_error;
+    v->progress_permille = s->busy ? s->permille : -1;
+    v->progress_label = s->label;
+    fs_ui_build_model(v, &s->model);
+}
+
+static void present(session *s)
+{
+    build_model(s);
+    fs_ui_draw(s->ui, &s->model);
+}
+
+/* A blocking operation is about to start: show it once, because nothing redraws during it. */
+static void begin_busy(session *s, const char *msg, int permille)
+{
+    s->busy = true;
+    s->busy_msg = msg;
+    s->permille = permille;
+    s->label[0] = '\0';
+    present(s);
+}
+
+static void end_busy(session *s)
+{
+    s->busy = false;
+    s->busy_msg = NULL;
+    s->permille = -1;
+    s->label[0] = '\0';
+}
+
+typedef struct {
+    session *s;
+    const char *name;
+    u64 last_ms;
+} progress_ctx;
+
+/* Megabytes with one decimal, in the language's own separator. */
+static void mb_text(fs_lang lang, uint64_t bytes, char *out, size_t n)
+{
+    uint64_t tenths = bytes * 10 / (1024 * 1024);
+    snprintf(out, n, "%llu%c%llu", (unsigned long long)(tenths / 10), lang == FS_LANG_ES ? ',' : '.',
+             (unsigned long long)(tenths % 10));
+}
+
+static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
+{
+    progress_ctx *p = ctx;
+    session *s = p->s;
+    u64 now = osGetTime();
+    if (now - p->last_ms >= 100 || (total > 0 && done >= total)) { /* bounded redraw rate */
+        char a[16], b[16];
+        p->last_ms = now;
+        mb_text(s->app->lang, done, a, sizeof(a));
+        mb_text(s->app->lang, total, b, sizeof(b));
+        s->permille = total > 0 ? (int)(done * 1000 / total) : 0;
+        if (total > 0) {
+            snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s… %s / %s MB", "Descargando %s… %s / %s MB"),
+                     p->name, a, b);
+        } else {
+            snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s… %s MB", "Descargando %s… %s MB"), p->name, a);
+        }
+        present(s);
+    }
+    return aptMainLoop();
+}
+
+static void ui_check(session *s)
+{
+    begin_busy(s, FS_TR(s->app->lang, "Checking…", "Comprobando…"), -1);
+    fs_app_check(s->app);
+    end_busy(s);
+}
+
+static void ui_download(session *s, int i)
+{
+    progress_ctx p = {s, s->app->comps[i].name, 0};
+    begin_busy(s, FS_TR(s->app->lang, "Downloading from GitHub. Do not turn off the console.",
+                        "Descargando de GitHub. No apagues la consola."), 0);
+    snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
+    fs_app_download(s->app, i, on_ui_progress, &p);
+    end_busy(s);
+}
+
+#ifdef FIRMSYNC_AUTORUN
+static void ui_download_pending(session *s)
+{
+    for (int i = 0; i < 2; i++) {
+        if (s->app->comps[i].enabled && s->app->comps[i].status == FS_CS_UPDATE) {
+            ui_download(s, i);
+        }
+    }
+}
+#endif
+
+static void ui_log(session *s)
+{
+    enum { MAX_LINES = 60 };
+    char *lines[MAX_LINES];
+    const char *shown[MAX_LINES];
+    int n = fs_log_tail(lines, MAX_LINES);
+    for (int i = 0; i < n; i++) {
+        shown[i] = lines[i];
+    }
+    build_model(s);
+    fs_ui_show_log(s->ui, &s->model, shown, n);
+    fs_log_free_lines(lines, n);
+}
+
+static void run_ui(fs_ui *ui, fs_app *app)
+{
+    session s;
+    memset(&s, 0, sizeof(s));
+    s.ui = ui;
+    s.app = app;
+    s.permille = -1;
+    Result rc = ptmuInit();
+    s.ptmu = R_SUCCEEDED(rc);
+    if (!s.ptmu) {
+        fs_log("WARN ptmuInit 0x%08lX: no battery information", (unsigned long)rc);
+    }
+    sys_refresh(&s);
+    present(&s);
+
+#ifdef FIRMSYNC_AUTORUN
+    /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without
+     * input, for emulator runs that cannot press buttons. Never in a release build. */
+    ui_check(&s);
+    ui_download_pending(&s);
+#endif
+
+    bool exiting = false;
+    unsigned frame = 0;
+    while (!exiting && aptMainLoop()) {
+        hidScanInput();
+        touchPosition tp = {0, 0};
+        u32 down = hidKeysDown();
+        bool touched = (down & KEY_TOUCH) != 0;
+        if (touched) {
+            hidTouchRead(&tp);
+        }
+        if (frame++ % 120 == 0) {
+            sys_refresh(&s);
+        }
+        build_model(&s);
+        switch (fs_ui_poll(&s.model, down, touched, tp.px, tp.py)) {
+        case FS_UI_ACT_EXIT:
+            exiting = true; /* never mid-operation: those run inside the calls below */
+            break;
+        case FS_UI_ACT_LOG:
+            ui_log(&s);
+            break;
+        case FS_UI_ACT_TOGGLE_LANG:
+            fs_app_set_language(app, app->lang == FS_LANG_ES ? FS_LANG_EN : FS_LANG_ES);
+            break;
+        case FS_UI_ACT_CHECK:
+            ui_check(&s);
+            break;
+        case FS_UI_ACT_UPDATE_LUMA:
+            ui_download(&s, 0);
+            break;
+        case FS_UI_ACT_UPDATE_GM9:
+            ui_download(&s, 1);
+            break;
+        case FS_UI_ACT_SYNC_CTRNAND: /* disabled until milestone 6: fs_ui_poll never returns it */
+        case FS_UI_ACT_NONE:
+        case FS_UI_ACT_COUNT:
+        default:
+            break;
+        }
+        present(&s);
+    }
+    if (s.ptmu) {
+        ptmuExit();
+    }
+}
+
+int main(void)
+{
+    const char *why = "";
+    fs_ui *ui = fs_ui_init(&why); /* starts gfx itself */
     Result rc = romfsInit();
 
     static fs_app app; /* the app state: the one mutable "global", kept off the stack */
@@ -166,43 +476,16 @@ int main(void)
         app.message_is_error = true;
         fs_log("ERROR romfsInit 0x%08lX", (unsigned long)rc);
     }
-    draw(&s, &app);
-
-#ifdef FIRMSYNC_AUTORUN
-    /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without
-     * input, for emulator runs that cannot press buttons. Never in a release build. */
-    fs_app_check(&app);
-    download_all(&s, &app);
-    draw(&s, &app);
-#endif
-
-    while (aptMainLoop()) {
-        hidScanInput();
-        u32 down = hidKeysDown();
-        if (down & KEY_START) {
-            break;
-        }
-        if (down & KEY_A) {
-            consoleSelect(&s.bottom);
-            say("%s", FS_TR(app.lang, "Checking...\n", "Comprobando...\n"));
-            fs_app_check(&app);
-            draw(&s, &app);
-        } else if (down & KEY_B) {
-            download_all(&s, &app);
-            draw(&s, &app);
-        } else if (down & KEY_R) {
-            fs_app_set_language(&app, app.lang == FS_LANG_ES ? FS_LANG_EN : FS_LANG_ES);
-            draw(&s, &app);
-        } else if (down & KEY_SELECT) {
-            show_log(&s, app.lang);
-            draw(&s, &app);
-        }
-        gspWaitForVBlank();
+    if (ui != NULL) {
+        run_ui(ui, &app);
+        fs_ui_exit(ui);
+    } else {
+        fs_log("ERROR graphical interface did not start (%s): using the text console", why);
+        run_console(&app);
     }
 
     fs_app_exit(&app);
     romfsExit();
-    gfxExit();
     return 0;
 }
 

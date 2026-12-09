@@ -179,6 +179,11 @@ void fs_app_check(fs_app *app)
             check_one(app, &app->comps[i]);
         }
     }
+    for (int i = 0; i < 2; i++) {
+        if (app->comps[i].checked) {
+            app->last_check = time(NULL);
+        }
+    }
     int updates = 0, errors = 0;
     for (int i = 0; i < 2; i++) {
         updates += app->comps[i].enabled && app->comps[i].status == FS_CS_UPDATE;
