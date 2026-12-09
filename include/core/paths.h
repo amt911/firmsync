@@ -3,6 +3,7 @@
 #define FIRMSYNC_CORE_PATHS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "core/i18n.h"
 
@@ -30,6 +31,8 @@ bool fs_path_has_suffix(const char *path, const char *suffix);
 
 /* FAT names are case-insensitive: equal ignoring ASCII case. */
 bool fs_path_same(const char *a, const char *b);
+/* The first n bytes of both are equal, ignoring ASCII case (both are at least n long). */
+bool fs_path_same_n(const char *a, const char *b, size_t n);
 /* `path` is strictly inside `folder` (folder has no trailing '/'), ignoring ASCII case. */
 bool fs_path_inside(const char *path, const char *folder);
 

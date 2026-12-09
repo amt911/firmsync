@@ -152,6 +152,16 @@ bool fs_path_same(const char *a, const char *b)
     return *a == *b;
 }
 
+bool fs_path_same_n(const char *a, const char *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (ascii_lower(a[i]) != ascii_lower(b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool fs_path_inside(const char *path, const char *folder)
 {
     size_t n = strlen(folder);
