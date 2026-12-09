@@ -8,7 +8,7 @@
 .SUFFIXES:
 #---------------------------------------------------------------------------------
 
-HOST_GOALS	:=	test test-% coverage mutation firmcheck venv host-clean
+HOST_GOALS	:=	test test-% coverage mutation firmcheck venv host-clean check-writers
 ifneq ($(strip $(MAKECMDGOALS)),)
 ifeq ($(filter-out $(HOST_GOALS),$(MAKECMDGOALS)),)
 FIRMSYNC_HOST_ONLY := 1
@@ -91,20 +91,21 @@ CFLAGS	:=	-g -std=c99 -Wall -Wextra -Werror -O2 -mword-relocations \
 			-ffunction-sections \
 			$(ARCH)
 
-CFLAGS	+=	$(INCLUDE) -D__3DS__ -DFIRMSYNC_VERSION=\"$(VERSION)\"
+CFLAGS	+=	$(INCLUDE) -D__3DS__
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lctru -lm
+# Order matters for static libraries: users first (libcurl.pc, libarchive.pc in the portlibs).
+LIBS	:= -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -larchive -lbz2 -llzma -llz4 -lzstd -lz -lctru -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
 # include and lib
 #---------------------------------------------------------------------------------
-LIBDIRS	:= $(CTRULIB)
+LIBDIRS	:= $(PORTLIBS) $(CTRULIB)
 
 
 #---------------------------------------------------------------------------------
@@ -202,8 +203,16 @@ endif
 .PHONY: all clean cia
 
 #---------------------------------------------------------------------------------
-all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)
+all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES) version-header
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+# build/version.h holds FIRMSYNC_VERSION and is rewritten only when VERSION changes, so the
+# dependency files rebuild exactly what uses it (a -D define in CFLAGS never triggered a rebuild).
+.PHONY: version-header
+version-header: $(BUILD)
+	@printf '#define FIRMSYNC_VERSION "%s"\n' '$(VERSION)' > $(BUILD)/version.h.new
+	@cmp -s $(BUILD)/version.h.new $(BUILD)/version.h 2>/dev/null && rm -f $(BUILD)/version.h.new \
+		|| mv $(BUILD)/version.h.new $(BUILD)/version.h
 
 $(BUILD):
 	@mkdir -p $@
