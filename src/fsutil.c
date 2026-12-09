@@ -408,14 +408,14 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
     char hex[17];
     fs_cia_title_hex(info.title_id, hex);
     if (req->dry_run) {
-        fs_log(FS_TR(req->lang, "dry-run CIA %s: title %s validated, AM not called", "dry-run CIA %s: título %s validado, no se llama a AM"), req->path, hex);
+        fs_log(FS_TR(req->lang, "dry-run CIA %s: title %s downloaded to tmp and validated, AM not called", "dry-run CIA %s: título %s descargado a tmp y validado, no se llama a AM"), req->path, hex);
         return true;
     }
 
     bool ok = false, started = false;
     Handle cia = 0;
     FILE *f = NULL;
-    uint8_t *buf = NULL;
+    uint8_t *buf = NULL, *head = NULL;
     bool home_was = aptIsHomeAllowed(), sleep_was = aptIsSleepAllowed();
     aptSetHomeAllowed(false);
     aptSetSleepAllowed(false);
@@ -429,6 +429,7 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
         /* SD only; never a ticket, never NAND: the title was validated above (a normal application). */
         rc = AM_DeleteTitle(MEDIATYPE_SD, info.title_id);
         fs_log(FS_TR(req->lang, "CIA %s: removed the installed copy first: 0x%08lX", "CIA %s: se quitó antes la copia instalada: 0x%08lX"), hex, (unsigned long)rc);
+        res->old_removed = R_SUCCEEDED(rc);
         if (R_FAILED(rc)) {
             am_fail(req, res, err, errlen, "AM_DeleteTitle", rc);
             res->needs_reinstall = false;
@@ -454,16 +455,31 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
     }
     started = true;
     buf = malloc(CIA_READ_CHUNK);
+    head = malloc((size_t)info.content_off);
     f = fopen(req->path, "rb");
-    if (buf == NULL || f == NULL) {
+    if (buf == NULL || head == NULL || f == NULL) {
         snprintf(err, errlen, FS_TR(req->lang, "Could not read %s.", "No se pudo leer %s."), req->path);
         goto out;
     }
+    /* What AM receives is what gets checked: the head is kept as it is streamed and the contents are hashed
+     * from the same chunks, so a file changed since the validation cannot get past. */
+    fs_cia_verifier ver;
+    fs_cia_verifier_init(&ver, &info);
+    uint64_t content_end = info.content_off + info.content_size;
     for (uint64_t off = 0; off < info.total;) {
         size_t want = info.total - off < CIA_READ_CHUNK ? (size_t)(info.total - off) : CIA_READ_CHUNK;
         if (fread(buf, 1, want, f) != want) {
             snprintf(err, errlen, FS_TR(req->lang, "Could not read %s.", "No se pudo leer %s."), req->path);
             goto out;
+        }
+        if (off < info.content_off) {
+            size_t n = info.content_off - off < want ? (size_t)(info.content_off - off) : want;
+            memcpy(head + off, buf, n);
+        }
+        if (off + want > info.content_off && off < content_end) {
+            uint64_t from = off > info.content_off ? off : info.content_off;
+            uint64_t to = off + want < content_end ? off + want : content_end;
+            fs_cia_verifier_feed(&ver, buf + (from - off), (size_t)(to - from));
         }
         u32 written = 0;
         rc = FSFILE_Write(cia, &written, off, buf, (u32)want, FS_WRITE_FLUSH);
@@ -478,6 +494,27 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
             goto out;
         }
         off += want;
+    }
+    {
+        fs_cia_info seen;
+        fs_cia_result r = fs_cia_parse_head(head, (size_t)info.content_off, info.total, &seen);
+        bool same = r == FS_CIA_OK && seen.title_id == info.title_id && seen.title_version == info.title_version &&
+                    seen.total == info.total && seen.content_off == info.content_off && seen.content_size == info.content_size &&
+                    seen.ncontents == info.ncontents;
+        for (unsigned k = 0; same && k < info.ncontents; k++) {
+            same = seen.contents[k].size == info.contents[k].size && seen.contents[k].index == info.contents[k].index &&
+                   memcmp(seen.contents[k].sha256, info.contents[k].sha256, FS_SHA256_SIZE) == 0;
+        }
+        if (!same) {
+            snprintf(err, errlen, "%s", FS_TR(req->lang, "The CIA changed on the SD while it was being installed: install cancelled.",
+                                              "El CIA cambió en la SD mientras se instalaba: instalación cancelada."));
+            goto out;
+        }
+        r = fs_cia_verifier_finish(&ver, NULL);
+        if (r != FS_CIA_OK) {
+            snprintf(err, errlen, FS_TR(req->lang, "%s Install cancelled.", "%s Instalación cancelada."), fs_cia_result_message(r, req->lang));
+            goto out;
+        }
     }
     started = false; /* Finish moves the handle to AM whatever it answers */
     rc = AM_FinishCiaInstall(cia);
@@ -499,6 +536,7 @@ out_noam:
         fclose(f);
     }
     free(buf);
+    free(head);
     aptSetSleepAllowed(sleep_was);
     aptSetHomeAllowed(home_was);
     if (!ok) {

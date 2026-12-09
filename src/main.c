@@ -495,7 +495,9 @@ static void ui_install_selected(session *s)
     bool with_cia = fs_app_cia_offered(s->app, i);
     bool with_3dsx = fs_app_part_offered(rt->part3, rt->part_cia);
     if (with_cia) {
-        ui_prepare_cia(s, i);
+        if (!fs_app_cia_kept(s->app, i)) {
+            ui_prepare_cia(s, i);
+        }
         if (!rt->cia_ready) {
             return; /* the reason is on screen and in the log */
         }

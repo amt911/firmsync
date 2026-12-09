@@ -312,6 +312,11 @@ static void draw_top(fs_ui *ui, const fs_ui_model *m)
         draw_top_apps(ui, m);
     else
         draw_top_main(ui, m);
+#if defined(FIRMSYNC_AUTORUN) || defined(FIRMSYNC_FAKE_AM_REFUSAL)
+    /* A build made for emulator tests (no confirmation, or a faked AM refusal) must never pass for a real one. */
+    rrect(190, 5, 112, 18, 9, C_ERR);
+    text(ui, "TEST BUILD", 246, 14, 11, C_HEADER, ALIGN_CENTER, true, 100);
+#endif
 }
 
 /* ---- bottom screen -------------------------------------------------------------------------- */

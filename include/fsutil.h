@@ -77,13 +77,15 @@ typedef struct {
 typedef struct {
     uint32_t am_result;      /* the failing AM result, 0 when it did not come from AM */
     bool needs_reinstall;    /* AM said same or older version: ask the user, then retry with delete_first */
+    bool old_removed;        /* AM_DeleteTitle succeeded: whatever failed after it, the old copy is gone */
     uint64_t title_id;
     uint16_t title_version;
 } fs_cia_install_result;
 
 /* validate (again: no caller can skip it) -> HOME and sleep off -> amInit -> [AM_DeleteTitle] ->
  * AM_InitializeExternalTitleDatabase -> AM_StartCiaInstall on MEDIATYPE_SD -> 256 KiB chunks through FSFILE_Write
- * (Result and byte count checked) -> AM_FinishCiaInstall; AM_CancelCIAInstall on any failure after the start.
+ * (Result and byte count checked; the streamed bytes are hashed against the TMD and their head parsed again, and
+ * AM_CancelCIAInstall runs before Finish when they differ from what was validated) -> AM_FinishCiaInstall; AM_CancelCIAInstall on any failure after the start.
  * Never NAND media, never a firmware install, never a ticket deletion. */
 bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, char *err, size_t errlen);
 

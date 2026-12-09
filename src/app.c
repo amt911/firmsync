@@ -818,6 +818,8 @@ void fs_app_cia_discard(fs_app *app, int i)
     rt->cia_path[0] = '\0';
     rt->cia_ready = false;
     rt->cia_needs_reinstall = false;
+    rt->cia_kept = false;
+    rt->cia_kept_tag[0] = '\0';
 }
 
 bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
@@ -885,6 +887,15 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
     return true;
 }
 
+bool fs_app_cia_kept(const fs_app *app, int i)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    const fs_app_rt *rt = &app->apps[i];
+    return rt->cia_kept && rt->cia_ready && rt->has_cia && strcmp(rt->cia_kept_tag, rt->latest_cia.tag) == 0;
+}
+
 bool fs_app_cia_needs_reinstall(const fs_app *app, int i)
 {
     return i >= 0 && (size_t)i < app->cfg.napps && app->apps[i].cia_ready && app->apps[i].cia_needs_reinstall;
@@ -905,13 +916,28 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
         snprintf(note, notelen, "%s", FS_TR(app->lang, ".cia: that version is already installed", ".cia: esa versión ya está instalada"));
         return PART_FAILED;
     }
+    if (!ok && res.old_removed) {
+        /* The old copy is gone and the new one did not go in: keep the validated file so X retries from it. */
+        rt->cia_kept = true;
+        char kept[FS_TAG_MAX];
+        snprintf(kept, sizeof(kept), "%s", rt->latest_cia.tag);
+        snprintf(rt->cia_kept_tag, sizeof(rt->cia_kept_tag), "%s", kept);
+        rt->cia_needs_reinstall = false;
+        rt->part_cia.status = FS_APP_NOT_INSTALLED;
+        char msg[420];
+        snprintf(msg, sizeof(msg), FS_TR(app->lang, "the old copy was removed and the install failed (%s). Press X again to retry from the kept file.",
+                                         "se quitó la copia anterior y la instalación falló (%s). Pulsa X otra vez para reintentar desde el archivo guardado."), err);
+        fs_log("%s: %s", e->name, msg);
+        app_fail(app, e, msg);
+        return PART_FAILED;
+    }
     fs_app_cia_discard(app, i);
     if (!ok) {
         app_fail(app, e, err);
         return PART_FAILED;
     }
     if (app->cfg.dry_run) {
-        snprintf(note, notelen, "%s", FS_TR(app->lang, ".cia validated, AM not called", ".cia validado, no se llamó a AM"));
+        snprintf(note, notelen, "%s", FS_TR(app->lang, ".cia downloaded to tmp and validated; dry run, AM not called, nothing installed", ".cia descargado a tmp y validado; simulacro, no se llamó a AM, no se instaló nada"));
         return PART_OK;
     }
     if (app->state_ok) {

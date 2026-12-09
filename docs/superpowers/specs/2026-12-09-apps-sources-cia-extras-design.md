@@ -95,7 +95,7 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
   `0xC8E083FC` / `0xD8E08027`), FirmSync asks a second time — "reinstalling needs removing the
   installed copy first; data the app keeps in the system save would be lost" — and only then
   `AM_DeleteTitle(MEDIATYPE_SD, id)` + install. Tickets are never deleted.
-- `dry_run`: download and validate, no AM call.
+- `dry_run`: the CIA is still downloaded to `sdmc:/3ds/firmsync/tmp/` and validated; only the AM install is skipped, and the message says so.
 - Confirmation shows: name, tag, title ID, title version, size, the integrity line. With `both`, one
   confirmation covers the .3dsx and the CIA, installed in that order with separate results.
 - Status: `state.json` records title ID + title version + tag (+ `updated`) per CIA; installed =

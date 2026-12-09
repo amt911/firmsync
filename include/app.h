@@ -59,6 +59,8 @@ typedef struct {
     /* a CIA downloaded to tmp/ and validated, waiting for the confirmation and the install */
     bool cia_ready;
     bool cia_needs_reinstall;         /* AM refused: same or older version; the user decides */
+    bool cia_kept;                    /* the old copy was removed and the install failed: the file in tmp stays for a retry */
+    char cia_kept_tag[FS_TAG_MAX];    /* the release that file belongs to */
     char cia_path[FS_PATH_MAX];
     uint64_t cia_title_id;
     uint16_t cia_title_version;
@@ -118,6 +120,8 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
 /* After fs_app_install_app: AM refused because that version (or a newer one) is installed. The user may
  * confirm a reinstall (the installed copy is removed first: its system-save data would be lost) or not. */
 bool fs_app_cia_needs_reinstall(const fs_app *app, int i);
+/* A CIA kept in tmp after a failed reinstall, still the latest release: install it again without downloading. */
+bool fs_app_cia_kept(const fs_app *app, int i);
 bool fs_app_cia_reinstall(fs_app *app, int i);
 void fs_app_cia_discard(fs_app *app, int i); /* drops the downloaded CIA */
 

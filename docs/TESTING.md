@@ -142,7 +142,7 @@ Solo aplicaciones normales; FirmSync nunca toca firmware ni medios NAND. Haz ant
 3. **Misma versión otra vez.** Borra `state.json` (o usa otra consola) y repite: AM contesta `0xC8E083FC` y FirmSync
    enseña una segunda pregunta `Reinstall <app>?` (la copia instalada se quita antes; los datos de guardado de
    sistema se pierden; no se borran tickets). **No (B)** no quita nada. **Yes (A)** quita y reinstala.
-4. `dry_run = true` en `config.ini`: descarga y valida, no llama a AM; el mensaje lo dice.
+4. `dry_run = true` en `config.ini`: el CIA se descarga igualmente a `sdmc:/3ds/firmsync/tmp/` y se valida; solo se omite la instalación con AM (no se llama a AM, no se instala nada) y el mensaje lo dice.
 5. **Cómo quitar un CIA** (para repetir pruebas): abre FBI, Gestionar títulos, Títulos de la SD (o Aplicaciones
    de usuario), elige la app, Borrar título. Esto también borra sus datos de guardado.
 - Me mandas: foto de cada pregunta, `state.json`, `log.txt` (cada llamada a AM lleva su código de resultado).
