@@ -67,6 +67,64 @@ static void load_config(fs_app *app)
     }
 }
 
+/* apps.ini after config.ini: absent = no apps; a broken one drops the apps and keeps the message for
+ * the Apps page (Luma and GodMode9 carry on). */
+static void load_apps(fs_app *app)
+{
+    uint8_t *text = NULL;
+    size_t len = 0;
+    app->cfg.napps = 0;
+    app->apps_error[0] = '\0';
+    if (!fs_file_exists(FS_APPS_PATH)) {
+        return;
+    }
+    if (!fs_read_file(FS_APPS_PATH, 64 * 1024, &text, &len)) {
+        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_APPS_PATH);
+        fs_log("ERROR %s", app->apps_error);
+        return;
+    }
+    fs_config_error_t cerr = {0, ""};
+    if (fs_config_parse_apps((const char *)text, len, app->lang, &app->cfg, &cerr)) {
+        fs_log(FS_TR(app->lang, "apps.ini: %d apps", "apps.ini: %d apps"), (int)app->cfg.napps);
+    } else if (cerr.line > 0) {
+        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "apps.ini, line %d: %s", "apps.ini, línea %d: %s"), cerr.line, cerr.message);
+        fs_log("ERROR %s", app->apps_error);
+    } else {
+        snprintf(app->apps_error, sizeof(app->apps_error), "apps.ini: %s", cerr.message);
+        fs_log("ERROR %s", app->apps_error);
+    }
+    free(text);
+}
+
+/* state.json: missing = empty; broken = a warning in the log and empty (the file stays as it is until
+ * an install succeeds and writes a new one; the safe-write function keeps the old one as .bak). */
+static void load_state(fs_app *app)
+{
+    uint8_t *text = NULL;
+    size_t len = 0;
+    fs_state_init(&app->state);
+    if (!fs_file_exists(FS_STATE_PATH)) {
+        return;
+    }
+    if (!fs_read_file(FS_STATE_PATH, 256 * 1024, &text, &len)) {
+        fs_log(FS_TR(app->lang, "WARNING: could not read %s; treated as empty", "AVISO: no se pudo leer %s; se trata como vacío"), FS_STATE_PATH);
+        return;
+    }
+    char *json = malloc(len + 1);
+    if (json != NULL) {
+        memcpy(json, text, len);
+        json[len] = '\0';
+        char err[160] = "";
+        if (!fs_state_parse(json, app->lang, &app->state, err, sizeof(err))) {
+            fs_log(FS_TR(app->lang, "WARNING: %s is broken (%s); treated as empty", "AVISO: %s está roto (%s); se trata como vacío"), FS_STATE_PATH, err);
+        }
+        free(json);
+    }
+    free(text);
+}
+
+static void refresh_app_file(fs_app *app, int i);
+
 void fs_app_init(fs_app *app)
 {
     memset(app, 0, sizeof(*app));
@@ -88,6 +146,13 @@ void fs_app_init(fs_app *app)
     luma->enabled = app->cfg.luma.enabled;
     gm9->enabled = app->cfg.gm9.enabled;
     read_sd_versions(app);
+    load_apps(app);
+    load_state(app);
+    for (size_t i = 0; i < app->cfg.napps; i++) {
+        if (app->cfg.apps[i].enabled) {
+            refresh_app_file(app, (int)i);
+        }
+    }
     char err[160] = "";
     app->net_ready = fs_net_init(app->lang, err, sizeof(err));
     if (!app->net_ready) {
@@ -104,7 +169,7 @@ void fs_app_exit(fs_app *app)
 }
 
 /* 403/429 from the API: explain the rate limit if that is what it is. */
-static void explain_http_error(fs_lang lang, fs_comp *c, const fs_net_response *resp)
+static void explain_http_error(fs_lang lang, char *out, size_t outlen, const fs_net_response *resp)
 {
     char remaining[16], reset[24], date[48];
     if ((resp->status == 403 || resp->status == 429) && resp->headers != NULL &&
@@ -116,48 +181,62 @@ static void explain_http_error(fs_lang lang, fs_comp *c, const fs_net_response *
             time_t now = time(NULL);
             const struct tm *tmv = gmtime(&now); /* the 3DS RTC holds local time */
             int h = tmv ? tmv->tm_hour : -1, m = tmv ? tmv->tm_min : -1;
-            fs_rate_limit_message(fs_rate_limit_wait(strtoll(reset, NULL, 10), server), h, m, lang, c->error,
-                                  sizeof(c->error));
+            fs_rate_limit_message(fs_rate_limit_wait(strtoll(reset, NULL, 10), server), h, m, lang, out, outlen);
             return;
         }
     }
-    snprintf(c->error, sizeof(c->error), FS_TR(lang, "GitHub answered HTTP %ld.", "GitHub respondió HTTP %ld."), resp->status);
+    snprintf(out, outlen, FS_TR(lang, "GitHub answered HTTP %ld.", "GitHub respondió HTTP %ld."), resp->status);
 }
 
-static void check_one(fs_app *app, fs_comp *c)
+typedef enum { FETCH_OK, FETCH_FAIL, FETCH_RATE_LIMITED } fetch_result;
+
+/* The one GitHub request of a check, for Luma, GodMode9 and every app: `list` asks for the last five
+ * releases (prereleases, apps), otherwise only /releases/latest. On failure `err` says why. */
+static fetch_result fetch_latest(fs_app *app, const char *name, const char *repo, const char *pattern, bool list,
+                                 fs_release_t *out, char *err, size_t errlen)
 {
-    char url[256], err[200] = "";
-    if (app->cfg.include_prereleases) {
-        snprintf(url, sizeof(url), API_BASE "%s/releases?per_page=5", c->repo);
+    char url[256], neterr[200] = "";
+    if (list) {
+        snprintf(url, sizeof(url), API_BASE "%s/releases?per_page=5", repo);
     } else {
-        snprintf(url, sizeof(url), API_BASE "%s/releases/latest", c->repo);
+        snprintf(url, sizeof(url), API_BASE "%s/releases/latest", repo);
     }
     fs_net_response resp;
-    c->checked = false;
-    c->status = FS_CS_ERROR;
-    if (!fs_net_get(url, true, API_MAX, NULL, NULL, &resp, app->lang, err, sizeof(err))) {
-        snprintf(c->error, sizeof(c->error), "%s", err);
-        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), c->name, err);
-        return;
+    if (!fs_net_get(url, true, API_MAX, NULL, NULL, &resp, app->lang, neterr, sizeof(neterr))) {
+        snprintf(err, errlen, "%s", neterr);
+        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, neterr);
+        return FETCH_FAIL;
     }
     char remaining[16];
     if (resp.headers != NULL && fs_http_header(resp.headers, "x-ratelimit-remaining", remaining, sizeof(remaining))) {
         app->rate_remaining = atoi(remaining);
     }
     if (resp.status != 200) {
-        explain_http_error(app->lang, c, &resp);
-        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), c->name, c->error);
+        bool limited = resp.status == 403 || resp.status == 429;
+        explain_http_error(app->lang, err, errlen, &resp);
+        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, err);
         fs_net_free(&resp);
-        return;
+        return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
     }
-    fs_github_result gr = app->cfg.include_prereleases
-                              ? fs_github_pick_release((const char *)resp.body, c->pattern, true, &c->latest)
-                              : fs_github_parse_release((const char *)resp.body, c->pattern, &c->latest);
+    fs_github_result gr = list ? fs_github_pick_release((const char *)resp.body, pattern, app->cfg.include_prereleases, out)
+                               : fs_github_parse_release((const char *)resp.body, pattern, out);
     fs_net_free(&resp);
     if (gr != FS_GH_OK) {
-        snprintf(c->error, sizeof(c->error), "%s", fs_github_result_message(gr, app->lang));
-        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), c->name, c->error);
-        return;
+        snprintf(err, errlen, "%s", fs_github_result_message(gr, app->lang));
+        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, err);
+        return FETCH_FAIL;
+    }
+    return FETCH_OK;
+}
+
+static fetch_result check_one(fs_app *app, fs_comp *c)
+{
+    c->checked = false;
+    c->status = FS_CS_ERROR;
+    fetch_result r = fetch_latest(app, c->name, c->repo, c->pattern, app->cfg.include_prereleases, &c->latest, c->error,
+                                  sizeof(c->error));
+    if (r != FETCH_OK) {
+        return r;
     }
     c->checked = true;
     bool newer = !c->latest.version_known || !c->have_sd || fs_version_compare(&c->latest.version, &c->sd) > 0;
@@ -166,6 +245,59 @@ static void check_one(fs_app *app, fs_comp *c)
     fs_log(FS_TR(app->lang, "%s: latest %s%s, on the SD %s", "%s: última %s%s, en la SD %s"), c->name, c->latest.tag,
            c->latest.version_known ? "" : FS_TR(app->lang, " (unknown)", " (desconocida)"),
            c->have_sd ? FS_TR(app->lang, "present", "presente") : FS_TR(app->lang, "not found", "no encontrada"));
+    return FETCH_OK;
+}
+
+/* Reads the file of app `i`: present, its SHA-256, and the tag state.json knows for it. */
+static void refresh_app_file(fs_app *app, int i)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    uint8_t *data = NULL;
+    size_t len = 0;
+    memset(rt->sha256, 0, sizeof(rt->sha256));
+    rt->installed_tag[0] = '\0';
+    rt->present = fs_file_exists(e->path);
+    if (rt->present && fs_read_file(e->path, FS_ASSET_MAX_SIZE, &data, &len)) {
+        fs_sha256(data, len, rt->sha256);
+        const fs_app_record_t *rec = fs_state_find_app(&app->state, e->path);
+        if (rec != NULL && strcmp(rec->repo, e->repo) == 0 && memcmp(rec->sha256, rt->sha256, FS_SHA256_SIZE) == 0) {
+            snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", rec->tag);
+        }
+    }
+    free(data);
+}
+
+static fetch_result check_app(fs_app *app, int i)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    rt->checked = false;
+    rt->failed = true;
+    fetch_result r = fetch_latest(app, e->name, e->repo, e->asset, true, &rt->latest, rt->error, sizeof(rt->error));
+    if (r != FETCH_OK) {
+        return r;
+    }
+    refresh_app_file(app, i);
+    const char *tag = NULL;
+    rt->status = fs_app_status_of(e, rt->present, rt->sha256, &app->state, &rt->latest, &tag);
+    snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", tag != NULL ? tag : "");
+    rt->checked = true;
+    rt->failed = false;
+    rt->error[0] = '\0';
+    fs_log(FS_TR(app->lang, "%s: latest %s, %s", "%s: última %s, %s"), e->name, rt->latest.tag,
+           fs_app_status_message(rt->status, app->lang));
+    return FETCH_OK;
+}
+
+bool fs_app_install_offered(const fs_app *app, int i)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    const fs_app_rt *rt = &app->apps[i];
+    return app->cfg.apps[i].enabled && rt->checked && !rt->failed &&
+           (rt->status == FS_APP_NOT_INSTALLED || rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
 }
 
 void fs_app_check(fs_app *app)
@@ -174,20 +306,35 @@ void fs_app_check(fs_app *app)
         say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available.", "La red no está disponible.") : app->cfg_error);
         return;
     }
-    for (int i = 0; i < 2; i++) {
+    bool limited = false; /* once GitHub says "rate limited", the rest would only fail the same way */
+    for (int i = 0; i < 2 && !limited; i++) {
         if (app->comps[i].enabled) {
-            check_one(app, &app->comps[i]);
+            limited = check_one(app, &app->comps[i]) == FETCH_RATE_LIMITED;
         }
     }
-    for (int i = 0; i < 2; i++) {
-        if (app->comps[i].checked) {
-            app->last_check = time(NULL);
+    for (size_t i = 0; i < app->cfg.napps && !limited; i++) {
+        if (app->cfg.apps[i].enabled) {
+            limited = check_app(app, (int)i) == FETCH_RATE_LIMITED;
         }
     }
+    bool answered = false;
     int updates = 0, errors = 0;
     for (int i = 0; i < 2; i++) {
+        answered = answered || app->comps[i].checked;
         updates += app->comps[i].enabled && app->comps[i].status == FS_CS_UPDATE;
         errors += app->comps[i].enabled && app->comps[i].status == FS_CS_ERROR;
+    }
+    for (size_t i = 0; i < app->cfg.napps; i++) {
+        const fs_app_rt *rt = &app->apps[i];
+        if (!app->cfg.apps[i].enabled) {
+            continue;
+        }
+        answered = answered || rt->checked;
+        updates += rt->checked && (rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
+        errors += rt->failed;
+    }
+    if (answered) {
+        app->last_check = time(NULL);
     }
     if (errors > 0) {
         say(app, true, "%s", FS_TR(app->lang, "Could not check everything: see the log.", "No se pudo comprobar todo: mira el registro."));
@@ -346,6 +493,93 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     say(app, false, FS_TR(app->lang, "%s %s: %d files downloaded and verified.", "%s %s: %d archivos descargados y verificados."), c->name,
         c->latest.tag, c->files); /* the screen's one line stays short; the full path goes to the log */
     fs_log(FS_TR(app->lang, "%s: files kept in %s", "%s: archivos guardados en %s"), c->name, c->tmp_dir);
+    return true;
+}
+
+static bool app_fail(fs_app *app, const fs_app_entry_t *e, const char *what)
+{
+    say(app, true, "%s: %s", e->name, what);
+    return false;
+}
+
+bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    char err[220] = "";
+    if (!fs_app_install_offered(app, i)) {
+        return app_fail(app, e, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
+    }
+
+    /* 1. The asset itself (not the API), into memory: size and GitHub's digest must match. */
+    fs_net_response resp;
+    if (!fs_net_get(rt->latest.asset_url, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
+        return app_fail(app, e, err);
+    }
+    if (resp.status != 200) {
+        snprintf(err, sizeof(err), FS_TR(app->lang, "the download answered HTTP %ld.", "la descarga respondió HTTP %ld."), resp.status);
+        fs_net_free(&resp);
+        return app_fail(app, e, err);
+    }
+    if (resp.len != rt->latest.asset_size) {
+        fs_net_free(&resp);
+        return app_fail(app, e, FS_TR(app->lang, "the downloaded size does not match GitHub's.", "el tamaño descargado no coincide con el de GitHub."));
+    }
+    uint8_t digest[FS_SHA256_SIZE];
+    fs_sha256(resp.body, resp.len, digest);
+    if (rt->latest.has_digest && memcmp(digest, rt->latest.asset_sha256, FS_SHA256_SIZE) != 0) {
+        fs_net_free(&resp);
+        return app_fail(app, e, FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub."));
+    }
+    if (!rt->latest.has_digest) {
+        fs_log(FS_TR(app->lang, "%s %s: GitHub gives no SHA-256 for %s; checked by size and TLS only", "%s %s: GitHub no da SHA-256 de %s; solo se comprueba el tamaño y TLS"), e->name, rt->latest.tag,
+               rt->latest.asset_name);
+    }
+
+    /* 2. Through the safe-write function (it validates the .3dsx and keeps a .bak). */
+    fs_write_req req = {e->path, resp.body, resp.len, FS_KIND_3DSX, rt->latest.has_digest ? rt->latest.asset_sha256 : NULL,
+                        app->cfg.dry_run, app->lang};
+    bool ok = fs_safe_write(&req, err, sizeof(err));
+    fs_net_free(&resp);
+    if (!ok) {
+        return app_fail(app, e, err);
+    }
+    if (app->cfg.dry_run) {
+        say(app, false, FS_TR(app->lang, "Dry run: %s %s checked, nothing was written.", "Simulacro: %s %s comprobada, no se escribió nada."), e->name,
+            rt->latest.tag);
+        return true;
+    }
+    fs_log(FS_TR(app->lang, "%s %s: installed in %s", "%s %s: instalada en %s"), e->name, rt->latest.tag, e->path);
+
+    /* 3. Remember what was written: a .3dsx carries no version. */
+    bool saved = false;
+    err[0] = '\0';
+    fs_state_prune_apps(&app->state, &app->cfg);
+    if (fs_state_set_app(&app->state, e->path, e->repo, rt->latest.tag, digest)) {
+        char *json = fs_state_serialize(&app->state);
+        if (json != NULL) {
+            fs_write_req sreq = {FS_STATE_PATH, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
+            saved = fs_safe_write(&sreq, err, sizeof(err));
+            free(json);
+        }
+    }
+    rt->present = true;
+    memcpy(rt->sha256, digest, sizeof(digest));
+    {
+        char newtag[FS_TAG_MAX];
+        snprintf(newtag, sizeof(newtag), "%s", rt->latest.tag);
+        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", newtag);
+    }
+    rt->status = FS_APP_UP_TO_DATE;
+    if (saved) {
+        say(app, false, FS_TR(app->lang, "%s %s installed.", "%s %s instalada."), e->name, rt->latest.tag);
+    } else {
+        say(app, true, FS_TR(app->lang, "%s %s installed, but state.json could not be saved. %s", "%s %s instalada, pero no se pudo guardar state.json. %s"),
+            e->name, rt->latest.tag, err);
+    }
     return true;
 }
 

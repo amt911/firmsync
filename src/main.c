@@ -9,6 +9,7 @@
 
 #include "app.h"
 #include "core/text.h"
+#include "core/ui_layout.h"
 #include "core/ui_view.h"
 #include "log.h"
 #include "ui/ui.h"
@@ -81,6 +82,20 @@ static void draw(screens *s, const fs_app *app)
             say("          %.80s\n", c->error);
         }
         say("\n");
+    }
+    if (app->cfg.napps > 0) { /* no install from the text console: the list only */
+        say("%s", FS_TR(l, "Apps:\n", "Apps:\n"));
+        for (size_t i = 0; i < app->cfg.napps && i < 6; i++) {
+            const fs_app_rt *rt = &app->apps[i];
+            const char *st = !app->cfg.apps[i].enabled ? FS_TR(l, "disabled", "desactivada")
+                             : rt->failed             ? "error"
+                             : rt->checked            ? fs_app_status_message(rt->status, l)
+                                                      : FS_TR(l, "not checked", "sin comprobar");
+            say("  %-24.24s %s\n", app->cfg.apps[i].name, st);
+        }
+        say("\n");
+    } else if (app->apps_error[0]) {
+        say("%.100s\n\n", app->apps_error);
     }
     if (app->rate_remaining >= 0) {
         say(FS_TR(l, "GitHub: %d requests left this hour\n", "GitHub: %d consultas libres esta hora\n"),
@@ -205,6 +220,9 @@ typedef struct {
     char label[64];
     const char *busy_msg; /* shown instead of app->message while an operation runs */
     bool busy;
+    int page;     /* 0 = Firmware, 1 = Apps */
+    int selected; /* Apps page: highlighted row */
+    int scroll;   /* Apps page: first visible row */
     int permille;
     bool ptmu; /* ptmuInit worked */
     int battery;
@@ -281,6 +299,34 @@ static void build_model(session *s)
         time_t now = time(NULL);
         v->minutes_since_check = now > app->last_check ? (int)((now - app->last_check) / 60) : 0;
     }
+    v->page = s->page;
+    v->napps = (int)app->cfg.napps > FS_UI_MAX_APPS ? FS_UI_MAX_APPS : (int)app->cfg.napps;
+    for (int i = 0; i < v->napps; i++) {
+        const fs_app_entry_t *e = &app->cfg.apps[i];
+        const fs_app_rt *rt = &app->apps[i];
+        fs_uv_app *va = &v->apps[i];
+        va->enabled = e->enabled;
+        va->name = e->name;
+        va->present = rt->present;
+        va->installed_tag = rt->installed_tag;
+        va->latest_tag = rt->checked ? rt->latest.tag : "";
+        va->error = rt->error;
+        if (rt->failed) {
+            va->status = FS_UV_APP_ERROR;
+        } else if (!rt->checked) {
+            va->status = FS_UV_APP_UNCHECKED;
+        } else {
+            switch (rt->status) {
+            case FS_APP_NOT_INSTALLED: va->status = FS_UV_APP_NOT_INSTALLED; break;
+            case FS_APP_UP_TO_DATE: va->status = FS_UV_APP_UP_TO_DATE; break;
+            case FS_APP_UPDATE: va->status = FS_UV_APP_UPDATE; break;
+            case FS_APP_UNKNOWN_VERSION: va->status = FS_UV_APP_UNKNOWN_VERSION; break;
+            }
+        }
+    }
+    v->app_selected = s->selected;
+    v->app_scroll = s->scroll;
+    v->apps_error = app->apps_error;
     v->can_check = app->cfg_ok && app->net_ready;
     v->busy = s->busy;
     v->message = s->busy_msg != NULL ? s->busy_msg : app->message;
@@ -288,6 +334,8 @@ static void build_model(session *s)
     v->progress_permille = s->busy ? s->permille : -1;
     v->progress_label = s->label;
     fs_ui_build_model(v, &s->model);
+    s->selected = s->model.app_selected; /* the builder clamps and scrolls */
+    s->scroll = s->model.app_scroll;
 }
 
 static void present(session *s)
@@ -377,6 +425,36 @@ static void ui_download_pending(session *s)
 }
 #endif
 
+/* Downloads and writes app `i` (the confirmation, when there is one, came before). */
+static void ui_install(session *s, int i)
+{
+    progress_ctx p = {s, s->app->cfg.apps[i].name, 0};
+    snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
+    begin_busy(s, FS_TR(s->app->lang, "Installing from GitHub. Do not turn off the console.",
+                        "Instalando desde GitHub. No apagues la consola."), 0);
+    fs_app_install_app(s->app, i, on_ui_progress, &p);
+    end_busy(s);
+}
+
+/* X on the Apps page: ask first (app, tag, path, checksum), then install or update. */
+static void ui_install_selected(session *s)
+{
+    int i = s->selected;
+    if (!fs_app_install_offered(s->app, i)) {
+        return;
+    }
+    const fs_app_entry_t *e = &s->app->cfg.apps[i];
+    const fs_app_rt *rt = &s->app->apps[i];
+    char title[48], lines[3][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[3] = {lines[0], lines[1], lines[2]};
+    fs_ui_build_install_confirm(s->app->lang, rt->status != FS_APP_NOT_INSTALLED, e->name, rt->latest.tag, e->path,
+                                rt->latest.has_digest, rt->latest.asset_sha256, title, sizeof(title), lines);
+    build_model(s);
+    if (fs_ui_confirm(s->ui, &s->model, title, shown, 3, false)) {
+        ui_install(s, i);
+    }
+}
+
 static void ui_log(session *s)
 {
     enum { MAX_LINES = 60 };
@@ -420,6 +498,12 @@ static void run_ui(fs_ui *ui, fs_app *app)
      * input, for emulator runs that cannot press buttons. Never in a release build. */
     ui_check(&s);
     ui_download_pending(&s);
+    for (size_t i = 0; i < app->cfg.napps; i++) { /* the first app with something to do */
+        if (fs_app_install_offered(app, (int)i)) {
+            ui_install(&s, (int)i);
+            break;
+        }
+    }
     discard_input();
 #endif
 
@@ -437,7 +521,8 @@ static void run_ui(fs_ui *ui, fs_app *app)
             sys_refresh(&s);
         }
         build_model(&s);
-        switch (fs_ui_poll(&s.model, down, touched, tp.px, tp.py)) {
+        const fs_ui_action act = fs_ui_poll(&s.model, down, touched, tp.px, tp.py);
+        switch (act) {
         case FS_UI_ACT_EXIT:
             exiting = true; /* never mid-operation: those run inside the calls below */
             break;
@@ -454,8 +539,24 @@ static void run_ui(fs_ui *ui, fs_app *app)
             discard_input();
             break;
         case FS_UI_ACT_UPDATE_LUMA:
-            ui_download(&s, 0);
+            if (s.page == 1) {
+                ui_install_selected(&s);
+            } else {
+                ui_download(&s, 0);
+            }
             discard_input();
+            break;
+        case FS_UI_ACT_PAGE_FIRMWARE:
+            s.page = 0;
+            break;
+        case FS_UI_ACT_PAGE_APPS:
+            s.page = 1;
+            break;
+        case FS_UI_ACT_SELECT_UP:
+        case FS_UI_ACT_SELECT_DOWN:
+            if (s.page == 1) {
+                s.selected = fs_ui_select_move(s.selected, s.model.napps, act == FS_UI_ACT_SELECT_UP ? -1 : 1);
+            }
             break;
         case FS_UI_ACT_UPDATE_GM9:
             ui_download(&s, 1);

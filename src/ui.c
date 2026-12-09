@@ -20,6 +20,10 @@ typedef char key_select_matches_[(FS_UI_KEY_SELECT == KEY_SELECT) ? 1 : -1];
 typedef char key_start_matches_[(FS_UI_KEY_START == KEY_START) ? 1 : -1];
 typedef char key_r_matches_[(FS_UI_KEY_R == KEY_R) ? 1 : -1];
 typedef char key_touch_matches_[(FS_UI_KEY_TOUCH == KEY_TOUCH) ? 1 : -1];
+typedef char key_dright_matches_[(FS_UI_KEY_DRIGHT == KEY_DRIGHT) ? 1 : -1];
+typedef char key_dleft_matches_[(FS_UI_KEY_DLEFT == KEY_DLEFT) ? 1 : -1];
+typedef char key_dup_matches_[(FS_UI_KEY_DUP == KEY_DUP) ? 1 : -1];
+typedef char key_ddown_matches_[(FS_UI_KEY_DDOWN == KEY_DDOWN) ? 1 : -1];
 typedef char key_l_matches_[(FS_UI_KEY_L == KEY_L) ? 1 : -1];
 typedef char key_x_matches_[(FS_UI_KEY_X == KEY_X) ? 1 : -1];
 typedef char key_y_matches_[(FS_UI_KEY_Y == KEY_Y) ? 1 : -1];
@@ -263,6 +267,52 @@ static void draw_top_main(fs_ui *ui, const fs_ui_model *m)
     text(ui, m->footer, 200, 231, 9, C_MUTED, ALIGN_CENTER, false, 384);
 }
 
+static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool selected)
+{
+    u32 pbg, pfg;
+    rrect_outline(8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, selected ? C_OK : C_CARD_LINE, selected ? 2 : 1);
+    status_colors(r->status, &pbg, &pfg);
+    float tw = text_width(ui, r->status_text, 9) + 0.6f;
+    if (tw > 150)
+        tw = 150;
+    rrect(382 - (tw + 14), y + 9, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
+    text(ui, r->status_text, 382 - 7, y + 17, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
+    text(ui, r->name, 20, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - (tw + 14));
+    text(ui, r->versions, 20, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 360);
+}
+
+static void draw_top_apps(fs_ui *ui, const fs_ui_model *m)
+{
+    draw_header(ui, m);
+    if (m->napps == 0) {
+        rrect_outline(8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
+        text(ui, m->apps_notice[0], 200, 76, 14, C_TEXT, ALIGN_CENTER, true, 360);
+        text(ui, m->apps_notice[1], 200, 106, 10, C_MUTED, ALIGN_CENTER, false, 360);
+    } else {
+        for (int k = 0; k < FS_UI_APPS_VISIBLE; k++) {
+            int i = m->app_scroll + k;
+            if (i >= m->napps)
+                break;
+            draw_app_row(ui, &m->apps[i], 36.0f + 38.0f * k, i == m->app_selected);
+        }
+        if (m->napps > FS_UI_APPS_VISIBLE) { /* scroll position */
+            float th = 188.0f * FS_UI_APPS_VISIBLE / (float)m->napps;
+            float ty = 36.0f + (188.0f - th) * (float)m->app_scroll / (float)(m->napps - FS_UI_APPS_VISIBLE);
+            rrect(394, 36, 3, 188, 1.5f, C_CARD_LINE);
+            rrect(394, ty, 3, th, 1.5f, C_OK);
+        }
+    }
+    text(ui, m->footer, 200, 231, 9, C_MUTED, ALIGN_CENTER, false, 384);
+}
+
+static void draw_top(fs_ui *ui, const fs_ui_model *m)
+{
+    if (m->page == 1)
+        draw_top_apps(ui, m);
+    else
+        draw_top_main(ui, m);
+}
+
 /* ---- bottom screen -------------------------------------------------------------------------- */
 
 static const struct {
@@ -311,8 +361,17 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             rrect(12, 22, fw < 6.0f ? 6.0f : fw, 6, 3, C_OK);
         }
     } else {
-        text(ui, fs_ui_text(m->lang, FS_STR_ACTIONS_TITLE), 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 120);
-        text(ui, fs_ui_text(m->lang, FS_STR_ACTIONS_HINT), 308, 16, 9, C_MUTED, ALIGN_RIGHT, false, 170);
+        for (int t = 0; t < 2; t++) {
+            fs_ui_rect r = fs_ui_tab_rect(t);
+            bool active = m->page == t;
+            if (active)
+                rrect((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_OK);
+            else
+                rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_DISABLED, C_CARD_LINE, 1);
+            text(ui, fs_ui_text(m->lang, t == 0 ? FS_STR_TAB_FIRMWARE : FS_STR_TAB_APPS), (float)r.x + r.w / 2.0f,
+                 (float)r.y + r.h / 2.0f, 11, active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)r.w - 8);
+        }
+        text(ui, fs_ui_text(m->lang, FS_STR_APPS_HINT), 308, 16, 8, C_MUTED, ALIGN_RIGHT, false, 90);
     }
 
     for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
@@ -323,10 +382,13 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
                       on ? accent : C_CARD_LINE, 2);
         C2D_DrawCircleSolid((float)r.x + 22, (float)r.y + 36, 0.0f, 13, on ? accent : C_CARD_LINE);
         text(ui, ACTIONS[i].key, (float)r.x + 22, (float)r.y + 36, 12, C_ON_BTN, ALIGN_CENTER, true, 0);
-        text(ui, fs_ui_text(m->lang, ACTIONS[i].line1), (float)r.x + 44, (float)r.y + 28, 12, on ? C_TEXT : C_MUTED,
-             ALIGN_LEFT, true, 97);
-        text(ui, fs_ui_text(m->lang, ACTIONS[i].line2), (float)r.x + 44, (float)r.y + 45, 10, on ? C_TEXT : C_MUTED,
-             ALIGN_LEFT, false, 97);
+        const char *l1 = fs_ui_text(m->lang, ACTIONS[i].line1), *l2 = fs_ui_text(m->lang, ACTIONS[i].line2);
+        if (m->page == 1 && i == FS_UI_ACT_UPDATE_LUMA) { /* X installs or updates the selected app */
+            l1 = m->install_line1;
+            l2 = m->install_line2;
+        }
+        text(ui, l1, (float)r.x + 44, (float)r.y + 28, 12, on ? C_TEXT : C_MUTED, ALIGN_LEFT, true, 97);
+        text(ui, l2, (float)r.x + 44, (float)r.y + 45, 10, on ? C_TEXT : C_MUTED, ALIGN_LEFT, false, 97);
     }
 
     if (m->message[0] != '\0')
@@ -416,7 +478,7 @@ void fs_ui_draw(fs_ui *ui, const fs_ui_model *m)
 {
     frame_begin(ui);
     scene(ui->top);
-    draw_top_main(ui, m);
+    draw_top(ui, m);
     scene(ui->bottom);
     draw_bottom_main(ui, m);
     C3D_FrameEnd(0);
@@ -468,7 +530,7 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
         }
         frame_begin(ui);
         scene(ui->top);
-        draw_top_main(ui, m);
+        draw_top(ui, m);
         scene(ui->bottom);
         draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st));
         C3D_FrameEnd(0);
