@@ -136,3 +136,11 @@ literals and the check silently stops. *(verified with gcc 16 `-Wall -Wextra -We
 twice keeps one `<file>.bak` per file there (33 for Luma + GodMode9). Harmless; the install step
 (milestone 5) is the place to clear `tmp/` once its files are in place.
 
+## Mutation runs used to read the working tree mid-run
+
+`tools/mutation.sh` copies the repository once per chunk, and chunks start whenever a job slot frees
+up — minutes into the run. It used to copy the live working tree each time, so an edit made during a
+run silently mixed two versions of the code into one score. It now snapshots the tracked files once
+at the start. Untracked files are still not in the snapshot: commit (or `git add`) a new file before
+a run, or its tests fail in the copies ("the unmutated tests for … fail").
+

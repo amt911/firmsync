@@ -147,9 +147,9 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **One safe-write function, used for every write** — SD and CTRNAND alike: validate → battery
   (NAND) → HOME and sleep off, restored on every exit path → write `<path>.tmp` + flush → re-read
   and compare SHA-256 → keep one `<path>.bak` → rename into place → log old/new hashes → on any
-  failure after the backup, restore the `.bak`. No other code opens a file for writing —
-  `make check-writers` (also in CI) enforces it; the one exception is `src/log.c` appending to
-  `sdmc:/3ds/firmsync/log.txt`.
+  failure after the backup, restore the `.bak`. No other code opens, changes or removes a file —
+  `tools/check-writers.sh` enforces it in CI twice, on the source text and on each object's linked
+  symbols; the one exception is `src/log.c` opening `sdmc:/3ds/firmsync/log.txt` to append or read.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD
@@ -252,7 +252,8 @@ make venv                     # tools/.venv with gcovr + universalmutator (neede
 make coverage                 # gate: >= 80 % lines and branches over src/core/, >= 90 % per critical file
 make mutation                 # gate: score >= 0.60 over src/core/ (tools/mutation.sh) — inside the cgroup
 make firmcheck && build/host/firmcheck FILE...   # FirmSync's checks on real .firm/.3dsx/.pem files
-make check-writers            # only src/fsutil.c writes files; src/log.c only appends (also in CI)
+make check-writers            # only src/fsutil.c writes files; src/log.c only opens the log (also in CI)
+tools/dkp.sh bash -c 'NM=$DEVKITARM/bin/arm-none-eabi-nm tools/check-writers.sh --objects build'  # same, on linked symbols
 ```
 
 Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`, `check-writers`) need no devkitPro and
@@ -357,12 +358,21 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     English unless the user picks Spanish; the choice is saved in `config.ini` (`[general] language`).
     Messages come from `FS_TR(lang, en, es)` (`include/core/i18n.h`); the log is written in the
     language in use.
+  - **GodMode9 is kept on CTRNAND too, like Luma** (user, 2026-12-09: "también quiero que se pueda
+    copiar godmode9 a ctrnand, al igual que luma"): every check compares
+    `nand:/rw/luma/payloads/GodMode9.firm` with the SD payload (read-only); a mismatch or a missing
+    file offers the copy, with the on-screen confirmation and the safe-write function. Default
+    `ctrnand_payload_sync = true` (the spec had false). Payload only — GM9 runs without `gm9/`. It
+    ships in milestone 6 with Luma's sync (same CTRNAND write path), still behind that milestone's go.
   - **"Venga, dale a todo"** (2026-12-09): taken as the go-ahead to plan *and* run milestone 4 and the
     UI without a separate plan-approval round. NAND milestones (6, 7) still need their explicit go.
   - **The research PR and the milestone 3 PR were pushed, opened and merged by the agent at the
     user's request** ("mergealo tú directamente"; "lo subes, lo abres y mergeas cuando acabes").
     Taken per PR: the *never push / never merge* defaults below still stand for anything else until
     the user says otherwise.
+  - **Milestone 4 and UI PRs: push, open and merge authorized** (user, 2026-12-09: "te autorizo a
+    lo demás, sigue") — covers `feat/network`, `feat/ui-citro2d` and the PR that wires the two
+    together. It does not reach milestones 6/7, which still need their own explicit go.
 
 ## Git & GitHub
 
