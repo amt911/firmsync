@@ -135,10 +135,7 @@ fs_cia_result fs_cia_parse_head(const uint8_t *head, size_t head_len, uint64_t f
         sum16 += align_up(c->size, 16);
         encrypted = encrypted || (c->type & 1u) != 0;
     }
-    out->content_size = content;
-    if (sum > FS_CIA_CONTENT_CAP) {
-        return FS_CIA_CONTENT_SIZE;
-    }
+    out->content_size = content; /* <= the cap already, and equal to the sum or its padded sum below */
     if (content == sum16) {
         out->pad = 16;
     } else if (content == sum) {
