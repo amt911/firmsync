@@ -19,7 +19,7 @@ CORE_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(CORE_SRCS))
 SUPPORT_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(TEST_SUPPORT))
 VENDOR_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(VENDOR_SRCS))
 
-.PHONY: test firmcheck venv coverage mutation host-clean
+.PHONY: test firmcheck venv coverage mutation host-clean check-writers
 .SECONDARY:
 
 test: $(TEST_BINS)
@@ -86,6 +86,10 @@ coverage: venv
 # Gate: mutation score >= 0.60 over src/core/ (tools/mutation.sh, run inside the memory cgroup).
 mutation: venv
 	tools/mutation.sh
+
+# Only src/fsutil.c writes files; src/log.c only appends to the log (AGENTS.md § Console safety).
+check-writers:
+	tools/check-writers.sh
 
 host-clean:
 	rm -rf $(HOST_BUILD) $(COV_BUILD)
