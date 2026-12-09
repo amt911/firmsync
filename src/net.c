@@ -1,0 +1,190 @@
+/* curl.h needs fd_set, which newlib only declares outside strict C99. */
+#define _DEFAULT_SOURCE
+#include "net.h"
+
+#include <3ds.h>
+#include <curl/curl.h>
+#include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "version.h"
+
+#define SOC_ALIGN 0x1000
+#define SOC_BUFFERSIZE 0x100000
+#define CA_BUNDLE "romfs:/cacert.pem"
+#define MAX_HEADERS (16 * 1024)
+
+typedef struct {
+    uint8_t *data;
+    size_t len, cap, max;
+    bool too_big;
+} sink;
+
+typedef struct {
+    fs_net_progress fn;
+    void *ctx;
+} progress_ctx;
+
+/* The soc buffer must outlive socExit; it is owned by the net layer for the app's lifetime. */
+static u32 *soc_buffer;
+
+bool fs_net_init(char *err, size_t errlen)
+{
+    soc_buffer = memalign(SOC_ALIGN, SOC_BUFFERSIZE);
+    if (soc_buffer == NULL) {
+        snprintf(err, errlen, "Sin memoria para la red.");
+        return false;
+    }
+    Result rc = socInit(soc_buffer, SOC_BUFFERSIZE);
+    if (R_FAILED(rc)) {
+        free(soc_buffer);
+        soc_buffer = NULL;
+        snprintf(err, errlen, "No se pudo iniciar la red (socInit 0x%08lX). ¿Wi-Fi activado?", (unsigned long)rc);
+        return false;
+    }
+    CURLcode cc = curl_global_init(CURL_GLOBAL_DEFAULT);
+    if (cc != CURLE_OK) {
+        socExit();
+        free(soc_buffer);
+        soc_buffer = NULL;
+        snprintf(err, errlen, "No se pudo iniciar cURL (%d).", (int)cc);
+        return false;
+    }
+    return true;
+}
+
+void fs_net_exit(void)
+{
+    if (soc_buffer != NULL) {
+        curl_global_cleanup();
+        socExit();
+        free(soc_buffer);
+        soc_buffer = NULL;
+    }
+}
+
+static bool sink_add(sink *s, const void *p, size_t n)
+{
+    if (s->len + n > s->max) {
+        s->too_big = true;
+        return false;
+    }
+    if (s->len + n + 1 > s->cap) {
+        size_t cap = s->cap ? s->cap : 16384;
+        while (cap < s->len + n + 1) {
+            cap *= 2;
+        }
+        if (cap > s->max + 1) {
+            cap = s->max + 1;
+        }
+        uint8_t *d = realloc(s->data, cap);
+        if (d == NULL) {
+            return false;
+        }
+        s->data = d;
+        s->cap = cap;
+    }
+    memcpy(s->data + s->len, p, n);
+    s->len += n;
+    s->data[s->len] = '\0';
+    return true;
+}
+
+static size_t on_body(char *p, size_t size, size_t n, void *ud)
+{
+    return sink_add(ud, p, size * n) ? size * n : 0;
+}
+
+static size_t on_header(char *p, size_t size, size_t n, void *ud)
+{
+    sink *s = ud;
+    /* A redirect starts a new header block: keep only the last response's headers. */
+    if (size * n >= 5 && memcmp(p, "HTTP/", 5) == 0) {
+        s->len = 0;
+    }
+    return sink_add(s, p, size * n) ? size * n : 0;
+}
+
+static int on_progress(void *ud, curl_off_t total, curl_off_t done, curl_off_t ut, curl_off_t un)
+{
+    (void)ut;
+    (void)un;
+    progress_ctx *pc = ud;
+    if (pc->fn != NULL && !pc->fn(pc->ctx, (uint64_t)done, (uint64_t)total)) {
+        return 1; /* abort */
+    }
+    return 0;
+}
+
+bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progress, void *ctx,
+                fs_net_response *resp, char *err, size_t errlen)
+{
+    memset(resp, 0, sizeof(*resp));
+    CURL *c = curl_easy_init();
+    if (c == NULL) {
+        snprintf(err, errlen, "No se pudo preparar la conexión.");
+        return false;
+    }
+    sink body = {NULL, 0, 0, max_len, false};
+    sink head = {NULL, 0, 0, MAX_HEADERS, false};
+    progress_ctx pc = {progress, ctx};
+    struct curl_slist *hdrs = NULL;
+    if (api) {
+        hdrs = curl_slist_append(hdrs, "Accept: application/vnd.github+json");
+    }
+
+    curl_easy_setopt(c, CURLOPT_URL, url);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "FirmSync/" FIRMSYNC_VERSION);
+    curl_easy_setopt(c, CURLOPT_HTTPHEADER, hdrs);
+    curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(c, CURLOPT_CAINFO, CA_BUNDLE);
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L); /* the default, stated: never 0 */
+    curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 20L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 512L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_body);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &body);
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, on_header);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &head);
+    curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, on_progress);
+    curl_easy_setopt(c, CURLOPT_XFERINFODATA, &pc);
+
+    CURLcode cc = curl_easy_perform(c);
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &resp->status);
+    curl_slist_free_all(hdrs);
+    curl_easy_cleanup(c);
+
+    if (cc != CURLE_OK) {
+        if (body.too_big) {
+            snprintf(err, errlen, "La respuesta supera el tamaño máximo (%zu bytes).", max_len);
+        } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
+            snprintf(err, errlen, "Cancelado.");
+        } else {
+            snprintf(err, errlen, "Error de red %d: %s", (int)cc, curl_easy_strerror(cc));
+        }
+        free(body.data);
+        free(head.data);
+        return false;
+    }
+    if (body.data == NULL) { /* empty body */
+        body.data = calloc(1, 1);
+    }
+    resp->body = body.data;
+    resp->len = body.len;
+    resp->headers = (char *)head.data;
+    return resp->body != NULL;
+}
+
+void fs_net_free(fs_net_response *resp)
+{
+    free(resp->body);
+    free(resp->headers);
+    memset(resp, 0, sizeof(*resp));
+}
