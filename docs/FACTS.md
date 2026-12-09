@@ -71,6 +71,10 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - AM same/older version codes `0xC8E083FC` / `0xD8E08027`; Luma signature failure `0xD8E0806A`. *(source: 3dbrew error codes; the first seen live only through the emulator flag)*
 - FBI (MIT) and Universal-Updater (GPLv3) were read for the install order only; no code was copied, so no license text is carried. *(provenance: read, not copied)*
 
+## Extras
+
+- Azahar: an app with extras installed (`extras: 2 written`), updated (`1 written, 1 kept as .new`; the edited file kept its SHA-256) and dry-run (nothing written) as in `docs/TESTING.md` § extras. *(verified: autorun builds on the emulated SD, 2026-12-10)*
+
 ## Commands that work here
 
 - `tools/dkp.sh make` / `tools/dkp.sh make cia` — `.3dsx` (122 KB) and `.cia` (header size `0x2020`)

@@ -157,6 +157,10 @@ These rules come from the spec and from what a bad write costs: a console that n
   title ID class and floor, own ID, each content's TMD hash; encrypted refused), 256 KiB chunks with every Result
   and byte count checked, `AM_CancelCIAInstall` on failure. Same/older version: a second confirmation, then
   `AM_DeleteTitle`. Never NAND media, `AM_InstallFirm` or ticket deletion. `check-writers` lists the AM write calls.
+- **Per-app extras are plain SD files from `3ds/firmsync/extras/<app>/`**, planned by `core/extras.c` (limits, entry-style
+  path rules, `fs_extras_dest_check` twice: at plan time and right before each write) and written only through
+  `fs_safe_write`; never `boot.firm`, `boot.3dsx`, `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`,
+  a Luma/GodMode9 file or an app path. Update never overwrites a different file: it writes `<file>.new`.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD

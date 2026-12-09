@@ -119,7 +119,20 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
   `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`, and the files Luma, GodMode9
   or another app own (same rules as an app path). Relative paths go through the archive-entry
   checks (no `..`, no absolute, no odd characters).
-- Limits: 64 files and 16 MiB per app; over them, nothing is copied and the reason is shown.
-- The confirmation lists the extras that will be written; each goes through the safe-write
-  function; `dry_run` honoured. The folder is read with a read-only directory listing in
-  `src/fsutil.c`.
+- Limits: 64 files, 16 MiB in total and 8 folder levels per app; over any of them, or with any bad
+  path, nothing is copied for that app and the reason is shown (the app itself is still installed).
+  The listing is bounded while it walks (65 files, no folder past depth 8, 4096 entries, hashing only
+  inside the byte limit), so it never reads more than the limits allow.
+- **Install vs update:** install = the app's status was Not installed before this install; update =
+  anything else. Install replaces a different file (the safe write keeps its `.bak`); update writes
+  only the missing ones and puts a different one next to it as `<file>.new`.
+- Two extras for one destination (case-insensitive), or one that is another's `.tmp`, `.bak`,
+  `.bak.old` or `.new`, are refused: the safe write would trample the neighbour.
+- The destination rules are one pure function (`fs_extras_dest_check`), used when the plan is made and
+  again right before each write; the bytes must still have the planned SHA-256 when they are written.
+  `docs/FINDINGS.md` has the rest.
+- The confirmation adds `Extras: N files (M conflicts)` (or the one-line refusal); the result message
+  lists the first conflicts and `log.txt` every file. `dry_run` logs the plan and writes nothing.
+  Extras are copied only after the app's install finished (not when a CIA reinstall question is
+  declined), and an app without an extras folder behaves as before. The folder is read with a
+  read-only directory listing in `src/fsutil.c`; the writes go through `fs_safe_write`.

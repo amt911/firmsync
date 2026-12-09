@@ -249,3 +249,11 @@ Found: 2026-12-09 · area: ui
 - Test-only flags never make a shippable file: `make cia` refuses `FIRMSYNC_AUTORUN` and `FIRMSYNC_FAKE_AM_REFUSAL` in `CFLAGS_EXTRA`, such builds draw "TEST BUILD" on the top screen, and CI fails when `CFLAGS_EXTRA` is set in the workflow env.
 - `tools/check-writers.sh` must not use `grep -v MEDIATYPE_SD` for the media rule: it excuses a whole line, so `AM_DeleteTitle(x ? MEDIATYPE_NAND : MEDIATYPE_SD, id)` passed. The rule now takes tokens apart and demands `AM_...(MEDIATYPE_SD,` literally.
 - Two `apps.ini` sections on one repo are an error when one installs a CIA (the CIA record is keyed by repo); `format = cia` with `asset` or `path`, or `format = 3dsx` with `cia_asset`, is an error too.
+
+## Per-app extras (feat/app-extras)
+
+- The extras plan is rebuilt after the app's install (from what is on the SD then), not reused from the confirmation: the confirmation only shows counts. A file that appears between plan and write during an update is left alone (the write is refused), a changed source file is refused by its planned SHA-256.
+- The refusal text has two forms on purpose: a one-line version for the dialog (a long sentence is shrunk to unreadable) and a detailed one in `log.txt`.
+- The confirmation dialog now holds seven lines (`.3dsx` + CIA + extras); the layout has room for eight at 11 pt.
+- Declining the CIA reinstall question after a `both` install leaves the `.3dsx` installed without its extras; they are copied when an install completes.
+- `fs_safe_write` makes `<file>.tmp`, `.bak` and `.bak.old` next to the destination, so an extra whose name is one of those (or `.new`) beside another extra is refused as a collision, and a relative path longer than 241 characters is refused.

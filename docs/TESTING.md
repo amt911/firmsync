@@ -146,3 +146,23 @@ Solo aplicaciones normales; FirmSync nunca toca firmware ni medios NAND. Haz ant
 5. **Cómo quitar un CIA** (para repetir pruebas): abre FBI, Gestionar títulos, Títulos de la SD (o Aplicaciones
    de usuario), elige la app, Borrar título. Esto también borra sus datos de guardado.
 - Me mandas: foto de cada pregunta, `state.json`, `log.txt` (cada llamada a AM lleva su código de resultado).
+
+### Apps — archivos extra (`extras/<app>/`)
+
+Mismas reglas de escritura (solo `sdmc:/`). Haz una copia de la SD antes.
+
+1. Prepara una app con dos extras, por ejemplo Anemone3DS: crea en la SD
+   `3ds/firmsync/extras/Anemone3DS/3ds/Anemone3DS/config.json` y
+   `3ds/firmsync/extras/Anemone3DS/gm9/scripts/extra.gm9` (el contenido da igual), y en `apps.ini`
+   `[Anemone3DS]` con `repo = astronautlevel2/Anemone3DS` y `format = 3dsx`. Borra `sdmc:/3ds/Anemone3DS.3dsx` si existe.
+2. **Instalar (A, X).** La confirmación añade `Extras: 2 files (0 conflicts)`.
+   - PASS: tras **Yes** el mensaje dice `extras: 2 written`; `sdmc:/3ds/Anemone3DS/config.json` y `sdmc:/gm9/scripts/extra.gm9`
+     existen con el mismo SHA-256 que sus originales de `extras/`; `log.txt` tiene una línea `extras Anemone3DS: written …` por archivo.
+3. **Actualizar con un archivo cambiado.** Edita `sdmc:/3ds/Anemone3DS/config.json` a mano, borra `sdmc:/gm9/scripts/extra.gm9`
+   y cambia en `state.json` la etiqueta de la app a una antigua (`v1.0.0`); pulsa **A** y **X**. La confirmación dice `Extras: 2 files (1 conflict)`.
+   - PASS: `config.json` sigue con tu edición, aparece `config.json.new` con el contenido de `extras/`, `extra.gm9` vuelve a escribirse,
+     y el mensaje dice `1 written, 1 kept as .new (config.json.new)`.
+4. **Rechazo.** Pon `extras/Anemone3DS/boot.firm` y repite: la confirmación dice `Extras: boot.firm not allowed; none copied.`, la app se
+   actualiza igualmente y no se copia ningún extra; `log.txt` da el motivo completo. Bórralo después.
+5. **`dry_run = true`**: no se escribe nada de los extras; `log.txt` tiene `dry-run extras …: would be …` por archivo.
+- Me mandas: foto de cada confirmación y del mensaje final, `log.txt`, y el SHA-256 de los archivos de la SD y de `extras/`.

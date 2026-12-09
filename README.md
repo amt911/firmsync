@@ -33,6 +33,18 @@ Cada app puede instalarse como `.3dsx` (Homebrew Launcher), como `.cia` (aparece
 clave `format = 3dsx | cia | both` (por defecto `both`) y `cia_asset` (por defecto `*.cia`). Un CIA se valida antes
 de dárselo al instalador del sistema (tamaño máximo 64 MiB, solo aplicaciones normales, contenido comprobado
 contra el TMD); si esa versión ya está instalada, te lo pregunta una segunda vez antes de quitarla y reinstalar.
+**Extras por app** (opcional): si existe `sdmc:/3ds/firmsync/extras/<nombre de la app>/`, su contenido se copia
+con la app y refleja la raíz de la SD: `extras/Anemone3DS/3ds/Anemone3DS/config.json` va a
+`sdmc:/3ds/Anemone3DS/config.json` (también valen `gm9/` y `luma/plugins/`). Al **instalar** una app que no estaba
+instalada, cada extra se escribe (uno distinto que ya estuviera se reemplaza y su versión anterior queda en `.bak`);
+al **actualizar**, solo se escriben los que faltan, y si el archivo ya existe y es distinto no se toca: el extra
+queda al lado como `<archivo>.new` y se avisa. Los idénticos se omiten. Nunca se escribe en `boot.firm`, `boot.3dsx`,
+`luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`, ni en archivos que Luma o GodMode9 gestionan
+según `config.ini`, ni en la ruta de instalación de ninguna app. Límites por app: 64 archivos, 16 MiB en total y 8
+niveles de carpetas; si algo los supera o una ruta no es válida (`..`, absoluta, caracteres raros) no se copia nada
+y la confirmación dice por qué. La confirmación muestra `Extras: N files (M conflicts)`; con `dry_run = true` solo
+se anota en `log.txt` lo que se haría.
+
 Si `apps.ini`
 tiene un error, la página Apps lo dice y Luma3DS/GodMode9 siguen funcionando.
 
