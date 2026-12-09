@@ -153,6 +153,10 @@ These rules come from the spec and from what a bad write costs: a console that n
   failure after the backup, restore the `.bak`. No other code opens, changes or removes a file —
   `tools/check-writers.sh` enforces it in CI twice, on the source text and on each object's linked
   symbols; the one exception is `src/log.c` opening `sdmc:/3ds/firmsync/log.txt` to append or read.
+- **CIAs go through AM only, from `src/fsutil.c`, on `MEDIATYPE_SD`**: validated first (`core/cia.c`: sections,
+  title ID class and floor, own ID, each content's TMD hash; encrypted refused), 256 KiB chunks with every Result
+  and byte count checked, `AM_CancelCIAInstall` on failure. Same/older version: a second confirmation, then
+  `AM_DeleteTitle`. Never NAND media, `AM_InstallFirm` or ticket deletion. `check-writers` lists the AM write calls.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD

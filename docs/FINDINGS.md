@@ -223,3 +223,11 @@ Found: 2026-12-09 · area: ui
 - Universal-DB has 7 entries with `version: null` and 6 without `updated`: the tag becomes "?" and the status falls back to the tag logic when there is no date. FBI is `fbi-nh` there, not `fbi`.
 - Codeberg's rate limit uses the IETF draft header (`ratelimit: "baseline";r=1999;t=600`), GitLab's `ratelimit-remaining` / `ratelimit-reset` (an epoch), GitHub's `x-ratelimit-*`; a limit only stops the apps of that site.
 - The data file is parsed once per Universal-DB app (cJSON, about 3 MB on a 32-bit build) after one download shared by all of them.
+
+## CIA installs (feat/app-cia)
+
+- A New-3DS-only rule cannot be built reliably: the TMD has no such flag, so the check was dropped (design § 2).
+- All four real homebrew CIAs checked (Checkpoint, CtrAlarmo, two more) are unencrypted, padded to 16 bytes, file length equal to header-computed total, and every content matches its TMD SHA-256. Encrypted contents are still refused.
+- Azahar's AM reinstalls the same version without complaint, so the second-confirmation path is exercised with `-DFIRMSYNC_FAKE_AM_REFUSAL` (first Start returns `0xC8E083FC`; the retry after the second question is a real delete and install). That flag is for emulator captures only.
+- A press-key helper (python-xlib XTest) is enough to answer a confirmation in Azahar under xvfb.
+- GCC `-Werror=restrict` again: copy `rt->latest.tag` to a local before writing `rt->installed_tag`.

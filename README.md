@@ -29,7 +29,11 @@ deja las apps que quieras: una sección `[Nombre]` por app, con `repo =` de dón
 otra dirección, `http://` o una dirección con `?` se rechaza. En la app, pasa a la página
 **Apps** con la cruceta (izquierda/derecha) o tocando su pestaña, pulsa **A** para comprobar y **X**
 para instalar o actualizar la app marcada; antes te pregunta con el archivo, la ruta y el SHA-256.
-Solo se instalan archivos `.3dsx` (los de la carpeta `3ds/` del Homebrew Launcher). Si `apps.ini`
+Cada app puede instalarse como `.3dsx` (Homebrew Launcher), como `.cia` (aparece en el menú HOME) o ambos:
+clave `format = 3dsx | cia | both` (por defecto `both`) y `cia_asset` (por defecto `*.cia`). Un CIA se valida antes
+de dárselo al instalador del sistema (tamaño máximo 64 MiB, solo aplicaciones normales, contenido comprobado
+contra el TMD); si esa versión ya está instalada, te lo pregunta una segunda vez antes de quitarla y reinstalar.
+Si `apps.ini`
 tiene un error, la página Apps lo dice y Luma3DS/GodMode9 siguen funcionando.
 
 ## Compilar
