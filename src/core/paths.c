@@ -17,11 +17,12 @@ static size_t bounded_len(const char *s)
     return n;
 }
 
-/* Control bytes, DEL and backslash are never valid; ':' is checked by the callers. */
+/* Control bytes, DEL, backslash and the characters FAT names cannot hold are never valid; ':' is
+ * checked by the callers (it is part of the "sdmc:" prefix). */
 static bool has_bad_byte(const char *s)
 {
     for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
-        if (*p < 0x20 || *p == 0x7F || *p == '\\') {
+        if (*p < 0x20 || *p == 0x7F || strchr("\\\"*<>?|", *p) != NULL) {
             return true;
         }
     }
@@ -41,6 +42,9 @@ static fs_path_result check_components(const char *s)
         }
         if ((len == 1 && start[0] == '.') || (len == 2 && start[0] == '.' && start[1] == '.')) {
             return FS_PATH_TRAVERSAL;
+        }
+        if (start[len - 1] == '.' || start[len - 1] == ' ') {
+            return FS_PATH_BAD_CHAR; /* FAT drops trailing dots and spaces: "a." would alias "a" */
         }
         if (end == NULL) {
             return FS_PATH_OK;
@@ -148,7 +152,7 @@ const char *fs_path_result_message(fs_path_result r)
     case FS_PATH_TOO_LONG:
         return "La ruta es demasiado larga (máximo 255 caracteres).";
     case FS_PATH_BAD_CHAR:
-        return "La ruta tiene un carácter no permitido (control, '\\' o ':').";
+        return "La ruta tiene un carácter no permitido (control, \\ : \" * < > ? |) o un nombre que acaba en punto o espacio.";
     case FS_PATH_NOT_SD:
         return "Las rutas de la SD tienen que empezar por sdmc:/";
     case FS_PATH_NOT_CTRNAND_ALLOWED:

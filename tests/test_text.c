@@ -37,6 +37,18 @@ static void test_unmapped_and_invalid(void)
     conv("\xFF", "?");
 }
 
+/* Control characters could move the console cursor and hide or overwrite text (a release name
+ * with ESC[2J would clear a confirmation screen). Only '\n' passes. */
+static void test_control_characters(void)
+{
+    conv("a\x1b[2Jb", "a?[2Jb");
+    conv("over\rwrite", "over?write");
+    conv("tab\there", "tab?here");
+    conv("bell\a", "bell?");
+    conv("del\x7f", "del?");
+    conv("line1\nline2", "line1\nline2");
+}
+
 static void test_truncation(void)
 {
     char out[8];
@@ -58,6 +70,7 @@ int main(void)
 {
     test_spanish();
     test_unmapped_and_invalid();
+    test_control_characters();
     test_truncation();
     return CHECK_DONE();
 }

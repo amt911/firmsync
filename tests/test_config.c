@@ -191,6 +191,27 @@ static void test_path_errors(void)
     expect_error("[godmode9]\ngm9_folder_path = sdmc:/\n", 2, "gm9_folder_path");
     expect_error("[luma]\nboot3dsx_path = sdmc:/a//boot.3dsx\n", 2, "boot3dsx_path");
     expect_error("[luma]\ncacert_path = 1:/cacert.pem\n", 2, "cacert_path");
+    /* FAT would strip the dot and write the Homebrew Menu over boot.firm. */
+    expect_error("[luma]\nboot3dsx_path = sdmc:/boot.firm.\n", 2, "boot3dsx_path");
+}
+
+/* On failure the struct is zeroed: every component disabled and every path empty, so a careless
+ * caller acting on it does nothing instead of mixing the user's values with defaults. */
+static void test_failure_leaves_nothing_enabled(void)
+{
+    static fs_config_t zero;
+    static const char *const bad[] = {
+        "[luma]\nsd_path = sdmc:/x.firm\nenabled = maybe\n",       /* fails after a good key */
+        "[luma]\nsd_path = sdmc:/luma/payloads/GodMode9.firm\n",     /* fails in the whole-file check */
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        fs_config_t c;
+        fs_config_error_t err;
+        CHECK(!parse(bad[i], &c, &err));
+        CHECK_EQ_MEM(&c, &zero, sizeof(zero));
+        CHECK_EQ_INT(c.luma.enabled, false);
+        CHECK_EQ_INT(c.gm9.enabled, false);
+    }
 }
 
 static void test_destination_conflicts(void)
@@ -215,5 +236,6 @@ int main(void)
     test_syntax_errors();
     test_path_errors();
     test_destination_conflicts();
+    test_failure_leaves_nothing_enabled();
     return CHECK_DONE();
 }

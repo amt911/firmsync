@@ -43,11 +43,24 @@ static void test_sd(void)
     SD("sdmc:/..firm", FS_PATH_OK); /* a name that merely starts with dots is fine */
     SD("sdmc:/Nintendo 3DS/x", FS_PATH_OK); /* spaces are fine */
     SD("sdmc:/-", FS_PATH_OK);
-    SD("sdmc:/a.", FS_PATH_OK);
+    SD("sdmc:/a.", FS_PATH_BAD_CHAR); /* FAT drops a trailing dot: it would alias "sdmc:/a" */
     SD("sdmc:/.a", FS_PATH_OK);
-    SD("sdmc:/-.", FS_PATH_OK);
+    SD("sdmc:/-.", FS_PATH_BAD_CHAR);
     SD("sdmc:/.-", FS_PATH_OK);
     SD("sdmc:/x", FS_PATH_OK);
+
+    /* FAT: names cannot hold " * < > ? | and lose trailing dots and spaces. */
+    SD("sdmc:/boot.firm.", FS_PATH_BAD_CHAR);
+    SD("sdmc:/boot.firm ", FS_PATH_BAD_CHAR);
+    SD("sdmc:/dir./x", FS_PATH_BAD_CHAR);
+    SD("sdmc:/dir /x", FS_PATH_BAD_CHAR);
+    SD("sdmc:/a*b", FS_PATH_BAD_CHAR);
+    SD("sdmc:/a?b", FS_PATH_BAD_CHAR);
+    SD("sdmc:/a\"b", FS_PATH_BAD_CHAR);
+    SD("sdmc:/a<b", FS_PATH_BAD_CHAR);
+    SD("sdmc:/a>b", FS_PATH_BAD_CHAR);
+    SD("sdmc:/a|b", FS_PATH_BAD_CHAR);
+    SD("sdmc:/ a", FS_PATH_OK); /* a leading space is kept by FAT */
 
     char longp[FS_PATH_MAX + 1];
     memcpy(longp, "sdmc:/", 6);
@@ -93,6 +106,9 @@ static void test_ctrnand(void)
     NAND("//rw/luma/x.firm", FS_PATH_TRAVERSAL);
     NAND("//boot.firm", FS_PATH_TRAVERSAL);
     NAND(".//x", FS_PATH_NOT_CTRNAND_ALLOWED);
+    NAND("/rw/luma/x.firm.", FS_PATH_BAD_CHAR);
+    NAND("/boot.firm ", FS_PATH_BAD_CHAR);
+    NAND("/rw/luma/a*.firm", FS_PATH_BAD_CHAR);
 }
 
 static void test_relative(void)
@@ -102,6 +118,9 @@ static void test_relative(void)
     REL("scripts/\xe3\x82\xb2\xe3\x83\xbc\xe3\x83\xa0.gm9", FS_PATH_OK); /* scripts/ゲーム.gm9 */
     REL("README.md", FS_PATH_OK);
     REL("-x", FS_PATH_OK);
+    REL("scripts/x.gm9.", FS_PATH_BAD_CHAR);
+    REL("scripts /x.gm9", FS_PATH_BAD_CHAR);
+    REL("a|b", FS_PATH_BAD_CHAR);
     REL(".hidden", FS_PATH_OK);
     REL("\xc3\xa9.gm9", FS_PATH_OK); /* é.gm9: a UTF-8 first byte is not "empty" */
 

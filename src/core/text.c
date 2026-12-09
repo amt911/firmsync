@@ -79,6 +79,12 @@ static size_t decode(const unsigned char *s, uint32_t *cp)
 
 static unsigned char to_cp437(uint32_t cp)
 {
+    if (cp == '\n') {
+        return '\n';
+    }
+    if (cp < 0x20 || cp == 0x7F) {
+        return '?'; /* ESC, CR, TAB...: would move the console cursor */
+    }
     if (cp < 0x80) {
         return (unsigned char)cp;
     }

@@ -211,7 +211,18 @@ static bool check_destinations(const fs_config_t *cfg, fs_config_error_t *err)
     return true;
 }
 
+static bool parse_into(const char *text, size_t len, fs_config_t *cfg, fs_config_error_t *err);
+
 bool fs_config_parse(const char *text, size_t len, fs_config_t *cfg, fs_config_error_t *err)
+{
+    if (!parse_into(text, len, cfg, err)) {
+        memset(cfg, 0, sizeof(*cfg)); /* everything disabled, every path empty */
+        return false;
+    }
+    return true;
+}
+
+static bool parse_into(const char *text, size_t len, fs_config_t *cfg, fs_config_error_t *err)
 {
     fs_config_defaults(cfg);
     err->line = 0;

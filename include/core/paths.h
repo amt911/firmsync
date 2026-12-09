@@ -10,7 +10,8 @@ typedef enum {
     FS_PATH_OK = 0,
     FS_PATH_EMPTY,
     FS_PATH_TOO_LONG,
-    FS_PATH_BAD_CHAR,            /* control byte, DEL, '\\', or ':' outside the "sdmc:" prefix */
+    FS_PATH_BAD_CHAR,            /* control byte, DEL, \\ " * < > ? |, ':' outside the "sdmc:" prefix,
+                                  * or a name ending in '.' or ' ' (FAT would strip it) */
     FS_PATH_NOT_SD,              /* does not start with "sdmc:/" */
     FS_PATH_NOT_CTRNAND_ALLOWED, /* not /boot.firm and not under /rw/luma/ */
     FS_PATH_TRAVERSAL,           /* "..", ".", an empty component, or an absolute archive entry */

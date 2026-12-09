@@ -39,7 +39,8 @@ typedef struct {
 void fs_config_defaults(fs_config_t *cfg);
 
 /* Parses `len` bytes of config.ini over the defaults. On false, `err` says where and why (the
- * message names the section and key) and the caller must not act on `cfg`. */
+ * message names the section and key), and `cfg` is zeroed: every component disabled and every
+ * path empty, so acting on it by mistake does nothing. */
 bool fs_config_parse(const char *text, size_t len, fs_config_t *cfg, fs_config_error_t *err);
 
 /* Writes the default config.ini (Spanish comments) into `buf` when it fits, always
