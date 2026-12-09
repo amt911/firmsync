@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run a command inside the pinned devkitARM container, with the repo mounted at /src.
+# Run a command inside the pinned devkitARM container (plus the libctru pin of tools/dkp-setup.sh),
+# with the repo mounted at /src.
 #   tools/dkp.sh make          -> FirmSync.3dsx
 #   tools/dkp.sh make cia      -> FirmSync.cia (fetches makerom/bannertool on first use)
 # Engine: podman if present, else docker (override with CONTAINER_ENGINE=docker).
@@ -15,6 +16,23 @@ engine="${CONTAINER_ENGINE:-$(command -v podman || command -v docker || true)}"
 if [[ -z "$engine" ]]; then
     echo "dkp.sh: needs podman or docker (or install devkitPro natively, see README)" >&2
     exit 1
+fi
+
+# Local image = pinned base + tools/dkp-setup.sh (libctru pin), built once and reused. Its tag
+# hashes the base digest and the setup script, so changing either builds a new one.
+setup="$root/tools/dkp-setup.sh"
+tag="$( { echo "$IMAGE"; cat "$setup"; } | sha256sum | cut -c1-12)"
+local_image="localhost/firmsync-dkp:$tag"
+if ! "$engine" image inspect "$local_image" >/dev/null 2>&1; then
+    ctx="$(mktemp -d)"
+    trap 'rm -rf "$ctx"' EXIT
+    cp "$setup" "$ctx/dkp-setup.sh"
+    printf 'FROM %s\nCOPY dkp-setup.sh /tmp/dkp-setup.sh\nRUN bash /tmp/dkp-setup.sh && rm /tmp/dkp-setup.sh\n' \
+        "$IMAGE" > "$ctx/Containerfile"
+    echo "dkp.sh: building $local_image (once)" >&2
+    "$engine" build --memory="${DKP_MEMORY:-4g}" -t "$local_image" -f "$ctx/Containerfile" "$ctx" >&2
+    rm -rf "$ctx"
+    trap - EXIT
 fi
 
 # Version string baked into the binary: the git tag if there is one.
@@ -33,4 +51,4 @@ exec "$engine" run --rm "${tty_args[@]}" "${user_args[@]}" \
     --memory="${DKP_MEMORY:-4g}" \
     -v "$root":/src:Z -w /src \
     -e VERSION="$version" \
-    "$IMAGE" "$@"
+    "$local_image" "$@"

@@ -41,6 +41,11 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
   `3ds-bzip2 1.0.8`, `3ds-libzstd 1.5.5`, `3ds-jansson 2.13`, `3ds-libjson-c 0.16` (group
   `3ds-portlibs`), plus host `gcc`, `git`, `curl`, `python3` (Debian 12). *(verified:
   `dkp-pacman -Q` in the container, 2026-12-09)*
+- libctru pin — `libctru-2.7.1-1-any.pkg.tar.zst`, SHA-256
+  `cb47403414c9b1c4f6655d142d424f281b01694b10eb1265a435ef5ae51f9fb3`, installed over the image's
+  2.7.0 by `tools/dkp-setup.sh` (local image `localhost/firmsync-dkp:<hash>` via `tools/dkp.sh`; a
+  CI step in the `build` job). A wrong hash or a repo that moved past 2.7.1-1 stops the build.
+  *(verified: ran it and both sabotages, 2026-12-09)*
 - libctru headers compile under `-std=c99 -Wall -Wextra -Werror`. *(verified: `tools/dkp.sh make`,
   2026-12-09)*
 - `LICENSE` — canonical GPLv3 text from <https://www.gnu.org/licenses/gpl-3.0.txt>, SHA-256

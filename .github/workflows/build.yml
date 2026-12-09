@@ -44,6 +44,9 @@ jobs:
           echo "FirmSync $version"
         shell: bash
 
+      - name: Pin libctru 2.7.1
+        run: tools/dkp-setup.sh
+
       - name: Build 3dsx
         run: make VERSION="${{ steps.version.outputs.version }}"
 
