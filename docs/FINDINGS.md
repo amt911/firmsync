@@ -38,4 +38,48 @@ Found: YYYY-MM-DD · area: build | tests | ci | console | emulator
 
 ## Findings
 
-None yet.
+### devkitpro.org answers 403 to curl and to agent web fetches
+
+**Symptom.** `curl https://devkitpro.org/wiki/...`, `https://pkg.devkitpro.org/...` and
+`https://apt.devkitpro.org/...` all return `HTTP/2 403`; agent fetch tools get the same.
+**Cause.** The site blocks automated clients (it serves browsers).
+**Fix / workaround.** Verify devkitPro facts from the official Dockerfiles in
+`github.com/devkitPro/docker` and from the pinned image itself (`dkp-pacman -Q`, `-Sg`,
+`/opt/devkitpro/pacman/etc/pacman.conf`). What can't be verified that way is written as "see the
+official guide", without a command.
+**Why it isn't obvious.** The URLs are right; the 403 looks like a wrong path.
+
+Found: 2026-12-09 · area: env
+
+### `make cia` built makerom for ARM (`cannot find -lmbedtls`)
+
+**Symptom.** The first `make cia` failed inside `tools/setup-cia-tools.sh` with
+`arm-none-eabi/bin/ld: cannot find -lmbedtls` while building makerom.
+**Cause.** devkitARM's `3ds_rules` export `CC`, `CFLAGS`, `LDFLAGS`… for the ARM target, and a
+script called from make inherits them, so makerom's own makefile picked the cross compiler.
+**Fix / workaround.** The script builds makerom under `env -i PATH=... HOME=...`.
+**Why it isn't obvious.** Run by hand the script works; it only breaks when make calls it.
+
+Found: 2026-12-09 · area: build
+
+### Prebuilt makerom v0.19.0 doesn't run in the devkitARM container
+
+**Symptom.** `tools/bin/makerom: ... version 'GLIBC_2.38' not found`.
+**Cause.** The release's `ubuntu_x86_64` binary was linked against glibc 2.38; the pinned
+`devkitpro/devkitarm` image is Debian 12 (glibc 2.36).
+**Fix / workaround.** `tools/setup-cia-tools.sh` builds makerom from the `makerom-v0.19.0` source
+tarball (pinned SHA-256); it takes ~2 s. bannertool's prebuilt 1.2.0 runs fine.
+**Why it isn't obvious.** The asset is just labelled `ubuntu_x86_64`; nothing says which glibc it needs.
+
+Found: 2026-12-09 · area: build
+
+### A `systemd-run` scope does not cap a rootless podman container
+
+**Symptom.** `systemd-run --user --scope -p MemoryMax=1G -- podman run ...` reports the scope, but
+the container's process sits in `.../user.slice/libpod-<id>.scope`, outside it.
+**Cause.** Rootless podman (systemd cgroup manager) creates its own scope per container.
+**Fix / workaround.** `tools/dkp.sh` passes `--memory` to podman; inside the container
+`/sys/fs/cgroup/memory.max` then reads the limit (checked: `--memory=1g` → `1073741824`).
+**Why it isn't obvious.** The wrapper succeeds and prints nothing wrong.
+
+Found: 2026-12-09 · area: env

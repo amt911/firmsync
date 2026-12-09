@@ -11,6 +11,67 @@ Aplicación homebrew para Nintendo 3DS que mantiene al día el CFW de la consola
 > delicado; la seguridad va por delante de las funciones. El estado de cada hito está en
 > [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
+## Descargas
+
+Cada [release](../../releases) publicada lleva `FirmSync.3dsx` (para el Homebrew Launcher) y
+`FirmSync.cia` (para instalar), compilados por GitHub Actions
+([`.github/workflows/build.yml`](.github/workflows/build.yml)). Cada push a `main` y cada pull request
+dejan también los dos archivos como *artifacts* del workflow.
+
+## Compilar
+
+### Opción A — contenedor (recomendada, no instala nada en el sistema)
+
+Necesitas `podman` o `docker`. El script usa la imagen oficial `devkitpro/devkitarm`, fijada por digest
+(la misma que usa CI):
+
+```bash
+tools/dkp.sh make        # -> FirmSync.3dsx
+tools/dkp.sh make cia    # -> FirmSync.cia
+tools/dkp.sh make clean
+```
+
+`make cia` descarga y prepara `makerom` y `bannertool` en `tools/bin/` la primera vez
+([`tools/setup-cia-tools.sh`](tools/setup-cia-tools.sh)): cada descarga va fijada por SHA-256, y
+`makerom` se compila desde su código fuente (v0.19.0) porque el binario publicado necesita una glibc
+más nueva que la del contenedor.
+
+### Opción B — devkitPro instalado en Linux
+
+La guía oficial está en <https://devkitpro.org/wiki/Getting_Started> y
+<https://devkitpro.org/wiki/devkitPro_pacman>. Resumen de lo que hace la imagen oficial de devkitPro
+([`devkitPro/docker`](https://github.com/devkitPro/docker)), que es la referencia que usamos:
+
+- **Debian / Ubuntu**:
+
+  ```bash
+  wget https://apt.devkitpro.org/install-devkitpro-pacman
+  chmod +x ./install-devkitpro-pacman
+  sudo ./install-devkitpro-pacman
+  sudo dkp-pacman -S 3ds-dev
+  ```
+
+- **Arch Linux**: devkitPro se añade como repositorio de `pacman`. Hay que importar y firmar sus
+  claves siguiendo la guía oficial y añadir a `/etc/pacman.conf`:
+
+  ```ini
+  [dkp-libs]
+  Server = https://pkg.devkitpro.org/packages
+
+  [dkp-linux]
+  Server = https://pkg.devkitpro.org/packages/linux/$arch
+  ```
+
+  y después `sudo pacman -Syu` y `sudo pacman -S 3ds-dev`.
+
+- **Portlibs** que usará FirmSync (red y descompresión): `3ds-curl`, `3ds-mbedtls`,
+  `3ds-libarchive`, `3ds-zlib` — la lista exacta queda fijada en [`docs/RESEARCH.md`](docs/RESEARCH.md).
+  Se instalan con `sudo dkp-pacman -S <paquete>` (en Arch, `sudo pacman -S <paquete>`).
+- El paquete `devkit-env` deja las variables en `/etc/profile.d/devkit-env.sh`
+  (`DEVKITPRO=/opt/devkitpro`, `DEVKITARM=$DEVKITPRO/devkitARM`); abre una sesión nueva tras instalar.
+
+Luego, en la raíz del repo: `make` y `make cia`.
+
 ## Licencia
 
 GPLv3 — ver [`LICENSE`](LICENSE).

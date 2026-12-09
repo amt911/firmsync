@@ -29,13 +29,28 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - `devkitpro/devkitarm` image — digest
   `sha256:15b79ce75822c289538d8153da5fa7aafe5e6adc32ad8a575a197beca0f0761b`, created 2026-06-10.
   *(verified: `podman image inspect`, 2026-12-09)*
-- makerom — `3DSGuy/Project_CTR` release `makerom-v0.19.0`, asset `makerom-v0.19.0-ubuntu_x86_64.zip`,
-  SHA-256 `287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e` (digest published by
-  GitHub). *(verified: `gh api repos/3DSGuy/Project_CTR/releases/latest`, 2026-12-09)*
+- makerom — built from `3DSGuy/Project_CTR` tag `makerom-v0.19.0` source tarball
+  (`https://github.com/3DSGuy/Project_CTR/archive/refs/tags/makerom-v0.19.0.tar.gz`), SHA-256
+  `446bd23919b7e9fa10540a784202d388a0b93ef4d7165f3990481edd2aa2f946`; `make deps && make` in the
+  container prints `CTR MAKEROM v0.19.0`. *(verified: `sha256sum`, ran it, 2026-12-09)*
+- bannertool — `diasurgical/bannertool` release `1.2.0`, `bannertool.zip`, SHA-256
+  `69768596f836acb3e3aeaa66e47c6ba560dde813c6dfcd33c8afc25fe29b7524`, `linux-x86_64/bannertool` runs
+  in the container. *(verified: `sha256sum`, ran it, 2026-12-09)*
+- The pinned image ships devkitARM r68, libctru 2.7.0, 3dstools 1.3.1, and portlibs `3ds-curl 8.4.0`,
+  `3ds-mbedtls 2.28.8`, `3ds-libarchive 3.7.4`, `3ds-zlib 1.3.1`, `3ds-liblzma 5.8.2`,
+  `3ds-bzip2 1.0.8`, `3ds-libzstd 1.5.5`, `3ds-jansson 2.13`, `3ds-libjson-c 0.16` (group
+  `3ds-portlibs`), plus host `gcc`, `git`, `curl`, `python3` (Debian 12). *(verified:
+  `dkp-pacman -Q` in the container, 2026-12-09)*
+- libctru headers compile under `-std=c99 -Wall -Wextra -Werror`. *(verified: `tools/dkp.sh make`,
+  2026-12-09)*
 - `LICENSE` — canonical GPLv3 text from <https://www.gnu.org/licenses/gpl-3.0.txt>, SHA-256
   `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`. *(verified: `sha256sum`,
   2026-12-09)*
 
 ## Commands that work here
 
-- Nothing yet beyond `AGENTS.md` § *Commands*.
+- `tools/dkp.sh make` / `tools/dkp.sh make cia` — `.3dsx` (122 KB) and `.cia` (header size `0x2020`)
+  from a clean tree; an unused variable fails the build (`-Werror` seen red).
+  *(verified: ran them, 2026-12-09)*
+- `python3 -I tools/gen-resources.py` — regenerates `resources/icon.png`, `banner.png`, `audio.wav`
+  (needs Pillow on the host). *(verified: ran it, 2026-12-09)*
