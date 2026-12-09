@@ -25,6 +25,14 @@ static void test_known_values(void)
     CHECK_EQ_STR(fs_ui_text(0, FS_STR_NO), "No (B)");
 }
 
+static void test_download_labels(void)
+{
+    CHECK_EQ_STR(fs_ui_text(0, FS_STR_BTN_DL_LUMA_1), "Download");
+    CHECK_EQ_STR(fs_ui_text(1, FS_STR_BTN_DL_LUMA_1), "Descargar");
+    CHECK_EQ_STR(fs_ui_text(0, FS_STR_BTN_DL_GM9_2), "GodMode9");
+    CHECK_EQ_STR(fs_ui_text(1, FS_STR_BTN_DL_LUMA_2), "Luma3DS");
+}
+
 static void test_lang_selection(void)
 {
     CHECK_EQ_STR(fs_ui_text(-1, FS_STR_BAR_LOG), fs_ui_text(0, FS_STR_BAR_LOG));
@@ -134,6 +142,7 @@ int main(void)
 {
     test_table_complete();
     test_known_values();
+    test_download_labels();
     test_lang_selection();
     test_format_strings();
     test_sanitize();
