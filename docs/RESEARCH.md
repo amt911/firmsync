@@ -436,3 +436,96 @@ CTRNAND de solo lectura (§1).
    Luma, se muestra la diferencia y no se escribe salvo que el usuario lo fuerce.
 2. Al actualizar Luma se actualizan también `boot.3dsx` y `config/ssl/cacert.pem`, con rutas
    configurables y validación propia (magic `3DSX`; PEM con al menos un certificado).
+
+## Apps: fuentes e instalación de CIA
+
+Investigación del 2026-12-09 (nada se ejecutó ni se editó en los repositorios consultados). Respuestas
+reales guardadas como muestras recortadas en `tests/fixtures/` (`gitlab-*.json`, `codeberg-*.json`,
+`udb-full.json`). Enlaces fijados a commit: libctru v2.7.1 (`62b7c42c`), FBI (`ec259153`),
+Universal-Updater (`5ae9a32b`, 2026-12-01), Luma3DS (`78d2a27c`, 2026-12-06); páginas de 3dbrew leídas
+con `?action=raw` el mismo día. La parte A solo se resume aquí (la usará el PR de CIA); la parte B es
+la que implementa el PR de fuentes.
+
+### A. CIA en una consola con Luma3DS (resumen)
+
+- **A1. API de libctru 2.7.1** (`libctru/include/3ds/services/am.h`): `amInit` abre `am:net` primero
+  (`am.c:23`); Luma da `am:net` a un `.3dsx` (`sysmodules/loader/source/hbldr.c:43-47`) y esa sesión
+  tiene los comandos de instalar, listar y borrar. Instalar: `AM_StartCiaInstall(MEDIATYPE_SD, &h)` →
+  `FSFILE_Write(h, &n, offset, buf, size, FS_WRITE_FLUSH)` por trozos → `AM_FinishCiaInstall(h)`;
+  `AM_CancelCIAInstall(h)` si falla. También existen `AM_InitializeExternalTitleDatabase(false)`,
+  `AM_GetTitleInfo`, `AM_DeleteTitle`, `AM_GetCiaFileInfo`, `AM_StartCiaInstallOverwrite` (nadie lo usa;
+  comportamiento sin verificar).
+- **A2. FBI y Universal-Updater** instalan cualquier title ID, borran el título anterior antes (FBI
+  también el ticket) y no comparan versiones. UU escribe `toRead` bytes en cada vuelta (no los leídos)
+  e ignora los resultados. El error de AM por misma versión es `0xC8E083FC` (con interrogación en
+  3dbrew) y por versión anterior `0xD8E08027` (3dbrew, *AMPXI*, "Errors"); no probados en hardware.
+- **A3. Qué escribe un CIA**: el título en `sdmc:/Nintendo 3DS/<ID0>/<ID1>/title/…`, entradas en
+  `dbs/title.db` e `import.db` de la SD, y **el ticket en `ticket.db` de la NAND** (3dbrew
+  *Title_Database*, *Titles*). Ese es el único efecto en NAND que se pudo verificar.
+- **A4. Firmas**: Luma parchea las comprobaciones de firma de Process9 sin interruptor
+  (`arm9/source/firm.c:599-600`, `patches.c:331-346`); sin el parche AM rechaza los CIA caseros
+  (`0xD8E0806A`). No verificado en versiones de Luma anteriores ni en otros CFW.
+- **A5. Formato CIA** (3dbrew *CIA*, *Title_metadata*, *Ticket*): cabecera de `0x2020` bytes; secciones
+  (certificados, ticket, TMD, contenido, meta) alineadas a 64 bytes; el ID del título está en el TMD en
+  `firma + 0x4C` (u64 big-endian), la versión en `+0x9C` y el ID del ticket en `firma + 0x9C`. Los
+  tamaños de firma salen del tipo (`0x010000` → `0x240`, `0x010001` → `0x140`, …). Aplicaciones normales:
+  parte alta `0x00040000`; ID único de sistema `0x0`–`0x2FF`; firmware `0x00040138`.
+- **A6. Versión instalada**: `AM_GetTitleInfo(MEDIATYPE_SD, 1, &id, &info).version` (u16: 6/6/4 bits);
+  falla si el título no está instalado. UU decide "hay actualización" por la fecha `updated` guardada,
+  no por versión.
+
+### B7. GitLab (gitlab.com), proyecto real `3ds-netpass/netpass`
+
+- `GET https://gitlab.com/api/v4/projects/3ds-netpass%2Fnetpass/releases?per_page=2` → 200, 6379 bytes
+  (`tests/fixtures/gitlab-netpass-releases.json`, recortado). Cabeceras: `ratelimit-limit: 500`,
+  `ratelimit-name: throttle_unauthenticated_api`, `ratelimit-remaining: 499`, `ratelimit-reset: <epoch>`.
+  Orden por defecto `released_at desc`. Sin `-H Accept` especial.
+- Una release trae `tag_name`, `released_at`, `upcoming_release` (bool), `assets.sources[]` (zip/tar
+  generados) y `assets.links[]` con `name`, `url`, `direct_asset_url`, `link_type`. **No hay campo
+  `prerelease`**; la única marca de "no final" es `upcoming_release` (su semántica, fecha futura, es de
+  conocimiento general, sin verificar aquí). **Ni tamaño ni resumen** en ningún enlace.
+- Para NetPass los enlaces son archivos crudos del repositorio en un commit
+  (`https://gitlab.com/3ds-netpass/netpass/-/raw/<sha>/netpass.cia?inline=false`). `HEAD` → 200 directo,
+  `content-length: 8287168` (igual que el `size` de Universal-DB), `accept-ranges: bytes`.
+- `/releases/permalink/latest` cuesta dos llamadas (302 relativo y luego 200): no se usa.
+- Universal-DB lista solo dos proyectos de gitlab.com con descargas: `netpass` y `cec-tool`.
+
+### B8. Codeberg (Forgejo API v1), proyecto real `FelixHomebrew/CtrAlarmo`
+
+- Versión del servidor: `{"version":"17.0.0-128-0e5e0de+gitea-1.22.0"}`; swagger en
+  `https://codeberg.org/swagger.v1.json`.
+- `GET https://codeberg.org/api/v1/repos/FelixHomebrew/CtrAlarmo/releases?limit=2` → 200
+  (`tests/fixtures/codeberg-ctralarmo-releases.json`, recortado). Cabeceras de límite en la forma del
+  borrador IETF: `ratelimit-policy: "baseline";q=2000;w=600` y `ratelimit: "baseline";r=1999;t=600`
+  (2000 por 600 s; quedan 1999; 600 s hasta el reinicio).
+- Campos de la release como en GitHub: `tag_name`, `draft`, `prerelease`, `assets[]` con `name`, `size`,
+  `browser_download_url`, `uuid`; **sin resumen**. Descarga directa (200, sin redirección) con
+  `content-length` igual a `size`.
+- No se confirmó empíricamente que `releases/latest` salte las prereleases; por eso se pide la lista.
+  Otros Forgejo/Gitea (Universal-DB tiene uno en `gitea.com`): sin probar.
+
+### B9. Universal-DB
+
+- Universal-Updater descarga `https://db.universal-team.net/unistore/universal-db.unistore` (1 MB).
+  FirmSync usa en cambio `https://db.universal-team.net/data/full.json`: 200, `application/json`,
+  2 326 012 bytes en bruto y 485 496 con `Accept-Encoding: gzip`, servido por GitHub Pages
+  (`cache-control: max-age=600`). Sin sumas de comprobación ni `sha256`/`md5` en ninguna parte.
+- Lista JSON de 473 entradas; no hay JSON por aplicación (`/data/<slug>.json` da 404). Claves:
+  `slug` (único), `title`, `version` (texto libre, 7 nulos: `git`, `nightly-2.1`…), `updated` (ISO UTC,
+  467 de 473), `systems` (`3DS` 400, `DS` 82 y uno en minúsculas `3ds`: comparar sin distinguir
+  mayúsculas), `unique_ids`, `downloads{nombre: {url, size}}` y `github`/`gitlab`/`forgejo`.
+- Hosts de las 844 URLs de descarga: github.com 807, db.universal-team.net 7, codeberg.org 7,
+  gitlab.com 4 y otros (una es `http://`: `lolsnes.kuribo64.net`).
+- El slug de FBI es `fbi-nh` (no `fbi`). Anemone3DS: `anemone3ds`; Checkpoint: `checkpoint`.
+- Universal-Updater decide actualizaciones comparando `updated` con la fecha guardada
+  (`store/meta.cpp:134-139`): FirmSync hace igual para estas apps.
+- Memoria medida (compilación de 32 bits): ≈ 2,3 MB del texto + ≈ 3,2 MB de cJSON.
+
+### B10. Llamadas HTTPS mínimas por fuente
+
+| fuente | llamadas | detalle |
+| --- | --- | --- |
+| GitHub | 1 (+ descarga) | `releases?per_page=5`; 60/h sin cuenta; resumen SHA-256 por archivo |
+| GitLab | 1 (+ descarga) | `releases?per_page=5`; 500 por ventana; sin tamaño ni resumen |
+| Codeberg | 1 (+ descarga) | `releases?limit=5`; 2000/600 s; tamaño sin resumen |
+| Universal-DB | 1 en total (+ descarga) | `full.json` una vez por comprobación; las URL apuntan a GitHub, GitLab, Codeberg u otros hosts |
