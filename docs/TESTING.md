@@ -1,0 +1,49 @@
+# TESTING — pruebas en la consola
+
+Lo que ningún test del PC puede comprobar se prueba aquí, en tu 3DS. Cada paso dice qué hacer y qué
+tiene que verse; si algo no coincide, para en ese paso y mándame una foto de la pantalla y el
+archivo `sdmc:/3ds/firmsync/log.txt`.
+
+> El emulador (Azahar) solo sirve para ver la interfaz. La red, la batería y cualquier escritura se
+> prueban en la consola real.
+
+## Antes de nada
+
+- Luma3DS instalado y arrancando bien desde la SD.
+- Wi-Fi configurado en la consola.
+- Unos 10 MB libres en la SD.
+- Ninguna versión de FirmSync hasta ahora escribe en la NAND. **Cuando llegue la primera que lo haga
+  (hitos 6 y 7), antes de probarla necesitarás una copia de seguridad de la NAND hecha con GodMode9
+  y una SD con un Luma que arranque.** Este documento lo recordará en ese punto.
+
+## Hito 4 — comprobar y descargar (no instala nada)
+
+Esta versión solo lee la consola y escribe dentro de `sdmc:/3ds/firmsync/`. No toca `boot.firm`, ni
+`luma/payloads`, ni `gm9/`, ni la NAND.
+
+**Instalar:** copia `FirmSync.3dsx` (de la release o de los *artifacts* del PR) a `sdmc:/3ds/` y
+ábrelo desde el Homebrew Launcher; o instala `FirmSync.cia` con FBI y ábrelo desde el menú HOME.
+
+1. **Arranque.** Arriba sale `FirmSync v…`, la versión de Luma en ejecución (p. ej. `v13.5.0`) y, por
+   componente, la versión que hay en la SD (o «no encontrada»).
+   - PASS: se crea `sdmc:/3ds/firmsync/config.ini` con los valores por defecto y `log.txt` empieza
+     por «FirmSync arranca».
+2. **Comprobar (A).** Sale «Comprobando...» y después, para Luma3DS y GodMode9, la última versión
+   (hoy `v13.5` y `v2.2.3`), el estado y cuántas consultas a GitHub quedan.
+   - PASS: versiones correctas; en el log, una línea por componente.
+   - Si sale un error de red o de certificados, apunta el texto exacto: es lo que más me interesa.
+3. **Descargar (B).** Para cada componente con actualización: barra de progreso y al final «N
+   archivos descargados y verificados en sdmc:/3ds/firmsync/tmp/…».
+   - PASS, mirándolo en el PC:
+     - `tmp/Luma3DSv13.5.zip` con SHA-256 `c2b701143beaf4efd30794839d0802b58ea3d06355580485485bfe6806a0e2a3`
+     - `tmp/luma-v13.5/boot.firm`, `boot.3dsx`, `config/ssl/cacert.pem`
+     - `tmp/GodMode9-v2.2.3-20260331144941.zip` con SHA-256 `3673b86240efa4b47769d2d22e1c9e234a906c40163ed54c821164143501beca`
+     - `tmp/gm9-v2.2.3/GodMode9.firm`, `GodMode9.firm.sha` y la carpeta `gm9/` (26 archivos)
+   - Si un componente ya está al día, B no lo descarga.
+4. **Registro (SELECT).** Se ven las últimas líneas del log; B vuelve.
+5. **Nada fuera de su carpeta.** En el PC: `boot.firm`, `luma/payloads/` y `gm9/` de la SD siguen
+   igual que antes (mismo tamaño y fecha).
+6. **Sin red.** Activa el modo avión (o apaga el router) y pulsa A: tiene que salir un error de red
+   claro, sin colgarse. START sale de la app.
+
+Qué me mandas: el resultado de cada paso (PASS o lo que viste) y `sdmc:/3ds/firmsync/log.txt`.

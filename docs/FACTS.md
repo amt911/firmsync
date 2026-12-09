@@ -49,6 +49,16 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - cJSON — `lib/cJSON/` = `cJSON.c`, `cJSON.h`, `LICENSE` (MIT) from tag `v1.7.19`, tarball SHA-256
   `7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562` (`lib/cJSON/VERSION`); compiles
   clean under the 3DS `-Werror` flags. *(verified: sha256sum, tools/dkp.sh make, 2026-12-09)*
+- `romfs/cacert.pem` — curl.se `cacert-2026-12-03.pem` ("Certificate data from Mozilla as of: Thu Dec
+  3 04:12:02 2026 GMT"), 113 certificates, SHA-256
+  `e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12` (= curl.se's own `cacert.pem.sha256`).
+  Holds the roots GitHub needs: USERTrust ECC + Sectigo Public Server Authentication Root E46
+  (api.github.com, github.com) and ISRG Root X1 (release-assets.githubusercontent.com, whose `Root YR`
+  is cross-signed by X1). *(verified: sha256sum, grep, openssl s_client chains, 2026-12-09)*
+- Link order for the 3DS build: `-lcurl -lmbedtls -lmbedx509 -lmbedcrypto -larchive -lbz2 -llzma -llz4
+  -lzstd -lz -lctru -lm` (from the portlibs' `libcurl.pc` and `libarchive.pc`). *(verified: links)*
+- libctru 2.7.1 + `-std=c99`: `curl/multi.h` needs `fd_set` → `src/net.c` defines `_DEFAULT_SOURCE`;
+  `strdup` and `gmtime_r` are not declared (POSIX) → plain C99 replacements. *(verified: build errors, 2026-12-09)*
 - libctru headers compile under `-std=c99 -Wall -Wextra -Werror`. *(verified: `tools/dkp.sh make`,
   2026-12-09)*
 - `LICENSE` — canonical GPLv3 text from <https://www.gnu.org/licenses/gpl-3.0.txt>, SHA-256

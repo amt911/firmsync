@@ -147,8 +147,9 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **One safe-write function, used for every write** — SD and CTRNAND alike: validate → battery
   (NAND) → HOME and sleep off, restored on every exit path → write `<path>.tmp` + flush → re-read
   and compare SHA-256 → keep one `<path>.bak` → rename into place → log old/new hashes → on any
-  failure after the backup, restore the `.bak`. No other code opens a file for writing; a grep check
-  enforces it from milestone 5.
+  failure after the backup, restore the `.bak`. No other code opens a file for writing —
+  `make check-writers` (also in CI) enforces it; the one exception is `src/log.c` appending to
+  `sdmc:/3ds/firmsync/log.txt`.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD
@@ -250,10 +251,11 @@ make test                     # host tests of src/core/ (system gcc, ASan + UBSa
 make venv                     # tools/.venv with gcovr + universalmutator (needed by the two gates below)
 make coverage                 # gate: >= 80 % lines and branches over src/core/, >= 90 % per critical file
 make mutation                 # gate: score >= 0.60 over src/core/ (tools/mutation.sh) — inside the cgroup
-make firmcheck && build/host/firmcheck FILE...   # FirmSync's FIRM validation on real files
+make firmcheck && build/host/firmcheck FILE...   # FirmSync's checks on real .firm/.3dsx/.pem files
+make check-writers            # only src/fsutil.c writes files; src/log.c only appends (also in CI)
 ```
 
-Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`) need no devkitPro and
+Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`, `check-writers`) need no devkitPro and
 cannot be mixed with 3DS goals in one `make` call.
 A *(planned)* command moves to the runnable list in the same change that makes it exist.
 Installing devkitPro natively (`dkp-pacman`) is documented in the README for people who prefer it;
@@ -313,8 +315,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 - **C99, `-Wall -Wextra -Werror`**; no mutable globals except the app state, which lives in one
   struct; every libctru `Result`, curl and libarchive code is checked, shown on screen and logged with
   its code.
-- **Language:** messages to the user (on screen, README, `docs/TESTING.md`, `docs/RESEARCH.md`) in
-  **Spanish**; code, identifiers, comments, commits and this file in **English**.
+- **Language:** the app's interface is **English by default and switchable to Spanish** from the UI
+  (user, 2026-12-09) — every on-screen string exists in both. Docs for the user (README,
+  `docs/TESTING.md`, `docs/RESEARCH.md`) in Spanish; code, identifiers, comments, commits and this
+  file in English.
 - **Keep ROADMAP, FACTS, FINDINGS and RESEARCH current in the same change** — a milestone finished,
   a fact verified, a gotcha paid for. When a *(planned)* command starts existing, move it to the
   runnable list in the same change.
@@ -347,6 +351,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     three mockups (dark navy cards, status pills, 2×2 touch buttons A/X/Y/L, citro2d with the
     console's system font). Built on `feat/ui-citro2d` against `include/ui/model.h`, then wired to the
     milestone 4 data.
+  - **English by default, Spanish from the UI** (user, 2026-12-09: "el idioma por defecto es el
+    inglés, con la posibilidad de cambiarlo al español por interfaz"). Overrides the spec's "Mensajes
+    al usuario en español": every on-screen string (UI labels, app and core messages) comes in both,
+    English unless the user picks Spanish; the choice is saved in `config.ini`.
   - **"Venga, dale a todo"** (2026-12-09): taken as the go-ahead to plan *and* run milestone 4 and the
     UI without a separate plan-approval round. NAND milestones (6, 7) still need their explicit go.
   - **The research PR and the milestone 3 PR were pushed, opened and merged by the agent at the
