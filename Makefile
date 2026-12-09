@@ -97,7 +97,7 @@ CFLAGS	:=	-g -std=c99 -Wall -Wextra -Werror -O2 -mword-relocations \
 ifeq ($(origin CFLAGS_EXTRA),environment)
 $(error CFLAGS_EXTRA comes from the environment; pass it on the make command line instead)
 endif
-CFLAGS	+=	$(INCLUDE) -D__3DS__ -DCJSON_NESTING_LIMIT=64 $(CFLAGS_EXTRA)
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -DCJSON_NESTING_LIMIT=64 -DFS_SELF_UNIQUE_ID=$(APP_UNIQUE_ID) $(CFLAGS_EXTRA)
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 

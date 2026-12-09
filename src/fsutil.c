@@ -240,3 +240,263 @@ out:
     }
     return ok;
 }
+
+
+/* ===== big downloads ===================================================================================== */
+
+struct fs_chunk_writer {
+    FILE *f;
+    char path[FS_PATH_MAX];
+    bool failed;
+};
+
+static bool in_tmp_dir(const char *path)
+{
+    size_t d = strlen(FS_TMP_DIR);
+    return fs_path_check_sd(path) == FS_PATH_OK && strncmp(path, FS_TMP_DIR "/", d + 1) == 0 && strchr(path + d + 1, '/') == NULL &&
+           path[d + 1] != '\0';
+}
+
+fs_chunk_writer *fs_chunk_open(const char *path, fs_lang lang, char *err, size_t errlen)
+{
+    if (!in_tmp_dir(path)) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "A download goes to FirmSync's tmp folder only.", "Una descarga solo va a la carpeta tmp de FirmSync."));
+        return NULL;
+    }
+    fs_chunk_writer *w = calloc(1, sizeof(*w));
+    if (w == NULL) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
+        return NULL;
+    }
+    if (!fs_make_parents(path) || (w->f = fopen(path, "wb")) == NULL) {
+        snprintf(err, errlen, FS_TR(lang, "Could not create %s.", "No se pudo crear %s."), path);
+        free(w);
+        return NULL;
+    }
+    snprintf(w->path, sizeof(w->path), "%s", path);
+    return w;
+}
+
+bool fs_chunk_write(fs_chunk_writer *w, const uint8_t *data, size_t n)
+{
+    if (w->failed || (n > 0 && fwrite(data, 1, n, w->f) != n)) {
+        w->failed = true;
+        return false;
+    }
+    return true;
+}
+
+bool fs_chunk_close(fs_chunk_writer *w, bool keep)
+{
+    bool ok = !w->failed && fflush(w->f) == 0;
+    ok = (fclose(w->f) == 0) && ok;
+    if (!keep || !ok) {
+        remove(w->path);
+    }
+    free(w);
+    return ok;
+}
+
+bool fs_remove_tmp_file(const char *path)
+{
+    return in_tmp_dir(path) && remove(path) == 0;
+}
+
+/* ===== CIA: validate from the file ======================================================================= */
+
+#define CIA_READ_CHUNK (256u * 1024u)
+
+bool fs_cia_validate_file(const char *path, fs_lang lang, fs_cia_info *info, char *err, size_t errlen)
+{
+    if (!in_tmp_dir(path)) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "A CIA is installed only from FirmSync's tmp folder.", "Un CIA solo se instala desde la carpeta tmp de FirmSync."));
+        return false;
+    }
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        snprintf(err, errlen, FS_TR(lang, "Could not open %s.", "No se pudo abrir %s."), path);
+        return false;
+    }
+    bool ok = false;
+    uint8_t *buf = malloc(CIA_READ_CHUNK);
+    long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (buf == NULL || size < 0 || fseek(f, 0, SEEK_SET) != 0) {
+        snprintf(err, errlen, FS_TR(lang, "Could not read %s.", "No se pudo leer %s."), path);
+        goto out;
+    }
+    size_t head = (size_t)size < FS_CIA_HEAD_MAX ? (size_t)size : FS_CIA_HEAD_MAX;
+    if (fread(buf, 1, head, f) != head) {
+        snprintf(err, errlen, FS_TR(lang, "Could not read %s.", "No se pudo leer %s."), path);
+        goto out;
+    }
+    fs_cia_result r = fs_cia_parse_head(buf, head, (uint64_t)size, info);
+    if (r != FS_CIA_OK) {
+        snprintf(err, errlen, "%s", fs_cia_result_message(r, lang));
+        goto out;
+    }
+    fs_cia_refusal why = fs_cia_title_allowed(info->title_id, FS_SELF_UNIQUE_ID, false);
+    if (why != FS_CIA_ALLOWED) {
+        snprintf(err, errlen, "%s", fs_cia_refusal_message(why, info->title_id, lang));
+        goto out;
+    }
+    if (fseek(f, (long)info->content_off, SEEK_SET) != 0) {
+        snprintf(err, errlen, FS_TR(lang, "Could not read %s.", "No se pudo leer %s."), path);
+        goto out;
+    }
+    fs_cia_verifier v;
+    fs_cia_verifier_init(&v, info);
+    for (uint64_t left = info->content_size; left > 0;) {
+        size_t want = left < CIA_READ_CHUNK ? (size_t)left : CIA_READ_CHUNK;
+        if (fread(buf, 1, want, f) != want) {
+            snprintf(err, errlen, FS_TR(lang, "Could not read %s.", "No se pudo leer %s."), path);
+            goto out;
+        }
+        fs_cia_verifier_feed(&v, buf, want);
+        left -= want;
+    }
+    unsigned bad = 0;
+    r = fs_cia_verifier_finish(&v, &bad);
+    if (r != FS_CIA_OK) {
+        snprintf(err, errlen, "%s", fs_cia_result_message(r, lang));
+        goto out;
+    }
+    ok = true;
+out:
+    free(buf);
+    fclose(f);
+    return ok;
+}
+
+/* ===== CIA: install through AM =========================================================================== */
+
+fs_am_title fs_am_query_title(uint64_t title_id)
+{
+    fs_am_title a = {false, false, 0};
+    if (R_FAILED(amInit())) {
+        return a;
+    }
+    AM_TitleInfo info;
+    memset(&info, 0, sizeof(info));
+    a.queried = true;
+    if (R_SUCCEEDED(AM_GetTitleInfo(MEDIATYPE_SD, 1, &title_id, &info))) {
+        a.installed = true;
+        a.version = info.version;
+    }
+    amExit();
+    return a;
+}
+
+static void am_fail(const fs_cia_install_req *req, fs_cia_install_result *res, char *err, size_t errlen, const char *step, Result rc)
+{
+    const char *why = fs_cia_am_message((uint32_t)rc, req->lang);
+    res->am_result = (uint32_t)rc;
+    res->needs_reinstall = fs_cia_am_needs_reinstall((uint32_t)rc);
+    snprintf(err, errlen, FS_TR(req->lang, "The system installer failed at %s (0x%08lX). %s", "El instalador del sistema falló en %s (0x%08lX). %s"), step,
+             (unsigned long)rc, why != NULL ? why : "");
+}
+
+bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, char *err, size_t errlen)
+{
+    memset(res, 0, sizeof(*res));
+    fs_cia_info info;
+    if (!fs_cia_validate_file(req->path, req->lang, &info, err, errlen)) {
+        fs_log(FS_TR(req->lang, "ERROR CIA %s: %s", "ERROR CIA %s: %s"), req->path, err);
+        return false;
+    }
+    res->title_id = info.title_id;
+    res->title_version = info.title_version;
+    char hex[17];
+    fs_cia_title_hex(info.title_id, hex);
+    if (req->dry_run) {
+        fs_log(FS_TR(req->lang, "dry-run CIA %s: title %s validated, AM not called", "dry-run CIA %s: título %s validado, no se llama a AM"), req->path, hex);
+        return true;
+    }
+
+    bool ok = false, started = false;
+    Handle cia = 0;
+    FILE *f = NULL;
+    uint8_t *buf = NULL;
+    bool home_was = aptIsHomeAllowed(), sleep_was = aptIsSleepAllowed();
+    aptSetHomeAllowed(false);
+    aptSetSleepAllowed(false);
+
+    Result rc = amInit();
+    if (R_FAILED(rc)) {
+        am_fail(req, res, err, errlen, "amInit", rc);
+        goto out_noam;
+    }
+    if (req->delete_first) {
+        /* SD only; never a ticket, never NAND: the title was validated above (a normal application). */
+        rc = AM_DeleteTitle(MEDIATYPE_SD, info.title_id);
+        fs_log(FS_TR(req->lang, "CIA %s: removed the installed copy first: 0x%08lX", "CIA %s: se quitó antes la copia instalada: 0x%08lX"), hex, (unsigned long)rc);
+        if (R_FAILED(rc)) {
+            am_fail(req, res, err, errlen, "AM_DeleteTitle", rc);
+            res->needs_reinstall = false;
+            goto out;
+        }
+    }
+    rc = AM_InitializeExternalTitleDatabase(false);
+    if (R_FAILED(rc)) {
+        am_fail(req, res, err, errlen, "AM_InitializeExternalTitleDatabase", rc);
+        res->needs_reinstall = false;
+        goto out;
+    }
+    rc = AM_StartCiaInstall(MEDIATYPE_SD, &cia);
+    if (R_FAILED(rc)) {
+        am_fail(req, res, err, errlen, "AM_StartCiaInstall", rc);
+        goto out;
+    }
+    started = true;
+    buf = malloc(CIA_READ_CHUNK);
+    f = fopen(req->path, "rb");
+    if (buf == NULL || f == NULL) {
+        snprintf(err, errlen, FS_TR(req->lang, "Could not read %s.", "No se pudo leer %s."), req->path);
+        goto out;
+    }
+    for (uint64_t off = 0; off < info.total;) {
+        size_t want = info.total - off < CIA_READ_CHUNK ? (size_t)(info.total - off) : CIA_READ_CHUNK;
+        if (fread(buf, 1, want, f) != want) {
+            snprintf(err, errlen, FS_TR(req->lang, "Could not read %s.", "No se pudo leer %s."), req->path);
+            goto out;
+        }
+        u32 written = 0;
+        rc = FSFILE_Write(cia, &written, off, buf, (u32)want, FS_WRITE_FLUSH);
+        if (R_FAILED(rc) || written != want) {
+            if (R_SUCCEEDED(rc)) {
+                snprintf(err, errlen, FS_TR(req->lang, "The system installer took %lu of %zu bytes.", "El instalador del sistema aceptó %lu de %zu bytes."),
+                         (unsigned long)written, want);
+            } else {
+                am_fail(req, res, err, errlen, "FSFILE_Write", rc);
+                res->needs_reinstall = false;
+            }
+            goto out;
+        }
+        off += want;
+    }
+    started = false; /* Finish moves the handle to AM whatever it answers */
+    rc = AM_FinishCiaInstall(cia);
+    if (R_FAILED(rc)) {
+        am_fail(req, res, err, errlen, "AM_FinishCiaInstall", rc);
+        goto out;
+    }
+    fs_log(FS_TR(req->lang, "installed CIA %s: title %s version %u", "CIA instalado %s: título %s versión %u"), req->path, hex, (unsigned)info.title_version);
+    ok = true;
+
+out:
+    if (started) {
+        Result cr = AM_CancelCIAInstall(cia);
+        fs_log(FS_TR(req->lang, "CIA %s: install cancelled: 0x%08lX", "CIA %s: instalación cancelada: 0x%08lX"), hex, (unsigned long)cr);
+    }
+    amExit();
+out_noam:
+    if (f != NULL) {
+        fclose(f);
+    }
+    free(buf);
+    aptSetSleepAllowed(sleep_was);
+    aptSetHomeAllowed(home_was);
+    if (!ok) {
+        fs_log(FS_TR(req->lang, "ERROR installing CIA %s: %s", "ERROR al instalar CIA %s: %s"), req->path, err);
+    }
+    return ok;
+}

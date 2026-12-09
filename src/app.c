@@ -240,21 +240,38 @@ static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, cha
     return true;
 }
 
-/* The one request of a check, for Luma, GodMode9 and every app. GitHub: `list` asks for the last five
- * releases (prereleases, apps), otherwise only /releases/latest. On failure `err` says why. */
-static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_t *src, const char *pattern, bool list,
-                                 fs_release_t *out, char *err, size_t errlen)
+/* One release object of the answer for one asset pattern (NULL pattern: not asked, FS_GH_NO_ASSET). */
+static fs_github_result parse_one(const fs_app *app, const fs_source_t *src, const char *body, bool list, const char *pattern,
+                                  fs_release_t *out)
 {
+    if (pattern == NULL) {
+        return FS_GH_NO_ASSET;
+    }
+    if (src->kind == FS_SRC_GITLAB) {
+        return fs_gitlab_pick_release(body, src, pattern, out);
+    }
+    if (src->kind == FS_SRC_CODEBERG) {
+        return fs_forge_pick_release(body, src, pattern, app->cfg.include_prereleases, out);
+    }
+    return list ? fs_github_pick_release(body, pattern, app->cfg.include_prereleases, out)
+                : fs_github_parse_release(body, pattern, out);
+}
+
+/* The one request of a check, for Luma, GodMode9 and every app. GitHub: `list` asks for the last five
+ * releases (prereleases, apps), otherwise only /releases/latest. The answer is read for up to two asset patterns
+ * (the .3dsx and the .cia of an app): gr[0] / gr[1] say what each found, in out / cia_out. FETCH_OK means the
+ * site answered, not that the patterns were found. On failure `err` says why. */
+static fetch_result fetch_releases(fs_app *app, const char *name, const fs_source_t *src, const char *pattern,
+                                   const char *cia_pattern, bool list, fs_release_t *out, fs_release_t *cia_out,
+                                   fs_github_result gr[2], char *err, size_t errlen)
+{
+    gr[0] = gr[1] = FS_GH_NO_ASSET;
     if (src->kind == FS_SRC_UDB) {
         if (!fetch_udb(app, src, name, err, errlen)) {
             return FETCH_FAIL;
         }
-        fs_github_result ur = fs_udb_lookup(app->udb, src, pattern, out);
-        if (ur != FS_GH_OK) {
-            snprintf(err, errlen, "%s", fs_source_result_message(ur, src->kind, app->lang));
-            log_check_error(app, name, err);
-            return FETCH_FAIL;
-        }
+        gr[0] = pattern != NULL ? fs_udb_lookup(app->udb, src, pattern, out) : FS_GH_NO_ASSET;
+        gr[1] = cia_pattern != NULL ? fs_udb_lookup(app->udb, src, cia_pattern, cia_out) : FS_GH_NO_ASSET;
         return FETCH_OK;
     }
     char url[300], neterr[200] = "";
@@ -283,19 +300,25 @@ static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_
         fs_net_free(&resp);
         return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
     }
-    fs_github_result gr;
     const char *body = (const char *)resp.body;
-    if (src->kind == FS_SRC_GITLAB) {
-        gr = fs_gitlab_pick_release(body, src, pattern, out);
-    } else if (src->kind == FS_SRC_CODEBERG) {
-        gr = fs_forge_pick_release(body, src, pattern, app->cfg.include_prereleases, out);
-    } else {
-        gr = list ? fs_github_pick_release(body, pattern, app->cfg.include_prereleases, out)
-                  : fs_github_parse_release(body, pattern, out);
-    }
+    gr[0] = parse_one(app, src, body, list, pattern, out);
+    gr[1] = parse_one(app, src, body, list, cia_pattern, cia_out);
     fs_net_free(&resp);
-    if (gr != FS_GH_OK) {
-        snprintf(err, errlen, "%s", fs_source_result_message(gr, src->kind, app->lang));
+    return FETCH_OK;
+}
+
+/* The same for Luma, GodMode9: one pattern, anything but a match is an error. */
+static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_t *src, const char *pattern, bool list,
+                                 fs_release_t *out, char *err, size_t errlen)
+{
+    fs_github_result gr[2];
+    fs_release_t unused;
+    fetch_result r = fetch_releases(app, name, src, pattern, NULL, list, out, &unused, gr, err, errlen);
+    if (r != FETCH_OK) {
+        return r;
+    }
+    if (gr[0] != FS_GH_OK) {
+        snprintf(err, errlen, "%s", fs_source_result_message(gr[0], src->kind, app->lang));
         log_check_error(app, name, err);
         return FETCH_FAIL;
     }
@@ -352,19 +375,68 @@ static fetch_result check_app(fs_app *app, int i)
     }
     rt->checked = false;
     rt->failed = true;
-    fetch_result r = fetch_latest(app, e->name, &e->source, e->asset, true, &rt->latest, rt->error, sizeof(rt->error));
+    rt->has_3dsx = rt->has_cia = false;
+    bool want3 = e->format != FS_APP_FMT_CIA, wantc = e->format != FS_APP_FMT_3DSX;
+    fs_github_result g[2];
+    fs_release_t l3, lc;
+    memset(&l3, 0, sizeof(l3));
+    memset(&lc, 0, sizeof(lc));
+    fetch_result r = fetch_releases(app, e->name, &e->source, want3 ? e->asset : NULL, wantc ? e->cia_asset : NULL, true, &l3, &lc, g,
+                                    rt->error, sizeof(rt->error));
     if (r != FETCH_OK) {
         return r;
     }
+    bool has3 = want3 && g[0] == FS_GH_OK, hasc = wantc && g[1] == FS_GH_OK;
+    if (e->format == FS_APP_FMT_BOTH && has3 != hasc) {
+        /* "both" installs every format the release has: the other one just is not there (or not usable) */
+        fs_github_result why = has3 ? g[1] : g[0];
+        fs_log(FS_TR(app->lang, "%s: the release has no usable %s (%s); installing the %s only", "%s: la versión no trae un %s utilizable (%s); se instala solo el %s"),
+               e->name, has3 ? ".cia" : ".3dsx", fs_source_result_message(why, e->source.kind, app->lang), has3 ? ".3dsx" : ".cia");
+    }
+    if (!has3 && !hasc) {
+        fs_github_result why = FS_GH_NO_ASSET;
+        if (want3 && g[0] != FS_GH_NO_ASSET) {
+            why = g[0];
+        } else if (wantc && g[1] != FS_GH_NO_ASSET) {
+            why = g[1];
+        }
+        if (why == FS_GH_NO_ASSET && e->format == FS_APP_FMT_BOTH) {
+            snprintf(rt->error, sizeof(rt->error), "%s", FS_TR(app->lang, "The release has neither a .3dsx nor a .cia.", "La versión no trae ni .3dsx ni .cia."));
+        } else {
+            snprintf(rt->error, sizeof(rt->error), "%s", fs_source_result_message(why, e->source.kind, app->lang));
+        }
+        log_check_error(app, e->name, rt->error);
+        return FETCH_FAIL;
+    }
+    rt->has_3dsx = has3;
+    rt->has_cia = hasc;
+    rt->latest = has3 ? l3 : lc;
+    rt->latest_cia = lc;
     refresh_app_file(app, i);
-    const char *tag = NULL;
-    rt->status = fs_app_status_of(e, rt->present, rt->sha256, &app->state, &rt->latest, &tag);
-    snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", tag != NULL ? tag : "");
+    const char *tag3 = "", *tagc = "";
+    fs_part_status p3 = {has3, FS_APP_NOT_INSTALLED}, pc = {hasc, FS_APP_NOT_INSTALLED};
+    if (has3) {
+        p3.status = fs_app_status_of(e, rt->present, rt->sha256, &app->state, &l3, &tag3);
+    }
+    if (hasc) {
+        const fs_cia_record_t *rec = fs_state_find_cia_by_repo(&app->state, e->repo);
+        uint64_t id = fs_cia_status_title(rec, &lc);
+        fs_am_title am = {false, false, 0};
+        if (id != 0) {
+            am = fs_am_query_title(id);
+        }
+        pc.status = fs_cia_status_of(e, rec, &lc, &am, &tagc);
+    }
+    rt->part3 = p3;
+    rt->part_cia = pc;
+    rt->status = fs_app_combine_status(p3, pc);
+    const char *tag = has3 && p3.status != FS_APP_NOT_INSTALLED ? tag3 : tagc;
+    snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", tag);
     rt->checked = true;
     rt->failed = false;
     rt->error[0] = '\0';
-    fs_log(FS_TR(app->lang, "%s: latest %s, %s", "%s: última %s, %s"), e->name, rt->latest.tag,
-           fs_app_status_message(rt->status, app->lang));
+    fs_log(FS_TR(app->lang, "%s: latest %s, %s%s%s", "%s: última %s, %s%s%s"), e->name, rt->latest.tag, fs_app_status_message(rt->status, app->lang),
+           has3 && hasc ? FS_TR(app->lang, " (.3dsx and .cia)", " (.3dsx y .cia)") : "", !has3 ? FS_TR(app->lang, " (.cia)", " (.cia)") : "");
     return FETCH_OK;
 }
 
@@ -595,46 +667,70 @@ static bool app_fail(fs_app *app, const fs_app_entry_t *e, const char *what)
     return false;
 }
 
-bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
+/* state.json as it is in memory, through the safe-write function; never over one that could not be read. */
+static bool save_state(fs_app *app, char *err, size_t errlen)
 {
-    if (i < 0 || (size_t)i >= app->cfg.napps) {
+    err[0] = '\0';
+    if (!app->state_ok) {
+        snprintf(err, errlen, "%s", FS_TR(app->lang, "state.json is unreadable and was left alone.", "state.json no se puede leer y no se tocó."));
         return false;
     }
+    char *json = fs_state_serialize(&app->state);
+    if (json == NULL) {
+        snprintf(err, errlen, "%s", FS_TR(app->lang, "could not build state.json (out of memory).", "no se pudo crear state.json (sin memoria)."));
+        return false;
+    }
+    fs_write_req sreq = {FS_STATE_PATH, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
+    bool saved = fs_safe_write(&sreq, err, errlen);
+    free(json);
+    return saved;
+}
+
+typedef enum { PART_SKIPPED, PART_OK, PART_FAILED } part_result;
+
+/* The .3dsx of app `i`: download into memory (size and digest checked), safe-write, record. `note` gets a sentence for
+ * the result line. After PART_OK, *recorded says whether state.json took the record. */
+static part_result install_3dsx(fs_app *app, int i, fs_net_progress progress, void *ctx, bool *recorded, char *note, size_t notelen)
+{
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
     char err[220] = "";
-    if (!fs_app_install_offered(app, i)) {
-        return app_fail(app, e, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
-    }
+    *recorded = true;
 
     fs_config_error_t derr = {0, ""};
     if (!fs_config_check_app_destination(&app->cfg, (size_t)i, app->lang, &derr)) { /* second look, right before writing */
-        return app_fail(app, e, derr.message);
+        app_fail(app, e, derr.message);
+        return PART_FAILED;
     }
 
     if (!fs_source_download_url_ok(&e->source, rt->latest.asset_url)) { /* the parser checked it; once more before the network */
-        return app_fail(app, e, FS_TR(app->lang, "the download address is not allowed for this source.", "la dirección de descarga no está permitida para esta fuente."));
+        app_fail(app, e, FS_TR(app->lang, "the download address is not allowed for this source.", "la dirección de descarga no está permitida para esta fuente."));
+        return PART_FAILED;
     }
 
     /* 1. The asset itself (not the API), into memory: size and GitHub's digest must match. */
     fs_net_response resp;
     if (!fs_net_get(rt->latest.asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
-        return app_fail(app, e, err);
+        app_fail(app, e, err);
+        return PART_FAILED;
     }
     if (resp.status != 200) {
         snprintf(err, sizeof(err), FS_TR(app->lang, "the download answered HTTP %ld.", "la descarga respondió HTTP %ld."), resp.status);
         fs_net_free(&resp);
-        return app_fail(app, e, err);
+        app_fail(app, e, err);
+        return PART_FAILED;
     }
     if (rt->latest.has_size && resp.len != rt->latest.asset_size) {
         fs_net_free(&resp);
-        return app_fail(app, e, FS_TR(app->lang, "the downloaded size does not match GitHub's.", "el tamaño descargado no coincide con el de GitHub."));
+        app_fail(app, e, FS_TR(app->lang, "the downloaded size does not match GitHub's.", "el tamaño descargado no coincide con el de GitHub."));
+        return PART_FAILED;
     }
     uint8_t digest[FS_SHA256_SIZE];
     fs_sha256(resp.body, resp.len, digest);
     if (rt->latest.has_digest && memcmp(digest, rt->latest.asset_sha256, FS_SHA256_SIZE) != 0) {
         fs_net_free(&resp);
-        return app_fail(app, e, FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub."));
+        app_fail(app, e, FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub."));
+        return PART_FAILED;
     }
     if (!rt->latest.has_digest) {
         fs_log(FS_TR(app->lang, "%s %s: %s gives no SHA-256 for %s; checked by %s", "%s %s: %s no da SHA-256 de %s; se comprueba por %s"), e->name,
@@ -648,50 +744,265 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
     bool ok = fs_safe_write(&req, err, sizeof(err));
     fs_net_free(&resp);
     if (!ok) {
-        return app_fail(app, e, err);
+        app_fail(app, e, err);
+        return PART_FAILED;
     }
     if (app->cfg.dry_run) {
-        say(app, false, FS_TR(app->lang, "Dry run: %s %s checked, nothing was written.", "Simulacro: %s %s comprobada, no se escribió nada."), e->name,
-            rt->latest.tag);
-        return true;
+        snprintf(note, notelen, "%s", FS_TR(app->lang, ".3dsx checked, nothing written", ".3dsx comprobada, no se escribió nada"));
+        return PART_OK;
     }
     fs_log(FS_TR(app->lang, "%s %s: installed in %s", "%s %s: instalada en %s"), e->name, rt->latest.tag, e->path);
 
-    /* 3. Remember what was written: a .3dsx carries no version. Never over a state.json that could not be
-     * read: it may hold the Luma and GodMode9 records. */
-    bool saved = false;
-    err[0] = '\0';
-    if (!app->state_ok) {
-        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "state.json is unreadable and was left alone.", "state.json no se puede leer y no se tocó."));
-    } else {
+    /* 3. Remember what was written: a .3dsx carries no version. */
+    if (app->state_ok) {
         fs_state_prune_apps(&app->state, &app->cfg);
-        if (!fs_state_set_app_updated(&app->state, e->path, e->repo, rt->latest.tag, rt->latest.updated, digest)) {
-            snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "no room for the record in state.json.", "no hay sitio para el registro en state.json."));
-        } else {
-            char *json = fs_state_serialize(&app->state);
-            if (json == NULL) {
-                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not build state.json (out of memory).", "no se pudo crear state.json (sin memoria)."));
-            } else {
-                fs_write_req sreq = {FS_STATE_PATH, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
-                saved = fs_safe_write(&sreq, err, sizeof(err));
-                free(json);
-            }
-        }
+    }
+    if (!app->state_ok) {
+        *recorded = false;
+        save_state(app, err, sizeof(err));
+    } else if (!fs_state_set_app_updated(&app->state, e->path, e->repo, rt->latest.tag, rt->latest.updated, digest)) {
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "no room for the record in state.json.", "no hay sitio para el registro en state.json."));
+        *recorded = false;
+    } else {
+        *recorded = save_state(app, err, sizeof(err));
     }
     rt->present = true;
     memcpy(rt->sha256, digest, sizeof(digest));
-    if (saved) {
-        char newtag[FS_TAG_MAX];
-        snprintf(newtag, sizeof(newtag), "%s", rt->latest.tag);
-        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", newtag);
-        rt->status = FS_APP_UP_TO_DATE;
-        say(app, false, FS_TR(app->lang, "%s %s installed.", "%s %s instalada."), e->name, rt->latest.tag);
+    if (*recorded) {
+        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", rt->latest.tag);
+        rt->part3.status = FS_APP_UP_TO_DATE;
+        snprintf(note, notelen, "%s", FS_TR(app->lang, ".3dsx installed", ".3dsx instalada"));
     } else {
         rt->installed_tag[0] = '\0';
-        rt->status = FS_APP_UNKNOWN_VERSION; /* nothing recorded the version */
-        say(app, true, FS_TR(app->lang, "%s %s installed, but it could not be recorded: %s", "%s %s instalada, pero no se pudo registrar: %s"),
-            e->name, rt->latest.tag, err);
+        rt->part3.status = FS_APP_UNKNOWN_VERSION; /* nothing recorded the version */
+        snprintf(note, notelen, FS_TR(app->lang, ".3dsx installed but not recorded: %s", ".3dsx instalada pero sin registrar: %s"), err);
     }
+    return PART_OK;
+}
+
+bool fs_app_cia_offered(const fs_app *app, int i)
+{
+    if (!fs_app_install_offered(app, i)) {
+        return false;
+    }
+    const fs_app_rt *rt = &app->apps[i];
+    return fs_app_part_offered(rt->part_cia, rt->part3);
+}
+
+/* The CIA goes through the chunk writer while its SHA-256 is computed (GitHub's digest, when there is one). */
+typedef struct {
+    fs_chunk_writer *w;
+    fs_sha256_ctx sha;
+} cia_sink;
+
+static bool cia_sink_write(void *ctx, const uint8_t *data, size_t n)
+{
+    cia_sink *s = ctx;
+    fs_sha256_update(&s->sha, data, n);
+    return fs_chunk_write(s->w, data, n);
+}
+
+void fs_app_notice(fs_app *app, bool error, const char *msg)
+{
+    say(app, error, "%s", msg);
+}
+
+void fs_app_cia_discard(fs_app *app, int i)
+{
+    fs_app_rt *rt = &app->apps[i];
+    if (rt->cia_path[0] != '\0') {
+        fs_remove_tmp_file(rt->cia_path);
+    }
+    rt->cia_path[0] = '\0';
+    rt->cia_ready = false;
+    rt->cia_needs_reinstall = false;
+}
+
+bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    const fs_release_t *cr = &rt->latest_cia;
+    char err[220] = "";
+    fs_app_cia_discard(app, i);
+    if (!rt->has_cia || !rt->checked) {
+        return app_fail(app, e, FS_TR(app->lang, "there is no CIA to install.", "no hay ningún CIA que instalar."));
+    }
+    if (!fs_source_download_url_ok(&e->source, cr->asset_url)) {
+        return app_fail(app, e, FS_TR(app->lang, "the download address is not allowed for this source.", "la dirección de descarga no está permitida para esta fuente."));
+    }
+    char path[FS_PATH_MAX];
+    snprintf(path, sizeof(path), FS_TMP_DIR "/app-%s", cr->asset_name);
+    cia_sink sink;
+    sink.w = fs_chunk_open(path, app->lang, err, sizeof(err));
+    if (sink.w == NULL) {
+        return app_fail(app, e, err);
+    }
+    fs_sha256_init(&sink.sha);
+    size_t got = 0;
+    bool ok = fs_net_download(cr->asset_url, fs_asset_size_cap(cr->asset_name), progress, ctx, cia_sink_write, &sink, &got, app->lang, err,
+                              sizeof(err));
+    if (!fs_chunk_close(sink.w, ok) && ok) {
+        ok = false;
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card.", "no se pudo terminar de escribir el CIA en la tarjeta SD."));
+    }
+    if (!ok) {
+        return app_fail(app, e, err);
+    }
+    uint8_t digest[FS_SHA256_SIZE];
+    fs_sha256_final(&sink.sha, digest);
+    const char *why = NULL;
+    if (cr->has_size && got != cr->asset_size) {
+        why = FS_TR(app->lang, "the downloaded size does not match the one the site states.", "el tamaño descargado no coincide con el que indica el sitio.");
+    } else if (cr->has_digest && memcmp(digest, cr->asset_sha256, FS_SHA256_SIZE) != 0) {
+        why = FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub.");
+    }
+    fs_cia_info info;
+    if (why == NULL && !fs_cia_validate_file(path, app->lang, &info, err, sizeof(err))) {
+        why = err;
+    }
+    if (why != NULL) {
+        fs_remove_tmp_file(path);
+        return app_fail(app, e, why);
+    }
+    snprintf(rt->cia_path, sizeof(rt->cia_path), "%s", path);
+    rt->cia_ready = true;
+    rt->cia_title_id = info.title_id;
+    rt->cia_title_version = info.title_version;
+    rt->cia_size = got;
+    char hex[17];
+    fs_cia_title_hex(info.title_id, hex);
+    fs_log(FS_TR(app->lang, "%s %s: CIA %s downloaded (%zu bytes), title %s version %u, contents match their TMD hash; %s", "%s %s: CIA %s descargado (%zu bytes), título %s versión %u, contenidos acordes con el hash del TMD; %s"),
+           e->name, cr->tag, cr->asset_name, got, hex, (unsigned)info.title_version,
+           cr->has_digest ? FS_TR(app->lang, "SHA-256 from GitHub matches", "el SHA-256 de GitHub coincide")
+           : cr->has_size ? FS_TR(app->lang, "size matches the site's", "el tamaño coincide con el del sitio")
+                          : FS_TR(app->lang, "TLS only", "TLS solamente"));
+    return true;
+}
+
+bool fs_app_cia_needs_reinstall(const fs_app *app, int i)
+{
+    return i >= 0 && (size_t)i < app->cfg.napps && app->apps[i].cia_ready && app->apps[i].cia_needs_reinstall;
+}
+
+/* The downloaded CIA through AM. `reinstall`: remove the installed copy first (after the second confirmation). */
+static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorded, char *note, size_t notelen)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    char err[260] = "";
+    *recorded = true;
+    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang};
+    fs_cia_install_result res;
+    bool ok = fs_cia_install(&req, &res, err, sizeof(err));
+    if (!ok && res.needs_reinstall && !reinstall) {
+        rt->cia_needs_reinstall = true; /* the file stays for the retry */
+        snprintf(note, notelen, "%s", FS_TR(app->lang, ".cia: that version is already installed", ".cia: esa versión ya está instalada"));
+        return PART_FAILED;
+    }
+    fs_app_cia_discard(app, i);
+    if (!ok) {
+        app_fail(app, e, err);
+        return PART_FAILED;
+    }
+    if (app->cfg.dry_run) {
+        snprintf(note, notelen, "%s", FS_TR(app->lang, ".cia validated, AM not called", ".cia validado, no se llamó a AM"));
+        return PART_OK;
+    }
+    if (app->state_ok) {
+        fs_state_prune_cias(&app->state, &app->cfg);
+    }
+    if (!app->state_ok) {
+        *recorded = false;
+        save_state(app, err, sizeof(err));
+    } else if (!fs_state_set_cia(&app->state, res.title_id, res.title_version, e->repo, rt->latest_cia.tag, rt->latest_cia.updated)) {
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "no room for the record in state.json.", "no hay sitio para el registro en state.json."));
+        *recorded = false;
+    } else {
+        *recorded = save_state(app, err, sizeof(err));
+    }
+    if (*recorded) {
+        rt->part_cia.status = FS_APP_UP_TO_DATE;
+        snprintf(note, notelen, "%s", FS_TR(app->lang, ".cia installed: look for it on the HOME Menu", ".cia instalado: búscalo en el menú HOME"));
+    } else {
+        rt->part_cia.status = FS_APP_UNKNOWN_VERSION;
+        snprintf(note, notelen, FS_TR(app->lang, ".cia installed (look for it on the HOME Menu) but not recorded: %s", ".cia instalado (búscalo en el menú HOME) pero sin registrar: %s"), err);
+    }
+    return PART_OK;
+}
+
+static void finish_install(fs_app *app, int i, bool any_failed, const char *notes)
+{
+    fs_app_rt *rt = &app->apps[i];
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    rt->status = fs_app_combine_status(rt->part3, rt->part_cia);
+    if (app->cfg.dry_run) {
+        say(app, any_failed, FS_TR(app->lang, "Dry run: %s %s: %s.", "Simulacro: %s %s: %s."), e->name, rt->latest.tag, notes);
+    } else {
+        say(app, any_failed || rt->status == FS_APP_UNKNOWN_VERSION, FS_TR(app->lang, "%s %s: %s.", "%s %s: %s."), e->name, rt->latest.tag, notes);
+    }
+}
+
+bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    if (!fs_app_install_offered(app, i)) {
+        return app_fail(app, e, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
+    }
+    bool do3 = fs_app_part_offered(rt->part3, rt->part_cia), doc = fs_app_part_offered(rt->part_cia, rt->part3);
+    char notes[400] = "", note[200];
+    bool recorded = true, failed = false;
+    size_t n = 0;
+
+    /* The .3dsx first, then the CIA: separate results, each in the line. */
+    if (do3) {
+        part_result r = install_3dsx(app, i, progress, ctx, &recorded, note, sizeof(note));
+        if (r == PART_FAILED) {
+            fs_app_cia_discard(app, i); /* the message of the failure stays on screen */
+            return false;
+        }
+        n += (size_t)snprintf(notes + n, sizeof(notes) - n, "%s", note);
+        failed = failed || !recorded;
+    }
+    if (doc) {
+        if (!rt->cia_ready && !fs_app_prepare_cia(app, i, progress, ctx)) {
+            return false;
+        }
+        part_result r = install_cia(app, i, false, &recorded, note, sizeof(note));
+        if (r == PART_FAILED && rt->cia_needs_reinstall) {
+            n += (size_t)snprintf(notes + n, sizeof(notes) - n, "%s%s", n > 0 ? "; " : "", note);
+            finish_install(app, i, false, notes);
+            return true; /* main asks the second question */
+        }
+        if (r == PART_FAILED) {
+            return false;
+        }
+        n += (size_t)snprintf(notes + n, sizeof(notes) - n, "%s%s", n > 0 ? "; " : "", note);
+        failed = failed || !recorded;
+    }
+    finish_install(app, i, failed, notes);
+    return true;
+}
+
+bool fs_app_cia_reinstall(fs_app *app, int i)
+{
+    if (!fs_app_cia_needs_reinstall(app, i)) {
+        return false;
+    }
+    bool recorded = true;
+    char note[200];
+    part_result r = install_cia(app, i, true, &recorded, note, sizeof(note));
+    if (r == PART_FAILED) {
+        return false;
+    }
+    finish_install(app, i, !recorded, note);
     return true;
 }
 

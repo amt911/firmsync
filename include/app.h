@@ -50,9 +50,19 @@ typedef struct {
     bool checked;                     /* GitHub answered for this check */
     bool blocked;                     /* its path is the running FirmSync: never checked or installed */
     bool failed;                      /* the last check of it failed: `error` says why */
-    fs_release_t latest;
-    fs_app_status status;             /* valid when checked */
+    fs_release_t latest;              /* the release (its .3dsx when it has one, else its .cia) */
+    fs_release_t latest_cia;          /* its .cia, valid when has_cia */
+    bool has_3dsx, has_cia;           /* the app's format wants it and the release has it */
+    fs_part_status part3, part_cia;   /* status of each format */
+    fs_app_status status;             /* valid when checked: the two combined */
     char error[200];
+    /* a CIA downloaded to tmp/ and validated, waiting for the confirmation and the install */
+    bool cia_ready;
+    bool cia_needs_reinstall;         /* AM refused: same or older version; the user decides */
+    char cia_path[FS_PATH_MAX];
+    uint64_t cia_title_id;
+    uint16_t cia_title_version;
+    uint64_t cia_size;
 } fs_app_rt;
 
 typedef struct {
@@ -97,6 +107,22 @@ void fs_app_set_self(fs_app *app, const char *argv0);
  * through the safe-write function and records it in state.json. Under dry_run nothing is renamed
  * and state.json is not written. */
 bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx);
+
+/* The app's CIA is part of this install (the release has one and it is offered). */
+bool fs_app_cia_offered(const fs_app *app, int i);
+
+/* Downloads the CIA to tmp/ (streamed, never in memory) and validates it, so the confirmation can show its title ID,
+ * version and size. False, with the reason in app->message, when it is not installable. Under dry_run too. */
+bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx);
+
+/* After fs_app_install_app: AM refused because that version (or a newer one) is installed. The user may
+ * confirm a reinstall (the installed copy is removed first: its system-save data would be lost) or not. */
+bool fs_app_cia_needs_reinstall(const fs_app *app, int i);
+bool fs_app_cia_reinstall(fs_app *app, int i);
+void fs_app_cia_discard(fs_app *app, int i); /* drops the downloaded CIA */
+
+/* Puts a line on the bottom of the screen (and in the log). */
+void fs_app_notice(fs_app *app, bool error, const char *msg);
 
 /* Switches the interface language and saves it in config.ini through the safe-write function
  * (the rewritten file must parse before it is written). The language changes even when saving

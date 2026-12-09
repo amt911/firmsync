@@ -652,6 +652,110 @@ static void test_install_confirm(void)
     CHECK_EQ_STR(lines[0], " ");
 }
 
+static void test_app_confirm_cia(void)
+{
+    char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    uint8_t sha[FS_SHA256_SIZE];
+    for (int i = 0; i < FS_SHA256_SIZE; i++)
+        sha[i] = (uint8_t)(0x10 + i);
+    /* a CIA from GitHub, both formats */
+    fs_ui_app_confirm c = {0};
+    c.update = false;
+    c.name = "Checkpoint";
+    c.tag = "v5.3.0";
+    c.path = "sdmc:/3ds/Checkpoint.3dsx";
+    c.site = "GitHub";
+    c.integrity = FS_UI_INTEGRITY_SHA256;
+    c.sha256 = sha;
+    c.has_cia = true;
+    c.title_id = 0x000400000BCFFF00ull;
+    c.title_version = 5168; /* 5<<10 | 3<<4 | 0 */
+    c.cia_size = 2646976;   /* 2.52 MiB: shown 2.5 MiB */
+    c.cia_integrity = FS_UI_INTEGRITY_SHA256;
+    c.cia_sha256 = sha;
+    int n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 6);
+    CHECK_EQ_STR(title, "Install Checkpoint?");
+    CHECK_EQ_STR(lines[0], "Checkpoint v5.3.0");
+    CHECK_EQ_STR(lines[1], "Path: sdmc:/3ds/Checkpoint.3dsx");
+    CHECK_EQ_STR(lines[2], "CIA: title 000400000bcfff00, version 5.3.0");
+    CHECK_EQ_STR(lines[3], "CIA size: 2.5 MiB; contents match their TMD hash");
+    CHECK_EQ_STR(lines[4], ".3dsx: SHA-256 from GitHub: 10111213…2c2d2e2f");
+    CHECK_EQ_STR(lines[5], "CIA: SHA-256 from GitHub: 10111213…2c2d2e2f");
+    /* CIA only, from a site that gives a size only; an update, in Spanish */
+    c.path = NULL;
+    c.update = true;
+    c.site = "Codeberg";
+    c.cia_integrity = FS_UI_INTEGRITY_SIZE;
+    c.cia_size = 1307584; /* 1.24 MiB */
+    n = fs_ui_build_app_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_STR(title, "¿Actualizar Checkpoint?");
+    CHECK_EQ_STR(lines[0], "Checkpoint v5.3.0");
+    CHECK_EQ_STR(lines[1], "CIA: título 000400000bcfff00, versión 5.3.0");
+    CHECK_EQ_STR(lines[2], "Tamaño del CIA: 1.2 MiB; el contenido coincide con el hash del TMD");
+    CHECK_EQ_STR(lines[3], "CIA: Codeberg: solo tamaño, sin suma de comprobación");
+    /* a .3dsx only: the old three lines, plus nothing */
+    c.has_cia = false;
+    c.integrity = FS_UI_INTEGRITY_SIZE;
+    c.path = "sdmc:/3ds/X.3dsx";
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 3);
+    CHECK_EQ_STR(lines[1], "Path: sdmc:/3ds/X.3dsx");
+    CHECK_EQ_STR(lines[2], "Codeberg: size only, no checksum");
+    /* sizes: under 1 MiB in KiB; TLS only line */
+    c.has_cia = true;
+    c.path = NULL;
+    c.cia_size = 524288 + 512; /* 512.5 KiB */
+    c.cia_integrity = FS_UI_INTEGRITY_TLS;
+    c.site = "GitLab";
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "CIA size: 512 KiB; contents match their TMD hash");
+    CHECK_EQ_STR(lines[3], "CIA: GitLab: no size or checksum, TLS only");
+    c.cia_size = 64u * 1024 * 1024;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "CIA size: 64.0 MiB; contents match their TMD hash");
+    c.cia_size = 0;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "CIA size: 0 KiB; contents match their TMD hash");
+    CHECK_EQ_INT(n, 4);
+    /* NULLs tolerated */
+    fs_ui_app_confirm z = {0};
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &z, title, 8, lines);
+    CHECK(n >= 1);
+    CHECK_EQ_STR(lines[0], " ");
+}
+
+static void test_reinstall_confirm(void)
+{
+    char title[48], lines[4][FS_UI_CONFIRM_LINE_MAX];
+    fs_ui_build_reinstall_confirm(FS_LANG_EN, "Checkpoint", 0x000400000BCFFF00ull, 5168, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "Reinstall Checkpoint?");
+    CHECK_EQ_STR(lines[0], "Title 000400000bcfff00 version 5.3.0 is already installed (or a newer one).");
+    CHECK_EQ_STR(lines[1], "To reinstall it, the installed copy is removed first.");
+    CHECK_EQ_STR(lines[2], "Data the app keeps in its system save would be lost.");
+    CHECK_EQ_STR(lines[3], "FirmSync does not delete tickets.");
+    fs_ui_build_reinstall_confirm(FS_LANG_ES, "Checkpoint", 0x000400000BCFFF00ull, 5168, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "¿Reinstalar Checkpoint?");
+    CHECK_EQ_STR(lines[0], "El título 000400000bcfff00 versión 5.3.0 ya está instalado (o uno más nuevo).");
+    CHECK_EQ_STR(lines[1], "Para reinstalarlo se quita antes la copia instalada.");
+    CHECK_EQ_STR(lines[2], "Los datos que la app guarda en su guardado de sistema se perderían.");
+    CHECK_EQ_STR(lines[3], "FirmSync no borra tickets.");
+    fs_ui_build_reinstall_confirm(FS_LANG_EN, NULL, 0, 0, title, 6, lines);
+    CHECK_EQ_STR(title, "Reins"); /* 6 bytes with the NUL */
+}
+
+static void test_app_format_label(void)
+{
+    char buf[24];
+    CHECK_EQ_STR(fs_ui_source_format_label("GitHub", false, true, buf, sizeof(buf)), "GitHub");
+    CHECK_EQ_STR(fs_ui_source_format_label("GitHub", true, false, buf, sizeof(buf)), "GitHub CIA");
+    CHECK_EQ_STR(fs_ui_source_format_label("GitHub", true, true, buf, sizeof(buf)), "GitHub 3DSX+CIA");
+    CHECK_EQ_STR(fs_ui_source_format_label("Universal-DB", true, true, buf, sizeof(buf)), "Universal-DB 3DSX+CIA");
+    CHECK_EQ_STR(fs_ui_source_format_label(NULL, true, true, buf, sizeof(buf)), "3DSX+CIA");
+    CHECK_EQ_STR(fs_ui_source_format_label("Universal-DB", true, true, buf, 12), "Universal-D"); /* cut to the buffer */
+}
+
 static void test_app_source_label(void)
 {
     fs_ui_view v = apps_view(FS_LANG_EN, 3);
@@ -690,6 +794,9 @@ int main(void)
     test_apps_notice();
     test_app_truncation();
     test_install_confirm();
+    test_app_confirm_cia();
+    test_reinstall_confirm();
+    test_app_format_label();
     test_app_source_label();
     return CHECK_DONE();
 }

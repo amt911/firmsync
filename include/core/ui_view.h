@@ -89,4 +89,32 @@ void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, co
                                  const char *site, fs_ui_integrity integrity, const uint8_t *sha256, char *title,
                                  size_t tcap, char lines[3][FS_UI_CONFIRM_LINE_MAX]);
 
+/* The confirmation for an app that has a CIA (alone, or with its .3dsx): up to FS_UI_CONFIRM_MAX_LINES lines.
+ * Returns how many are filled. `path` NULL = no .3dsx is written. The CIA lines show the title ID, the version
+ * (6/6/4 bits), the size and which checks it passed. */
+#define FS_UI_CONFIRM_MAX_LINES 6
+typedef struct {
+    bool update;
+    const char *name, *tag;
+    const char *path;          /* the .3dsx's, NULL for none */
+    const char *site;
+    fs_ui_integrity integrity; /* of the .3dsx */
+    const uint8_t *sha256;
+    bool has_cia;
+    uint64_t title_id;
+    uint16_t title_version;
+    uint64_t cia_size;
+    fs_ui_integrity cia_integrity;
+    const uint8_t *cia_sha256;
+} fs_ui_app_confirm;
+int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *title, size_t tcap,
+                            char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* The second question when AM says that version (or a newer one) is installed: four lines. */
+void fs_ui_build_reinstall_confirm(fs_lang lang, const char *name, uint64_t title_id, uint16_t title_version, char *title,
+                                   size_t tcap, char lines[4][FS_UI_CONFIRM_LINE_MAX]);
+
+/* "GitHub 3DSX+CIA": the source label with the formats the app installs, cut to n bytes (NULL source: just the formats). */
+const char *fs_ui_source_format_label(const char *source, bool cia, bool dsx, char *buf, size_t n);
+
 #endif
