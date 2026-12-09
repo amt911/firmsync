@@ -441,7 +441,13 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
         res->needs_reinstall = false;
         goto out;
     }
+#ifdef FIRMSYNC_FAKE_AM_REFUSAL
+    /* Emulator test build only: Azahar's AM reinstalls the same version without complaint, a console says 0xC8E083FC.
+     * Answers like the console for a first attempt (nothing is written); the retry after the second question is real. */
+    rc = req->delete_first ? AM_StartCiaInstall(MEDIATYPE_SD, &cia) : (Result)0xC8E083FC;
+#else
     rc = AM_StartCiaInstall(MEDIATYPE_SD, &cia);
+#endif
     if (R_FAILED(rc)) {
         am_fail(req, res, err, errlen, "AM_StartCiaInstall", rc);
         goto out;

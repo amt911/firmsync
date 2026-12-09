@@ -286,20 +286,22 @@ int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *titl
 }
 
 void fs_ui_build_reinstall_confirm(fs_lang lang, const char *name, uint64_t title_id, uint16_t title_version, char *title,
-                                   size_t tcap, char lines[4][FS_UI_CONFIRM_LINE_MAX])
+                                   size_t tcap, char lines[5][FS_UI_CONFIRM_LINE_MAX])
 {
     char tmp[512], ver[16], hex[17];
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "Reinstall %s?", "¿Reinstalar %s?"), name != NULL ? name : "");
     fs_ui_sanitize(tmp, title, tcap);
     fs_cia_title_hex(title_id, hex);
     fs_cia_version_text(title_version, ver, sizeof(ver));
-    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Title %s version %s is already installed (or a newer one).", "El título %s versión %s ya está instalado (o uno más nuevo)."), hex, ver);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Version %s (or a newer one) is already installed.", "La versión %s (o una más nueva) ya está instalada."), ver);
     fs_ui_sanitize(tmp, lines[0], FS_UI_CONFIRM_LINE_MAX);
-    fs_ui_sanitize(FS_TR(lang, "To reinstall it, the installed copy is removed first.", "Para reinstalarlo se quita antes la copia instalada."), lines[1],
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Title ID %s.", "ID del título %s."), hex);
+    fs_ui_sanitize(tmp, lines[1], FS_UI_CONFIRM_LINE_MAX);
+    fs_ui_sanitize(FS_TR(lang, "To reinstall it, the installed copy is removed first.", "Para reinstalarlo se quita antes la copia instalada."), lines[2],
                    FS_UI_CONFIRM_LINE_MAX);
     fs_ui_sanitize(FS_TR(lang, "Data the app keeps in its system save would be lost.", "Los datos que la app guarda en su guardado de sistema se perderían."),
-                   lines[2], FS_UI_CONFIRM_LINE_MAX);
-    fs_ui_sanitize(FS_TR(lang, "FirmSync does not delete tickets.", "FirmSync no borra tickets."), lines[3], FS_UI_CONFIRM_LINE_MAX);
+                   lines[3], FS_UI_CONFIRM_LINE_MAX);
+    fs_ui_sanitize(FS_TR(lang, "FirmSync does not delete tickets.", "FirmSync no borra tickets."), lines[4], FS_UI_CONFIRM_LINE_MAX);
 }
 
 const char *fs_ui_source_format_label(const char *source, bool cia, bool dsx, char *buf, size_t n)

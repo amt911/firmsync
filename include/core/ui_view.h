@@ -110,9 +110,9 @@ typedef struct {
 int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *title, size_t tcap,
                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
-/* The second question when AM says that version (or a newer one) is installed: four lines. */
+/* The second question when AM says that version (or a newer one) is installed: five lines. */
 void fs_ui_build_reinstall_confirm(fs_lang lang, const char *name, uint64_t title_id, uint16_t title_version, char *title,
-                                   size_t tcap, char lines[4][FS_UI_CONFIRM_LINE_MAX]);
+                                   size_t tcap, char lines[5][FS_UI_CONFIRM_LINE_MAX]);
 
 /* "GitHub 3DSX+CIA": the source label with the formats the app installs, cut to n bytes (NULL source: just the formats). */
 const char *fs_ui_source_format_label(const char *source, bool cia, bool dsx, char *buf, size_t n);

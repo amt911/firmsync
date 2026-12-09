@@ -453,11 +453,11 @@ static void ui_ask_reinstall(session *s, int i)
 {
     const fs_app_entry_t *e = &s->app->cfg.apps[i];
     const fs_app_rt *rt = &s->app->apps[i];
-    char title[48], lines[4][FS_UI_CONFIRM_LINE_MAX];
-    const char *shown[4] = {lines[0], lines[1], lines[2], lines[3]};
+    char title[48], lines[5][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[5] = {lines[0], lines[1], lines[2], lines[3], lines[4]};
     fs_ui_build_reinstall_confirm(s->app->lang, e->name, rt->cia_title_id, rt->cia_title_version, title, sizeof(title), lines);
     build_model(s);
-    if (fs_ui_confirm(s->ui, &s->model, title, shown, 4, true)) {
+    if (fs_ui_confirm(s->ui, &s->model, title, shown, 5, true)) {
         begin_busy(s, FS_TR(s->app->lang, "Reinstalling. Do not turn off the console.", "Reinstalando. No apagues la consola."), -1);
         fs_app_cia_reinstall(s->app, i);
         end_busy(s);
