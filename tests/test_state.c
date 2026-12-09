@@ -167,6 +167,51 @@ static const char *apps_json(const char *entries)
     return buf;
 }
 
+static void test_app_updated_and_sources(void)
+{
+    static fs_state_t a2, b2;
+    fs_state_init(&a2);
+    uint8_t h[FS_SHA256_SIZE];
+    memset(h, 0x41, sizeof(h));
+    CHECK(fs_state_set_app_updated(&a2, "sdmc:/3ds/Checkpoint.3dsx", "https://db.universal-team.net/3ds/checkpoint", "v5.3.0",
+                                   "2026-10-13T19:22:44Z", h));
+    CHECK(fs_state_set_app(&a2, "sdmc:/3ds/NetPass.3dsx", "https://gitlab.com/3ds-netpass/netpass", "v2.1.4", h));
+    CHECK(fs_state_set_app(&a2, "sdmc:/3ds/CtrAlarmo.3dsx", "https://codeberg.org/FelixHomebrew/CtrAlarmo", "1.1.0", h));
+    CHECK_EQ_STR(a2.apps[0].updated, "2026-10-13T19:22:44Z");
+    CHECK_EQ_STR(a2.apps[1].updated, "");
+    char *json = fs_state_serialize(&a2);
+    CHECK(json != NULL);
+    if (json) {
+        CHECK(strstr(json, "\"updated\":\t\"2026-10-13T19:22:44Z\"") != NULL);
+        CHECK(strstr(json, "\"https://gitlab.com/3ds-netpass/netpass\"") != NULL);
+        /* records without a date write no "updated" key: old files stay as they were */
+        const char *first = strstr(json, "updated");
+        CHECK(first != NULL && strstr(first + 1, "updated") == NULL);
+        CHECK(parse(json, &b2));
+        CHECK_EQ_MEM(&a2, &b2, sizeof(a2));
+        free(json);
+    }
+    /* an existing record without "updated" still loads (the field is optional) */
+    CHECK(parse(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX "}"), &b2));
+    CHECK_EQ_STR(b2.apps[0].updated, "");
+    CHECK(parse(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"https://codeberg.org/a/b\", \"tag\": \"v1\", "
+                          "\"updated\": \"2024-06-18T00:21:50Z\", \"sha256\": " HX "}"), &b2));
+    CHECK_EQ_STR(b2.apps[0].repo, "https://codeberg.org/a/b");
+    CHECK_EQ_STR(b2.apps[0].updated, "2024-06-18T00:21:50Z");
+    /* what does not load back is refused */
+    expect_reject(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"updated\": 5, \"sha256\": " HX "}"), "updated not text");
+    expect_reject(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", "
+                            "\"updated\": \"2024-06-18T00:21:50Z-and-more-and-more-and-more\", \"sha256\": " HX "}"), "updated too long");
+    expect_reject(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"updated\": \"x\", \"updated\": \"y\", "
+                            "\"sha256\": " HX "}"), "updated twice");
+    expect_reject(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"https://evil.example/a/b\", \"tag\": \"v1\", \"sha256\": " HX "}"), "other host");
+    expect_reject(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"http://codeberg.org/a/b\", \"tag\": \"v1\", \"sha256\": " HX "}"), "http");
+    CHECK(!fs_state_set_app(&a2, "sdmc:/3ds/Z.3dsx", "https://evil.example/a/b", "v1", h));
+    CHECK(!fs_state_set_app(&a2, "sdmc:/3ds/Z.3dsx", "http://gitlab.com/a/b", "v1", h));
+    CHECK(!fs_state_set_app_updated(&a2, "sdmc:/3ds/Z.3dsx", "a/b", "v1", "2024-06-18T00:21:50Z-and-more-and-more-and-more", h));
+    CHECK(fs_state_set_app_updated(&a2, "sdmc:/3ds/Z.3dsx", "a/b", "v1", NULL, h)); /* NULL = no date */
+}
+
 static void test_apps(void)
 {
     sample(&a);
@@ -307,6 +352,7 @@ int main(void)
     test_rejects();
     test_lookup();
     test_apps();
+    test_app_updated_and_sources();
     test_prune_apps();
     test_app_rejects();
     test_messages();

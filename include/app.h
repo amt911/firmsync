@@ -70,7 +70,7 @@ typedef struct {
     bool message_is_error;
     bool state_ok;         /* state.json absent or parsed; false = unreadable: never written */
     fs_state_t state;      /* state.json: what FirmSync installed (empty when missing or broken) */
-    char apps_error[288];  /* why apps.ini was not loaded, "" = loaded or absent */
+    char apps_error[448];  /* why apps.ini was not loaded, "" = loaded or absent */
     fs_app_rt apps[FS_APPS_MAX]; /* parallel to cfg.apps[0..napps-1] */
 } fs_app;
 

@@ -8,6 +8,7 @@
 #include "core/github.h"
 #include "core/i18n.h"
 #include "core/paths.h"
+#include "core/source.h"
 
 #define FS_APPS_MAX 16     /* sections of apps.ini */
 #define FS_APP_NAME_MAX 25 /* bytes including the NUL */
@@ -17,7 +18,8 @@
 typedef struct {
     char name[FS_APP_NAME_MAX];     /* the section name; shown on screen */
     bool enabled;
-    char repo[FS_REPO_MAX];         /* "owner/name" */
+    char repo[FS_REPO_MAX];         /* canonical: "owner/name" (GitHub) or the project address (fs_source_canonical) */
+    fs_source_t source;             /* what `repo` says: which site and which project */
     char asset[FS_ASSET_NAME_MAX];  /* asset name pattern, ends in .3dsx; default "*.3dsx" */
     char path[FS_PATH_MAX];         /* sdmc:/....3dsx; default sdmc:/3ds/<name>.3dsx */
 } fs_app_entry_t;
@@ -51,7 +53,7 @@ typedef struct {
 
 typedef struct {
     int line; /* 1-based; 0 for checks over the whole file */
-    char message[200];
+    char message[400]; /* a bad repo lists the supported forms */
 } fs_config_error_t;
 
 void fs_config_defaults(fs_config_t *cfg);

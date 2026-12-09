@@ -137,16 +137,23 @@ static bool read_apps(const cJSON *obj, fs_state_t *st, fs_lang lang, char *err,
             return fail(err, errlen, FS_TR(lang, "apps: %s is not an object", "apps: %s no es un objeto"), path);
         }
         fs_app_record_t *r = &st->apps[st->napps];
-        bool seen_repo = false, seen_tag = false, seen_hash = false;
+        bool seen_repo = false, seen_tag = false, seen_hash = false, seen_updated = false;
         for (const cJSON *item = entry->child; item != NULL; item = item->next) {
             const char *key = item->string;
             const char *v = cJSON_IsString(item) ? item->valuestring : NULL;
             if (strcmp(key, "repo") == 0 && !seen_repo) {
                 seen_repo = true;
-                if (!fs_github_repo_valid(v)) {
+                fs_source_t src;
+                if (v == NULL || !fs_source_parse(v, lang, &src, NULL, 0) || strlen(v) >= FS_REPO_MAX) {
                     return fail(err, errlen, FS_TR(lang, "apps: %s: invalid repo", "apps: %s: repo no válido"), path);
                 }
-                strcpy(r->repo, v); /* fits: the check bounds it to FS_REPO_MAX - 1 */
+                strcpy(r->repo, v); /* fits: bounded just above */
+            } else if (strcmp(key, "updated") == 0 && !seen_updated) {
+                seen_updated = true;
+                if (v == NULL || strlen(v) >= FS_UPDATED_MAX) {
+                    return fail(err, errlen, FS_TR(lang, "apps: %s: updated is not a short text", "apps: %s: updated no es un texto corto"), path);
+                }
+                strcpy(r->updated, v);
             } else if (strcmp(key, "tag") == 0 && !seen_tag) {
                 seen_tag = true;
                 if (v == NULL || strlen(v) >= FS_STATE_TAG_MAX) {
@@ -276,7 +283,9 @@ char *fs_state_serialize(const fs_state_t *st)
         fs_sha256_to_hex(r->sha256, hex);
         cJSON *entry = cJSON_AddObjectToObject(apps, r->path);
         ok = entry != NULL && cJSON_AddStringToObject(entry, "repo", r->repo) != NULL &&
-             cJSON_AddStringToObject(entry, "tag", r->tag) != NULL && cJSON_AddStringToObject(entry, "sha256", hex) != NULL;
+             cJSON_AddStringToObject(entry, "tag", r->tag) != NULL &&
+             (r->updated[0] == '\0' || cJSON_AddStringToObject(entry, "updated", r->updated) != NULL) &&
+             cJSON_AddStringToObject(entry, "sha256", hex) != NULL;
     }
 
     char *text = ok ? cJSON_Print(root) : NULL;
@@ -304,10 +313,15 @@ const fs_app_record_t *fs_state_find_app(const fs_state_t *st, const char *path)
     return NULL;
 }
 
-bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const char *tag,
-                      const uint8_t sha256[FS_SHA256_SIZE])
+bool fs_state_set_app_updated(fs_state_t *st, const char *path, const char *repo, const char *tag, const char *updated,
+                              const uint8_t sha256[FS_SHA256_SIZE])
 {
-    if (!app_path_ok(path) || !fs_github_repo_valid(repo) || strlen(tag) >= FS_STATE_TAG_MAX) {
+    fs_source_t src;
+    if (updated == NULL) {
+        updated = "";
+    }
+    if (!app_path_ok(path) || strlen(repo) >= FS_REPO_MAX || !fs_source_parse(repo, FS_LANG_EN, &src, NULL, 0) ||
+        strlen(tag) >= FS_STATE_TAG_MAX || strlen(updated) >= FS_UPDATED_MAX) {
         return false;
     }
     fs_app_record_t *r = (fs_app_record_t *)fs_state_find_app(st, path);
@@ -321,8 +335,15 @@ bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const 
     strcpy(r->path, path);
     strcpy(r->repo, repo);
     strcpy(r->tag, tag);
+    strcpy(r->updated, updated);
     memcpy(r->sha256, sha256, FS_SHA256_SIZE);
     return true;
+}
+
+bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const char *tag,
+                      const uint8_t sha256[FS_SHA256_SIZE])
+{
+    return fs_state_set_app_updated(st, path, repo, tag, NULL, sha256);
 }
 
 void fs_state_prune_apps(fs_state_t *st, const fs_config_t *cfg)

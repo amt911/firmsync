@@ -397,6 +397,42 @@ static void test_app_destination_recheck(void)
     CHECK(!fs_config_check_app_destination(&cfg, 2, FS_LANG_EN, &err)); /* out of range */
 }
 
+/* repo = the address of the project page, for each source */
+static void test_app_sources(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse_apps("[CtrAlarmo]\nrepo = https://codeberg.org/FelixHomebrew/CtrAlarmo\n"
+                     "[NetPass]\nrepo = https://gitlab.com/3ds-netpass/netpass\nasset = netpass.3dsx\n"
+                     "[Checkpoint]\nrepo = https://db.universal-team.net/3ds/checkpoint\n"
+                     "[Anemone3DS]\nrepo = astronautlevel2/Anemone3DS\n",
+                     &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, 4);
+    CHECK_EQ_INT(cfg.apps[0].source.kind, FS_SRC_CODEBERG);
+    CHECK_EQ_STR(cfg.apps[0].source.path, "FelixHomebrew/CtrAlarmo");
+    CHECK_EQ_STR(cfg.apps[0].repo, "https://codeberg.org/FelixHomebrew/CtrAlarmo");
+    CHECK_EQ_INT(cfg.apps[1].source.kind, FS_SRC_GITLAB);
+    CHECK_EQ_STR(cfg.apps[1].source.path, "3ds-netpass/netpass");
+    CHECK_EQ_INT(cfg.apps[2].source.kind, FS_SRC_UDB);
+    CHECK_EQ_STR(cfg.apps[2].source.path, "checkpoint");
+    CHECK_EQ_STR(cfg.apps[2].repo, "https://db.universal-team.net/3ds/checkpoint");
+    CHECK_EQ_INT(cfg.apps[3].source.kind, FS_SRC_GITHUB);
+    CHECK_EQ_STR(cfg.apps[3].repo, "astronautlevel2/Anemone3DS");
+    /* the default file name still comes from the section name */
+    CHECK_EQ_STR(cfg.apps[1].path, "sdmc:/3ds/NetPass.3dsx");
+    CHECK(parse_apps("[A]\nrepo = https://github.com/a/b\n", &cfg, &err)); /* the address of the project page */
+    CHECK_EQ_STR(cfg.apps[0].repo, "a/b");
+    CHECK_EQ_INT(cfg.apps[0].source.kind, FS_SRC_GITHUB);
+    CHECK_EQ_STR(cfg.apps[0].source.path, "a/b");
+
+    /* everything else is refused, and the message lists the forms */
+    expect_apps_error("[A]\nrepo = http://codeberg.org/a/b\n", 2, "https://gitlab.com/");
+    expect_apps_error("[A]\nrepo = https://example.com/a/b\n", 2, "https://db.universal-team.net/3ds/");
+    expect_apps_error("[A]\nrepo = https://gitlab.com/a\n", 2, "owner/name");
+    expect_apps_error("[A]\nrepo = https://github.com/a/b?x=1\n", 2, "repo");
+    expect_apps_error("[A]\nrepo = https://db.universal-team.net/ds/x\n", 2, "https://codeberg.org/");
+}
+
 static void test_apps(void)
 {
     static fs_config_t cfg, defaults;
@@ -499,7 +535,8 @@ static void test_app_errors(void)
     expect_apps_error("[A]\nrepo = astronautlevel2\n", 2, "repo");
     expect_apps_error("[A]\nrepo = a/b/c\n", 2, "repo");
     expect_apps_error("[A]\nrepo = ../x\n", 2, "repo");
-    expect_apps_error("[A]\nrepo = https://github.com/a/b\n", 2, "repo");
+    expect_apps_error("[A]\nrepo = https://github.com/a/b/\n", 2, "repo"); /* no trailing slash in the table */
+    expect_apps_error("[A]\nrepo = https://github.com/a\n", 2, "repo");
     expect_apps_error(anemone_plus("asset = Anemone3DS.cia\n"), 3, ".3dsx");
     expect_apps_error(anemone_plus("asset = *\n"), 3, ".3dsx");
     expect_apps_error(anemone_plus("asset = a/b.3dsx\n"), 3, "asset");
@@ -553,9 +590,11 @@ static void test_app_messages(void)
     const char *text = "[A]\nrepo = astronautlevel2\n";
     fs_config_defaults(&cfg);
     CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_EN, &cfg, &err));
-    CHECK_EQ_STR(err.message, "[A] repo = astronautlevel2: must be owner/name, as in the GitHub address");
+    CHECK_EQ_STR(err.message, "[A] repo: astronautlevel2 is not a supported address. Use owner/name or https://github.com/owner/name (GitHub), "
+                 "https://codeberg.org/owner/name, https://gitlab.com/group/name or https://db.universal-team.net/3ds/<name>");
     CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_ES, &cfg, &err));
-    CHECK_EQ_STR(err.message, "[A] repo = astronautlevel2: tiene que ser propietario/nombre, como en la dirección de GitHub");
+    CHECK_EQ_STR(err.message, "[A] repo: astronautlevel2 no es una dirección admitida. Usa propietario/nombre o https://github.com/propietario/nombre (GitHub), "
+                 "https://codeberg.org/propietario/nombre, https://gitlab.com/grupo/nombre o https://db.universal-team.net/3ds/<nombre>");
     text = "[A]\nasset = a.3dsx\n";
     CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_EN, &cfg, &err));
     CHECK_EQ_STR(err.message, "[A]: missing repo");
@@ -610,6 +649,7 @@ int main(void)
     test_set_language();
     test_failure_leaves_nothing_enabled();
     test_apps();
+    test_app_sources();
     test_app_destination_recheck();
     test_app_errors();
     test_app_destination_conflicts();
