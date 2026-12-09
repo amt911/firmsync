@@ -33,6 +33,41 @@ const char *fs_ui_text(int lang, int id)
     return TABLE[id][lang == 1 ? 1 : 0];
 }
 
+/* Length (1-4) of the well-formed UTF-8 sequence at s, or 0 if there is none (lone continuation
+ * byte, bytes 0xC0/0xC1/0xF5+, overlong forms, surrogates, > U+10FFFF, truncated, or a byte that
+ * is not a continuation inside the sequence). */
+static size_t utf8_seq_len(const char *s)
+{
+    unsigned char c = (unsigned char)s[0];
+    size_t len;
+    unsigned char lo = 0x80, hi = 0xBF; /* allowed range of the second byte */
+    if (c < 0x80)
+        return 1;
+    if (c < 0xC2 || c > 0xF4)
+        return 0;
+    if (c < 0xE0) {
+        len = 2;
+    } else if (c < 0xF0) {
+        len = 3;
+        if (c == 0xE0)
+            lo = 0xA0; /* no overlong */
+        if (c == 0xED)
+            hi = 0x9F; /* no surrogates */
+    } else {
+        len = 4;
+        if (c == 0xF0)
+            lo = 0x90;
+        if (c == 0xF4)
+            hi = 0x8F;
+    }
+    for (size_t k = 1; k < len; k++) {
+        unsigned char b = (unsigned char)s[k]; /* a NUL fails the range test: truncated */
+        if (k == 1 ? (b < lo || b > hi) : (b & 0xC0) != 0x80)
+            return 0;
+    }
+    return len;
+}
+
 size_t fs_ui_sanitize(const char *in, char *out, size_t cap)
 {
     size_t n = 0;
@@ -41,30 +76,25 @@ size_t fs_ui_sanitize(const char *in, char *out, size_t cap)
     if (in == NULL)
         in = "";
     for (size_t i = 0; in[i] != '\0';) {
-        unsigned char c = (unsigned char)in[i];
-        size_t len = 1;
-        if (c >= 0xF0)
-            len = 4;
-        else if (c >= 0xE0)
-            len = 3;
-        else if (c >= 0xC0)
-            len = 2;
-        if (len == 1) {
+        size_t len = utf8_seq_len(in + i);
+        if (len == 0) { /* invalid or truncated: the offending byte becomes a space */
+            if (n + 1 >= cap)
+                break;
+            out[n++] = ' ';
+            i++;
+        } else if (len == 1) {
+            unsigned char c = (unsigned char)in[i];
             if (n + 1 >= cap)
                 break;
             out[n++] = (c < 0x20 || c == 0x7F) ? ' ' : (char)c;
             i++;
-            continue;
+        } else {
+            if (n + len >= cap)
+                break;
+            memcpy(out + n, in + i, len);
+            n += len;
+            i += len;
         }
-        /* multi-byte: copy whole, if all its bytes exist and fit */
-        size_t avail = 0;
-        while (avail < len && in[i + avail] != '\0')
-            avail++;
-        if (avail < len || n + len >= cap)
-            break;
-        memcpy(out + n, in + i, len);
-        n += len;
-        i += len;
     }
     out[n] = '\0';
     return n;

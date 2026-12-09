@@ -80,6 +80,44 @@ static void test_sanitize_cuts_on_boundary(void)
     CHECK_EQ_STR(out2, "");
 }
 
+static void san(const char *in, const char *expected)
+{
+    char out[32];
+    size_t n = fs_ui_sanitize(in, out, sizeof(out));
+    CHECK_EQ_STR(out, expected);
+    CHECK_EQ_INT(n, strlen(expected));
+}
+
+static void test_sanitize_invalid_utf8(void)
+{
+    san("\xC3\n", "  ");                  /* lead + control byte: the newline must not pass */
+    san("\xE2\x82\n", "   ");             /* control byte inside a 3-byte sequence */
+    san("\xF0\x9F\x98\t", "    ");        /* ... and inside a 4-byte one */
+    san("a\xC3", "a ");                    /* truncated at the end */
+    san("a\xE2\x82", "a  ");
+    san("a\xF0\x9F\x98", "a   ");
+    san("\x80", " ");                      /* lone continuation bytes */
+    san("\xBF", " ");
+    san("a\x80\x80" "b", "a  b");
+    san("\xF8\x88\x80\x80\x80", "     "); /* 5-byte form, never valid */
+    san("\xFC\x84\x80\x80\x80\x80", "      ");
+    san("\xFF", " ");
+    san("\xFE", " ");
+    san("\xC0\xAF", "  ");                /* overlong '/' */
+    san("\xC1\xBF", "  ");
+    san("\xE0\x80\x80", "   ");          /* overlong 3-byte */
+    san("\xF0\x80\x80\x80", "    ");     /* overlong 4-byte */
+    san("\xED\xA0\x80", "   ");          /* UTF-16 surrogate */
+    san("\xF4\x90\x80\x80", "    ");     /* above U+10FFFF */
+    san("\xF5\x80\x80\x80", "    ");
+    /* valid sequences still pass untouched */
+    san("\xC2\x80", "\xC2\x80");           /* U+0080, shortest 2-byte */
+    san("\xE2\x82\xAC", "\xE2\x82\xAC");  /* euro */
+    san("\xF0\x9F\x98\x80", "\xF0\x9F\x98\x80");
+    san("\xF4\x8F\xBF\xBF", "\xF4\x8F\xBF\xBF"); /* U+10FFFF */
+    san("\xEF\xBF\xBD", "\xEF\xBF\xBD");
+}
+
 static void test_pop(void)
 {
     char s[16] = "aé€";
@@ -100,6 +138,7 @@ int main(void)
     test_format_strings();
     test_sanitize();
     test_sanitize_cuts_on_boundary();
+    test_sanitize_invalid_utf8();
     test_pop();
     return CHECK_DONE();
 }

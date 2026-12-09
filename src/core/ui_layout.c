@@ -30,7 +30,9 @@ fs_ui_rect fs_ui_confirm_panel_rect(void)
 
 fs_ui_rect fs_ui_confirm_button_rect(bool yes)
 {
-    fs_ui_rect r = {yes ? 18 : 166, 186, 136, 40}; /* below the action grid (ends at y = 182) */
+    /* Below the action grid (ends at y = 182). These overlap the EN/ES chip rectangle, which the
+     * confirm screen neither draws nor hit-tests (pinned by test_confirm_ignores_chip_and_r). */
+    fs_ui_rect r = {yes ? 18 : 166, 186, 136, 40};
     return r;
 }
 
@@ -97,6 +99,7 @@ void fs_ui_confirm_init(fs_ui_confirm_state *s)
     s->released = false;
     s->was_touched = false;
     s->begin_region = 0;
+    s->begin_armed = false;
     s->last_x = 0;
     s->last_y = 0;
 }
@@ -135,6 +138,7 @@ fs_ui_confirm_result fs_ui_confirm_step(fs_ui_confirm_state *s, uint32_t keys_do
         if (!s->was_touched) {
             /* A touch already down when the dialog opened is not a press on a button. */
             s->begin_region = first ? 0 : region_at(touch_x, touch_y);
+            s->begin_armed = fs_ui_confirm_armed(s);
         }
         s->last_x = touch_x;
         s->last_y = touch_y;
@@ -142,7 +146,8 @@ fs_ui_confirm_result fs_ui_confirm_step(fs_ui_confirm_state *s, uint32_t keys_do
         int end_region = region_at(s->last_x, s->last_y);
         if (s->begin_region == 2 && end_region == 2)
             result = FS_UI_CONFIRM_NO;
-        else if (s->begin_region == 1 && end_region == 1 && fs_ui_confirm_armed(s))
+        else if (s->begin_region == 1 && end_region == 1 && s->begin_armed &&
+                 fs_ui_confirm_armed(s))
             result = FS_UI_CONFIRM_YES;
         s->begin_region = 0;
     }

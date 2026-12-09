@@ -63,6 +63,7 @@ typedef struct {
     bool released;    /* all keys were up at some step since open / resume */
     bool was_touched; /* touch state of the previous step */
     int begin_region; /* where the current touch began: 0 none/ignored, 1 yes, 2 no */
+    bool begin_armed; /* the dialog was already armed when that touch began (Yes needs it) */
     int last_x, last_y;
 } fs_ui_confirm_state;
 

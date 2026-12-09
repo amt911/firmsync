@@ -155,3 +155,14 @@ keys released once; touch acts on release if it began inside Yes; the guard rest
 **Why it isn't obvious.** `hidKeysDown()` alone looks safe, but KEY_TOUCH and held keys carry over.
 
 Found: 2026-12-09 · area: ui
+
+### "All keys released" must ignore sticks, C-stick and ZL/ZR
+
+**Symptom (review).** `hidKeysHeld()` reports analog-stick tilt as key bits (`KEY_CPAD_*`, and on the
+New 3DS `KEY_CSTICK_*`, `KEY_ZL`, `KEY_ZR`). A drifting stick would keep the confirm dialog's guard from
+ever arming.
+**Fix.** `fs_ui_confirm` masks those bits (`CONFIRM_IGNORED_KEYS` in `src/ui.c`); none can confirm.
+Related: `fs_ui_sanitize` now validates UTF-8 continuation bytes, so a lead byte can no longer smuggle a
+control character (e.g. `"\xC3\n"`) past the "control characters become spaces" rule.
+
+Found: 2026-12-09 · area: ui

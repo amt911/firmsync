@@ -96,13 +96,22 @@ static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 co
         scale *= k < 0.6f ? 0.6f : k;
         w = measure(ui, b, scale);
         if (w > maxw) {
-            snprintf(e, sizeof(e), "\xE2\x80\xA6");
-            while (fs_ui_utf8_pop(b)) {
-                snprintf(e, sizeof(e), "%s\xE2\x80\xA6", b);
+            /* Longest prefix (cut on a UTF-8 boundary) whose width with "…" fits: binary search
+             * over the character boundaries, ~8 measurements instead of one per character. */
+            size_t cuts[TEXT_MAX], nc = 0, len = strlen(b);
+            for (size_t i = 0; i < len; i++)
+                if (((unsigned char)b[i] & 0xC0) != 0x80)
+                    cuts[nc++] = i;
+            size_t lo = 0, hi = nc; /* characters kept; 0 is accepted without measuring */
+            while (lo < hi) {
+                size_t mid = (lo + hi + 1) / 2;
+                snprintf(e, sizeof(e), "%.*s\xE2\x80\xA6", (int)(mid < nc ? cuts[mid] : len), b);
                 if (measure(ui, e, scale) <= maxw)
-                    break;
-                snprintf(e, sizeof(e), "\xE2\x80\xA6");
+                    lo = mid;
+                else
+                    hi = mid - 1;
             }
+            snprintf(e, sizeof(e), "%.*s\xE2\x80\xA6", (int)(lo < nc ? cuts[lo] : len), b);
             shown = e;
         }
     }
@@ -268,14 +277,14 @@ static const struct {
     {FS_STR_BTN_GM9_1, FS_STR_BTN_GM9_2, "L", C_BTN_L},
 };
 
-/* Bottom bar: SELECT / language chip (also R) / START. `log_label` replaces the SELECT text. */
+/* Bottom bar: SELECT / language chip (also R) / START. `left` replaces the SELECT text; right == NULL hides the chip. */
 static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, const char *right)
 {
     C2D_DrawRectSolid(0, 208, 0.0f, FS_UI_BOTTOM_W, 32, C_HEADER);
     text(ui, left, 12, 224, 10, C_MUTED, ALIGN_LEFT, false, 100);
-    text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 100);
     if (right == NULL)
         return;
+    text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 100);
     fs_ui_rect c = fs_ui_lang_chip_rect();
     rrect_outline((float)c.x, (float)c.y, (float)c.w, (float)c.h, 13, C_DISABLED, C_CARD_LINE, 1);
     for (int i = 0; i < 2; i++) {
@@ -419,8 +428,11 @@ fs_ui_action fs_ui_poll(const fs_ui_model *m, uint32_t keys_down, bool touched, 
                              touch_y);
 }
 
-/* Circle-pad tilt must not block the "all keys released" guard (a drifting stick would). */
-#define CONFIRM_IGNORED_KEYS (KEY_CPAD_UP | KEY_CPAD_DOWN | KEY_CPAD_LEFT | KEY_CPAD_RIGHT)
+/* Analog sticks (circle pad, New 3DS C-stick) and ZL/ZR must not block the "all keys released"
+ * guard: a drifting stick would keep Yes from ever arming. None of them can confirm. */
+#define CONFIRM_IGNORED_KEYS                                                                 \
+    (KEY_CPAD_UP | KEY_CPAD_DOWN | KEY_CPAD_LEFT | KEY_CPAD_RIGHT | KEY_CSTICK_UP |          \
+     KEY_CSTICK_DOWN | KEY_CSTICK_LEFT | KEY_CSTICK_RIGHT | KEY_ZL | KEY_ZR)
 
 static void on_apt_hook(APT_HookType hook, void *param)
 {

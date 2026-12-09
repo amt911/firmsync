@@ -355,6 +355,72 @@ static void test_confirm_touch(void)
     CHECK_EQ_INT(r, FS_UI_CONFIRM_YES);
 }
 
+/* A touch that began in Yes before the dialog was armed, held past arming and released in Yes. */
+static void test_confirm_touch_begun_before_armed(void)
+{
+    fs_ui_rect yes = fs_ui_confirm_button_rect(true);
+    int yx = yes.x + yes.w / 2, yy = yes.y + yes.h / 2;
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    idle(&s, 5);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, yx, yy), FS_UI_CONFIRM_NONE);
+    for (int i = 0; i < 60; i++)
+        CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, FS_UI_KEY_TOUCH, true, yx, yy), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE); /* release in Yes */
+    /* the next, deliberate tap works */
+    idle(&s, 1);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, yx, yy), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_YES);
+}
+
+/* Only a touch is held from the moment the dialog opens (nothing else): Yes must not arm. */
+static void test_confirm_touch_held_from_open_blocks_arming(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    for (int i = 0; i < 40; i++)
+        CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, FS_UI_KEY_TOUCH, true, 5, 5), FS_UI_CONFIRM_NONE);
+    CHECK(!fs_ui_confirm_armed(&s));
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A | FS_UI_KEY_TOUCH, true, 5, 5), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE); /* lifted */
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_YES);
+}
+
+/* Exact arm frame, hand-written: 29 steps are not enough, 30 are. */
+static void test_confirm_arm_boundary(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    for (int i = 0; i < 29; i++)
+        fs_ui_confirm_step(&s, 0, 0, false, 0, 0);
+    CHECK(!fs_ui_confirm_armed(&s));
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_NONE);
+    fs_ui_confirm_init(&s);
+    for (int i = 0; i < 30; i++)
+        fs_ui_confirm_step(&s, 0, 0, false, 0, 0);
+    CHECK(fs_ui_confirm_armed(&s));
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_YES);
+    CHECK_EQ_INT(FS_UI_CONFIRM_ARM_FRAMES, 30);
+}
+
+/* The Yes/No buttons overlap the EN/ES chip rectangle, which the confirm screen neither draws nor
+ * hit-tests: the state machine must ignore the chip area and R. */
+static void test_confirm_ignores_chip_and_r(void)
+{
+    fs_ui_rect chip = fs_ui_lang_chip_rect();
+    fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
+    int cx = (yes.x + yes.w + no.x) / 2, cy = chip.y + chip.h - 2; /* chip area outside both buttons */
+    CHECK(fs_ui_rect_contains(chip, cx, cy));
+    CHECK(!fs_ui_rect_contains(yes, cx, cy) && !fs_ui_rect_contains(no, cx, cy));
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, cx, cy), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_R, FS_UI_KEY_R, false, 0, 0), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE);
+}
+
 int main(void)
 {
     test_grid_inside_screen_and_disjoint();
@@ -378,5 +444,9 @@ int main(void)
     test_confirm_held_a_at_open();
     test_confirm_resume_with_a_held();
     test_confirm_touch();
+    test_confirm_touch_begun_before_armed();
+    test_confirm_touch_held_from_open_blocks_arming();
+    test_confirm_arm_boundary();
+    test_confirm_ignores_chip_and_r();
     return CHECK_DONE();
 }
