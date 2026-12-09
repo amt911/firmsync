@@ -28,6 +28,11 @@ fs_path_result fs_path_check_relative(const char *rel);
 /* Case-insensitive (ASCII) suffix test, e.g. fs_path_has_suffix(p, ".firm"). */
 bool fs_path_has_suffix(const char *path, const char *suffix);
 
+/* FAT names are case-insensitive: equal ignoring ASCII case. */
+bool fs_path_same(const char *a, const char *b);
+/* `path` is strictly inside `folder` (folder has no trailing '/'), ignoring ASCII case. */
+bool fs_path_inside(const char *path, const char *folder);
+
 const char *fs_path_result_message(fs_path_result r, fs_lang lang);
 
 #endif

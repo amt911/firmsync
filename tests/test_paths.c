@@ -173,11 +173,25 @@ static void test_suffix_and_messages(void)
     CHECK_EQ_STR(fs_path_result_message(FS_PATH_NOT_SD, FS_LANG_ES), "Las rutas de la SD tienen que empezar por sdmc:/");
 }
 
+static void test_same_inside(void)
+{
+    CHECK(fs_path_same("sdmc:/Boot.Firm", "sdmc:/boot.firm"));
+    CHECK(!fs_path_same("sdmc:/boot.firm", "sdmc:/boot.firm2"));
+    CHECK(!fs_path_same("sdmc:/boot.firm2", "sdmc:/boot.firm"));
+    CHECK(fs_path_same("", ""));
+    CHECK(fs_path_inside("sdmc:/3ds/FirmSync/tmp/x", "sdmc:/3ds/firmsync"));
+    CHECK(!fs_path_inside("sdmc:/3ds/firmsync", "sdmc:/3ds/firmsync")); /* strictly inside */
+    CHECK(!fs_path_inside("sdmc:/3ds/firmsync2/x", "sdmc:/3ds/firmsync")); /* a folder that only starts like it */
+    CHECK(!fs_path_inside("sdmc:/3ds", "sdmc:/3ds/firmsync"));
+    CHECK(!fs_path_inside("sdmc:/3dx/firmsync/x", "sdmc:/3ds/firmsync"));
+}
+
 int main(void)
 {
     test_sd();
     test_ctrnand();
     test_relative();
     test_suffix_and_messages();
+    test_same_inside();
     return CHECK_DONE();
 }

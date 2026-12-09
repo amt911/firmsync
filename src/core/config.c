@@ -266,27 +266,12 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
 
 static bool same_file(const char *a, const char *b)
 {
-    /* FAT names are case-insensitive. */
-    for (; *a && *b; a++, b++) {
-        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a - 'A' + 'a') : *a;
-        char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b - 'A' + 'a') : *b;
-        if (ca != cb) {
-            return false;
-        }
-    }
-    return *a == *b;
+    return fs_path_same(a, b);
 }
 
 static bool inside_folder(const char *path, const char *folder)
 {
-    size_t n = strlen(folder);
-    char prefix[FS_PATH_MAX + 1];
-    if (n + 1 >= sizeof(prefix) || strlen(path) <= n) {
-        return false;
-    }
-    memcpy(prefix, path, n);
-    prefix[n] = '\0';
-    return path[n] == '/' && same_file(prefix, folder);
+    return fs_path_inside(path, folder);
 }
 
 typedef struct {
@@ -294,15 +279,24 @@ typedef struct {
     const char *path;
 } named_file;
 
-#define NFILES 4
+#define NFILES FS_CONFIG_OWNED_FILES
 
 /* The SD files Luma and GodMode9 own. */
 static void config_files(const fs_config_t *cfg, named_file files[NFILES])
 {
-    files[0] = (named_file){"[luma] sd_path", cfg->luma.sd_path};
-    files[1] = (named_file){"[luma] boot3dsx_path", cfg->luma.boot3dsx_path};
-    files[2] = (named_file){"[luma] cacert_path", cfg->luma.cacert_path};
-    files[3] = (named_file){"[godmode9] sd_payload_path", cfg->gm9.sd_payload_path};
+    const char *names[FS_CONFIG_OWNED_FILES], *paths[FS_CONFIG_OWNED_FILES];
+    fs_config_owned_files(cfg, names, paths);
+    for (size_t i = 0; i < NFILES; i++) {
+        files[i] = (named_file){names[i], paths[i]};
+    }
+}
+
+void fs_config_owned_files(const fs_config_t *cfg, const char *names[FS_CONFIG_OWNED_FILES], const char *paths[FS_CONFIG_OWNED_FILES])
+{
+    names[0] = "[luma] sd_path", paths[0] = cfg->luma.sd_path;
+    names[1] = "[luma] boot3dsx_path", paths[1] = cfg->luma.boot3dsx_path;
+    names[2] = "[luma] cacert_path", paths[2] = cfg->luma.cacert_path;
+    names[3] = "[godmode9] sd_payload_path", paths[3] = cfg->gm9.sd_payload_path;
 }
 
 static bool check_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
