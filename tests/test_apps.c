@@ -163,35 +163,53 @@ static fs_release_t udb_release(const char *tag, const char *updated)
     return r;
 }
 
-/* Universal-DB: the `updated` of the entry decides, not the tag. */
+/* Universal-DB: up to date only when the entry's `updated` and the record's are both there and equal AND the
+ * version is the same; an entry without a date is "Version unknown" (the install is still offered). */
 static void test_updated(void)
 {
     const char *repo = "https://db.universal-team.net/3ds/anemone3ds";
     setup();
     strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    strcpy(cfg.apps[0].source.path, "anemone3ds");
     CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "2026-01-01T00:00:00Z", file_hash));
     fs_release_t same = udb_release("git", "2026-01-01T00:00:00Z");
     expect(FS_APP_UP_TO_DATE, "git", &same, true);
     fs_release_t newer = udb_release("git", "2026-02-01T00:00:00Z"); /* a rolling tag: same name, new build */
     expect(FS_APP_UPDATE, "git", &newer, true);
-    fs_release_t tagged = udb_release("v2", "2026-01-01T00:00:00Z"); /* the date is the same: nothing new */
-    expect(FS_APP_UP_TO_DATE, "git", &tagged, true);
+    fs_release_t tagged = udb_release("v2", "2026-01-01T00:00:00Z"); /* same date, other version: not "up to date" */
+    expect(FS_APP_UPDATE, "git", &tagged, true);
     fs_release_t older = udb_release("git", "2025-12-01T00:00:00Z"); /* equal means up to date; anything else is offered */
     expect(FS_APP_UPDATE, "git", &older, true);
     expect(FS_APP_NOT_INSTALLED, "", &same, false);
     /* a record from before the date was kept: offered, the user decides */
     setup();
     strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
     record("sdmc:/3ds/Anemone3DS.3dsx", repo, "git", file_hash);
     expect(FS_APP_UPDATE, "git", &same, true);
+    /* the entry has no `updated` (null or missing): never "up to date", even with the same tag */
+    fs_release_t nodate = udb_release("git", "");
+    expect(FS_APP_UNKNOWN_VERSION, "git", &nodate, true);
+    setup();
+    strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "", file_hash)); /* record without date too */
+    expect(FS_APP_UNKNOWN_VERSION, "git", &nodate, true);
+    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "2026-01-01T00:00:00Z", file_hash));
+    expect(FS_APP_UNKNOWN_VERSION, "git", &nodate, true); /* the record has a date, the entry none */
+    fs_release_t tagq = udb_release("?", ""); /* a null version too */
+    expect(FS_APP_UNKNOWN_VERSION, "git", &tagq, true);
     /* the file changed since: not what FirmSync wrote */
     setup();
     strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
     CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "2026-01-01T00:00:00Z", other_hash));
     expect(FS_APP_UNKNOWN_VERSION, "", &same, true);
     /* another repo's record does not apply */
     setup();
     strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
     CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", "https://db.universal-team.net/3ds/other", "git",
                                    "2026-01-01T00:00:00Z", file_hash));
     expect(FS_APP_UNKNOWN_VERSION, "", &same, true);
@@ -200,14 +218,6 @@ static void test_updated(void)
     fs_release_t gh = release("v3.0.1", false, NULL);
     record("sdmc:/3ds/Anemone3DS.3dsx", "astronautlevel2/Anemone3DS", "v3.0.1", file_hash);
     expect(FS_APP_UP_TO_DATE, "v3.0.1", &gh, true);
-    /* an entry with no date at all falls back to the tag */
-    setup();
-    strcpy(cfg.apps[0].repo, repo);
-    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "v1", "2026-01-01T00:00:00Z", file_hash));
-    fs_release_t nodate = udb_release("v1", "");
-    expect(FS_APP_UP_TO_DATE, "v1", &nodate, true);
-    fs_release_t nodate2 = udb_release("v7", "");
-    expect(FS_APP_UPDATE, "v1", &nodate2, true);
 }
 
 static void test_running_binary(void)
