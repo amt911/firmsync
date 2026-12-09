@@ -420,14 +420,30 @@ static void test_app_formats(void)
     expect_apps_error("[A]\nrepo = a/b\ncia_asset = x/y.cia\n", 3, "asset name");
     expect_apps_error("[A]\nrepo = a/b\nformat = cia\nformat = both\n", 4, "format");
     expect_apps_error("[A]\nrepo = a/b\nasset = x.cia\n", 3, "must end in .3dsx"); /* asset is still the .3dsx */
-    /* a CIA-only app has no .3dsx path to check: two of them may share the default, and a bad destination is ignored */
-    CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\npath = sdmc:/3ds/firmsync/state.3dsx\n"
-                     "[B]\nrepo = c/d\nformat = cia\npath = sdmc:/3ds/firmsync/state.3dsx\n", &cfg, &err));
+    /* a CIA-only app has no .3dsx path, so two of them never clash on one */
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\n[B]\nrepo = c/d\nformat = cia\n", &cfg, &err));
     CHECK_EQ_INT(cfg.napps, 2);
-    /* ...but a path of a .3dsx format app is checked as before, also against a cia-only one that has the same path */
+    /* a .3dsx format app's path is checked as before */
     CHECK(!parse_apps("[A]\nrepo = a/b\npath = sdmc:/3ds/firmsync/state.3dsx\n", &cfg, &err));
-    CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\npath = sdmc:/3ds/X.3dsx\n[B]\nrepo = c/d\npath = sdmc:/3ds/X.3dsx\n", &cfg, &err));
     CHECK(!parse_apps("[A]\nrepo = a/b\nformat = both\npath = sdmc:/3ds/X.3dsx\n[B]\nrepo = c/d\npath = sdmc:/3ds/X.3dsx\n", &cfg, &err));
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\n[B]\nrepo = c/d\npath = sdmc:/3ds/A.3dsx\n", &cfg, &err));
+    /* keys that the format makes useless are errors, not silently ignored (seen flags, in any order) */
+    expect_apps_error("[A]\nrepo = a/b\nformat = cia\nasset = x.3dsx\n", 1, "[A]: format = cia ignores asset");
+    expect_apps_error("[A]\nrepo = a/b\nformat = cia\npath = sdmc:/3ds/A.3dsx\n", 1, "[A]: format = cia ignores path");
+    expect_apps_error("[A]\nrepo = a/b\nasset = x.3dsx\nformat = cia\n", 1, "[A]: format = cia ignores asset");
+    expect_apps_error("[A]\nrepo = a/b\nformat = 3dsx\ncia_asset = x.cia\n", 1, "[A]: format = 3dsx ignores cia_asset");
+    expect_apps_error("[A]\nrepo = a/b\ncia_asset = x.cia\nformat = 3dsx\n", 1, "[A]: format = 3dsx ignores cia_asset");
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = 3dsx\nasset = x.3dsx\npath = sdmc:/3ds/A.3dsx\n", &cfg, &err));
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\ncia_asset = x.cia\n", &cfg, &err));
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = both\nasset = x.3dsx\ncia_asset = x.cia\npath = sdmc:/3ds/A.3dsx\n", &cfg, &err));
+    /* the second app of a section in a later keys' state: the flags do not leak from [A] to [B] */
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = 3dsx\nasset = x.3dsx\n[B]\nrepo = c/d\nformat = cia\ncia_asset = y.cia\n", &cfg, &err));
+    /* one repo twice: an error that names both sections when either has a CIA (format cia or both) */
+    expect_apps_error("[A]\nrepo = a/b\n[B]\nrepo = a/b\n", 0, "[A] and [B] use the same repo");
+    expect_apps_error("[A]\nrepo = a/b\nformat = 3dsx\n[B]\nrepo = A/B\nformat = cia\n", 0, "[A] and [B] use the same repo");
+    expect_apps_error("[A]\nrepo = https://codeberg.org/a/b\nformat = cia\n[B]\nrepo = https://codeberg.org/a/b\nformat = cia\n", 0, "same repo");
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = 3dsx\n[B]\nrepo = a/b\nformat = 3dsx\npath = sdmc:/3ds/B.3dsx\n", &cfg, &err)); /* .3dsx only: unchanged */
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\n[B]\nrepo = https://codeberg.org/a/b\nformat = cia\n", &cfg, &err)); /* another site */
 }
 
 /* repo = the address of the project page, for each source */
@@ -531,7 +547,7 @@ static void test_apps(void)
     static char many[FS_APPS_MAX * 64 + 64];
     size_t n = 0;
     for (int i = 0; i < FS_APPS_MAX; i++) {
-        n += (size_t)snprintf(many + n, sizeof(many) - n, "[A%d]\nrepo = a/b\n", i);
+        n += (size_t)snprintf(many + n, sizeof(many) - n, "[A%d]\nrepo = a/b%d\n", i, i);
     }
     CHECK(parse_apps(many, &cfg, &err));
     CHECK_EQ_INT(cfg.napps, FS_APPS_MAX);
@@ -609,9 +625,9 @@ static void test_app_destination_conflicts(void)
     /* FirmSync's own .3dsx is just another file, and a folder that only starts like firmsync is fine. */
     CHECK(parse_apps("[FirmSync]\nrepo = amt911/firmsync\nasset = FirmSync.3dsx\n", &c, &err));
     CHECK(parse_apps("[F]\nrepo = a/b\npath = sdmc:/3ds/firmsync2/x.3dsx\n", &c, &err));
-    /* Two apps may come from one repo (ftpd and ftpd-classic). */
-    CHECK(parse_apps("[ftpd]\nrepo = mtheall/ftpd\nasset = ftpd.3dsx\n"
-                     "[ftpd classic]\nrepo = mtheall/ftpd\nasset = ftpd-classic.3dsx\n",
+    /* Two apps may come from one repo (ftpd and ftpd-classic) as long as both are .3dsx only. */
+    CHECK(parse_apps("[ftpd]\nrepo = mtheall/ftpd\nformat = 3dsx\nasset = ftpd.3dsx\n"
+                     "[ftpd classic]\nrepo = mtheall/ftpd\nformat = 3dsx\nasset = ftpd-classic.3dsx\n",
                      &c, &err));
     CHECK_EQ_INT(c.napps, 2);
 }
@@ -658,7 +674,7 @@ static void test_apps_example(void)
         fprintf(stderr, "  docs/apps.ini: line %d: %s\n", err.line, err.message);
     }
     CHECK(ok);
-    CHECK_EQ_INT(cfg.napps, 6);
+    CHECK_EQ_INT(cfg.napps, 5);
     CHECK_EQ_STR(cfg.apps[0].name, "Anemone3DS");
     CHECK_EQ_STR(cfg.apps[0].repo, "astronautlevel2/Anemone3DS");
     CHECK_EQ_STR(cfg.apps[0].path, "sdmc:/3ds/Anemone3DS.3dsx");
@@ -667,8 +683,7 @@ static void test_apps_example(void)
     CHECK_EQ_INT(cfg.apps[2].source.kind, FS_SRC_UDB); /* one entry per source form */
     CHECK_EQ_INT(cfg.apps[3].source.kind, FS_SRC_CODEBERG);
     CHECK_EQ_INT(cfg.apps[4].source.kind, FS_SRC_GITLAB);
-    CHECK_EQ_STR(cfg.apps[5].name, "CtrAlarmo-CIA");
-    CHECK_EQ_INT(cfg.apps[5].format, FS_APP_FMT_CIA);
+    CHECK_EQ_INT(cfg.apps[3].format, FS_APP_FMT_CIA); /* CtrAlarmo: the CIA example */
     free(text);
 }
 

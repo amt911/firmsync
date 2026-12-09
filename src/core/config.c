@@ -370,6 +370,23 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
     return true;
 }
 
+/* Two sections on one repo, one of them installing a CIA: the CIA record is kept by repo, so they would fight. */
+static bool check_app_repos(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
+{
+    for (size_t a = 0; a < cfg->napps; a++) {
+        for (size_t b = a + 1; b < cfg->napps; b++) {
+            const fs_app_entry_t *x = &cfg->apps[a], *y = &cfg->apps[b];
+            if (x->source.kind == y->source.kind && same_file(x->source.path, y->source.path) &&
+                (x->format != FS_APP_FMT_3DSX || y->format != FS_APP_FMT_3DSX)) {
+                return fail(err, 0, FS_TR(lang, "[%s] and [%s] use the same repo, and one of them installs a CIA: keep one section",
+                                          "[%s] y [%s] usan el mismo repo y una de ellas instala un CIA: deja una sola sección"),
+                            x->name, y->name);
+            }
+        }
+    }
+    return true;
+}
+
 static bool check_app_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
 {
     for (size_t a = 0; a < cfg->napps; a++) {
@@ -434,6 +451,19 @@ static bool close_app(fs_config_t *cfg, const bool *seen_key, int line, fs_lang 
             return fail(err, line, FS_TR(lang, "[%s]: missing %s", "[%s]: falta %s"), app->name, KEYS[k].key);
         }
     }
+    /* Keys the format makes useless are an error, not silently ignored. */
+    for (size_t k = 0; k < NKEYS; k++) {
+        if (KEYS[k].section != SEC_APP || !seen_key[k]) {
+            continue;
+        }
+        bool cia_only_ignored = app->format == FS_APP_FMT_CIA && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0);
+        bool dsx_only_ignored = app->format == FS_APP_FMT_3DSX && strcmp(KEYS[k].key, "cia_asset") == 0;
+        if (cia_only_ignored || dsx_only_ignored) {
+            return fail(err, line, FS_TR(lang, "[%s]: format = %s ignores %s; remove it or change the format",
+                                         "[%s]: format = %s ignora %s; quítala o cambia el formato"),
+                        app->name, cia_only_ignored ? "cia" : "3dsx", KEYS[k].key);
+        }
+    }
     fs_source_parse(app->repo, lang, &app->source, NULL, 0); /* repo was checked when it was read */
     if (app->path[0] == '\0') {
         char path[FS_PATH_MAX];
@@ -465,7 +495,8 @@ static void clear_apps(fs_config_t *cfg)
 bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err)
 {
     clear_apps(cfg);
-    if (!parse_into(text, len, true, lang, cfg, err) || !check_app_destinations(cfg, lang, err)) {
+    if (!parse_into(text, len, true, lang, cfg, err) || !check_app_repos(cfg, lang, err) ||
+        !check_app_destinations(cfg, lang, err)) {
         clear_apps(cfg); /* no app at all; config.ini's settings stay */
         return false;
     }

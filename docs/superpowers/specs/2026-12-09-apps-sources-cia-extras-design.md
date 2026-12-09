@@ -82,7 +82,7 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
 - **Encrypted contents are refused.** A content whose TMD type has bit 0 set cannot be hashed without
   the title key; FirmSync does not decrypt. All four real homebrew CIAs checked (Checkpoint,
   CtrAlarmo and two more) are unencrypted and their contents match the TMD SHA-256, so nothing real is lost.
-- **Own title ID** (unique ID `0xF5D17`) is refused unless the app entry sets `allow_self`. Other
+- **Own title ID** (unique ID `0xF5D17`) is refused unless the caller passes `allow_self`: a code parameter of `fs_cia_title_allowed`, not an apps.ini option. Only the future self-update will pass true; the apps list never does. Other
   homebrew such as FBI-NH (`0xF8001`) is allowed. Unique ID `>= 0x300`.
 - **A CIA downloads to `sdmc:/3ds/firmsync/tmp/` through the chunked writer in `src/fsutil.c`** (cap 64 MiB;
   never more than one chunk in RAM), is validated from that file (parse, then each content's SHA-256
