@@ -21,6 +21,8 @@ typedef struct {
 #define FS_UI_KEY_B      (1u << 1)
 #define FS_UI_KEY_SELECT (1u << 2)
 #define FS_UI_KEY_START  (1u << 3)
+#define FS_UI_KEY_R      (1u << 8)
+#define FS_UI_KEY_TOUCH  (1u << 20)
 #define FS_UI_KEY_L      (1u << 9)
 #define FS_UI_KEY_X      (1u << 10)
 #define FS_UI_KEY_Y      (1u << 11)
@@ -33,14 +35,43 @@ fs_ui_rect fs_ui_action_rect(int index);
 fs_ui_rect fs_ui_confirm_panel_rect(void);
 fs_ui_rect fs_ui_confirm_button_rect(bool yes);
 
+/* Language chip ("EN | ES") in the bottom bar: touch it (or press R) to switch language. */
+fs_ui_rect fs_ui_lang_chip_rect(void);
+
 bool fs_ui_rect_contains(fs_ui_rect r, int x, int y);
 
 /* Index (0..FS_UI_ACT_COUNT-1) of the action button under (x, y), or -1. */
 int fs_ui_hit_action(int x, int y);
 
-/* Maps one frame of input to an action. START -> EXIT, SELECT -> LOG, then A/X/Y/L, then a touch;
- * a disabled action (or any of the four while `busy`) is never returned. */
+/* Maps one frame of input to an action. START -> EXIT, SELECT -> LOG, R or the language chip ->
+ * TOGGLE_LANG (these stay available while `busy`), then A/X/Y/L, then a touch on a button; a
+ * disabled action (or any of the four while `busy`) is never returned. */
 fs_ui_action fs_ui_pick_action(const bool enabled[FS_UI_ACT_COUNT], bool busy, uint32_t keys_down,
                                bool touched, int touch_x, int touch_y);
+
+/* ---- confirm dialog decision logic -------------------------------------------------------------
+ * Pure state machine behind fs_ui_confirm. The default is "No". "Yes" needs the dialog to have been
+ * shown for FS_UI_CONFIRM_ARM_FRAMES steps AND every key (touch included) to have been released
+ * once since it opened (or since the app resumed from HOME/sleep); a touch counts only when it
+ * began AND ended inside the Yes button (acts on release). B and "No" always work. */
+#define FS_UI_CONFIRM_ARM_FRAMES 30
+
+typedef enum { FS_UI_CONFIRM_NONE = 0, FS_UI_CONFIRM_YES, FS_UI_CONFIRM_NO } fs_ui_confirm_result;
+
+typedef struct {
+    int frames;       /* steps since open / resume */
+    bool released;    /* all keys were up at some step since open / resume */
+    bool was_touched; /* touch state of the previous step */
+    int begin_region; /* where the current touch began: 0 none/ignored, 1 yes, 2 no */
+    int last_x, last_y;
+} fs_ui_confirm_state;
+
+void fs_ui_confirm_init(fs_ui_confirm_state *s);
+/* Call when the app comes back from HOME or sleep: restarts the guard. */
+void fs_ui_confirm_resume(fs_ui_confirm_state *s);
+bool fs_ui_confirm_armed(const fs_ui_confirm_state *s);
+/* One frame. keys_*: FS_UI_KEY_* bits (`keys_held` must include the touch bit as `touched`). */
+fs_ui_confirm_result fs_ui_confirm_step(fs_ui_confirm_state *s, uint32_t keys_down,
+                                        uint32_t keys_held, bool touched, int touch_x, int touch_y);
 
 #endif

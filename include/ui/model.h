@@ -1,5 +1,9 @@
 /* What the screens show. Filled by the app (network / file side), drawn by src/ui.c.
- * Plain data, no libctru types, all strings UTF-8 (the console's system font has every accent). */
+ * Plain data, no libctru types, all strings UTF-8 (the console's system font has every accent).
+ * Dynamic strings (card fields, status, message...) arrive already translated into `lang`.
+ * The producer truncates them to the buffer sizes below (on a UTF-8 boundary); whatever is still
+ * too wide for its place on screen the UI shrinks and then ellipsizes ("…"). Control characters
+ * (newline, tab...) are drawn as spaces. */
 #ifndef FIRMSYNC_UI_MODEL_H
 #define FIRMSYNC_UI_MODEL_H
 
@@ -37,9 +41,11 @@ typedef enum {
     FS_UI_ACT_COUNT,
     FS_UI_ACT_LOG = 100,      /* SELECT */
     FS_UI_ACT_EXIT,           /* START */
+    FS_UI_ACT_TOGGLE_LANG = 102, /* R, or a touch on the EN/ES chip in the bottom bar */
 } fs_ui_action;
 
 typedef struct {
+    int lang;                /* 0 = English (default), 1 = Español: fixed labels drawn by ui.c */
     char version[24];        /* "v0.2.0" */
     int battery_percent;     /* 0-100, -1 unknown */
     bool charging;

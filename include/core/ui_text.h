@@ -1,0 +1,46 @@
+/* Pure text helpers of the UI: the two-language table of fixed labels and string sanitising.
+ * Host-tested; src/ui.c only measures and draws. */
+#ifndef FIRMSYNC_CORE_UI_TEXT_H
+#define FIRMSYNC_CORE_UI_TEXT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+typedef enum {
+    FS_STR_ACTIONS_TITLE = 0,
+    FS_STR_ACTIONS_HINT,
+    FS_STR_BTN_CHECK_1,
+    FS_STR_BTN_CHECK_2,
+    FS_STR_BTN_LUMA_1,
+    FS_STR_BTN_LUMA_2,
+    FS_STR_BTN_SYNC_1,
+    FS_STR_BTN_SYNC_2,
+    FS_STR_BTN_GM9_1,
+    FS_STR_BTN_GM9_2,
+    FS_STR_BAR_LOG,
+    FS_STR_BAR_EXIT,
+    FS_STR_YES,
+    FS_STR_NO,
+    FS_STR_LOG_TITLE,
+    FS_STR_LOG_HINT_SCROLL,
+    FS_STR_LOG_HINT_DRAG,
+    FS_STR_LOG_HINT_BACK,
+    FS_STR_LOG_BAR_BACK,
+    FS_STR_LOG_RANGE,   /* printf: "%d %d %d" = first, last, total */
+    FS_STR_CHARGING,    /* printf: "%d" = percent */
+    FS_STR_COUNT
+} fs_ui_str;
+
+/* lang 0 = English, 1 = Spanish; any other value gives English. Never NULL for a valid id; an
+ * invalid id gives "". */
+const char *fs_ui_text(int lang, fs_ui_str id);
+
+/* Copies `in` to `out` (capacity `cap`, always NUL-terminated if cap > 0): control characters
+ * (< 0x20, 0x7F, including '\n' and '\t') become spaces, and the copy is cut on a UTF-8
+ * boundary. NULL `in` gives "". Returns the length written. */
+size_t fs_ui_sanitize(const char *in, char *out, size_t cap);
+
+/* Removes the last UTF-8 character of `s`; false if it was already empty. */
+bool fs_ui_utf8_pop(char *s);
+
+#endif

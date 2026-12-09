@@ -20,6 +20,63 @@ static void test_grid_inside_screen_and_disjoint(void)
     }
 }
 
+static void expect_rect(fs_ui_rect r, int x, int y, int w, int h)
+{
+    CHECK_EQ_INT(r.x, x);
+    CHECK_EQ_INT(r.y, y);
+    CHECK_EQ_INT(r.w, w);
+    CHECK_EQ_INT(r.h, h);
+}
+
+/* Hand-written values, deliberately not derived from the constants in the code. */
+static void test_literal_rects(void)
+{
+    expect_rect(fs_ui_action_rect(0), 10, 32, 147, 72);
+    expect_rect(fs_ui_action_rect(1), 163, 32, 147, 72);
+    expect_rect(fs_ui_action_rect(2), 10, 110, 147, 72);
+    expect_rect(fs_ui_action_rect(3), 163, 110, 147, 72);
+    expect_rect(fs_ui_confirm_panel_rect(), 8, 8, 304, 224);
+    expect_rect(fs_ui_confirm_button_rect(true), 18, 186, 136, 40);
+    expect_rect(fs_ui_confirm_button_rect(false), 166, 186, 136, 40);
+    expect_rect(fs_ui_lang_chip_rect(), 120, 211, 80, 26);
+}
+
+static bool overlap(fs_ui_rect a, fs_ui_rect b)
+{
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+static void test_confirm_buttons_clear_of_actions(void)
+{
+    for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
+        CHECK(!overlap(fs_ui_confirm_button_rect(true), fs_ui_action_rect(i)));
+        CHECK(!overlap(fs_ui_confirm_button_rect(false), fs_ui_action_rect(i)));
+    }
+    /* so a stray touch on a button position can never be an action either */
+    fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
+    CHECK_EQ_INT(fs_ui_hit_action(yes.x + yes.w / 2, yes.y + yes.h / 2), -1);
+    CHECK_EQ_INT(fs_ui_hit_action(no.x + no.w / 2, no.y + no.h / 2), -1);
+}
+
+static void test_chip(void)
+{
+    fs_ui_rect c = fs_ui_lang_chip_rect();
+    for (int i = 0; i < FS_UI_ACT_COUNT; i++)
+        CHECK(!overlap(c, fs_ui_action_rect(i)));
+    CHECK(c.x >= 0 && c.x + c.w <= FS_UI_BOTTOM_W && c.y + c.h <= FS_UI_BOTTOM_H);
+    CHECK(c.w >= 60 && c.h >= 22); /* tappable with a stylus or a thumb */
+    int cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, cx, cy), FS_UI_ACT_TOGGLE_LANG);
+    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, 0, true, cx, cy), FS_UI_ACT_TOGGLE_LANG); /* busy too */
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, c.x, c.y), FS_UI_ACT_TOGGLE_LANG);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, c.x - 1, cy), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, c.x + c.w, cy), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, true, cx, c.y - 1), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, 0, false, cx, cy), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_action(NONE, false, FS_UI_KEY_R, false, 0, 0), FS_UI_ACT_TOGGLE_LANG);
+    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, FS_UI_KEY_R, false, 0, 0), FS_UI_ACT_TOGGLE_LANG);
+}
+
 static void test_grid_order(void)
 {
     fs_ui_rect a = fs_ui_action_rect(FS_UI_ACT_CHECK), x = fs_ui_action_rect(FS_UI_ACT_UPDATE_LUMA);
@@ -142,15 +199,168 @@ static void test_pick_touch(void)
 
 static void test_pick_busy(void)
 {
-    fs_ui_rect r = fs_ui_action_rect(0);
-    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, FS_UI_KEY_A, false, 0, 0), FS_UI_ACT_NONE);
-    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, 0, true, r.x + 3, r.y + 3), FS_UI_ACT_NONE);
+    uint32_t keys[4] = {FS_UI_KEY_A, FS_UI_KEY_X, FS_UI_KEY_Y, FS_UI_KEY_L};
+    for (int i = 0; i < 4; i++) {
+        fs_ui_rect r = fs_ui_action_rect(i);
+        CHECK_EQ_INT(fs_ui_pick_action(ALL, true, keys[i], false, 0, 0), FS_UI_ACT_NONE);
+        CHECK_EQ_INT(fs_ui_pick_action(ALL, true, 0, true, r.x + 3, r.y + 3), FS_UI_ACT_NONE);
+        /* key and touch in the same frame */
+        CHECK_EQ_INT(fs_ui_pick_action(ALL, true, keys[i], true, r.x + 3, r.y + 3), FS_UI_ACT_NONE);
+    }
     CHECK_EQ_INT(fs_ui_pick_action(ALL, true, FS_UI_KEY_START, false, 0, 0), FS_UI_ACT_EXIT);
+    CHECK_EQ_INT(fs_ui_pick_action(ALL, true, FS_UI_KEY_SELECT, false, 0, 0), FS_UI_ACT_LOG);
+}
+
+/* ---- confirm state machine: each guard is seen failing in the sabotage run ---- */
+
+static fs_ui_confirm_result idle(fs_ui_confirm_state *s, int n)
+{
+    fs_ui_confirm_result r = FS_UI_CONFIRM_NONE;
+    for (int i = 0; i < n && r == FS_UI_CONFIRM_NONE; i++)
+        r = fs_ui_confirm_step(s, 0, 0, false, 0, 0);
+    return r;
+}
+
+static void test_confirm_default_is_no(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    CHECK_EQ_INT(idle(&s, 500), FS_UI_CONFIRM_NONE); /* nothing pressed: no decision, ever */
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_B, FS_UI_KEY_B, false, 0, 0), FS_UI_CONFIRM_NO);
+}
+
+static void test_confirm_b_works_immediately(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_B, FS_UI_KEY_B, false, 0, 0), FS_UI_CONFIRM_NO);
+}
+
+static void test_confirm_a_after_guard(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    CHECK(!fs_ui_confirm_armed(&s));
+    CHECK_EQ_INT(idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2), FS_UI_CONFIRM_NONE);
+    CHECK(fs_ui_confirm_armed(&s));
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_YES);
+}
+
+static void test_confirm_a_on_first_frame_ignored(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_NONE);
+    /* released, but too early: still not armed */
+    for (int i = 0; i < FS_UI_CONFIRM_ARM_FRAMES - 3; i++)
+        CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_NONE);
+}
+
+static void test_confirm_held_a_at_open(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    /* A held since before the dialog opened, never released: even if `down` kept repeating */
+    for (int i = 0; i < 3 * FS_UI_CONFIRM_ARM_FRAMES; i++)
+        CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_NONE);
+    CHECK(!fs_ui_confirm_armed(&s));
+    /* once released and the time has passed, a fresh press works */
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_YES);
+}
+
+static void test_confirm_resume_with_a_held(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK(fs_ui_confirm_armed(&s));
+    fs_ui_confirm_resume(&s); /* back from HOME */
+    CHECK(!fs_ui_confirm_armed(&s));
+    for (int i = 0; i < 2 * FS_UI_CONFIRM_ARM_FRAMES; i++)
+        CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_NONE);
+    /* resume, release at once, but before the time is up */
+    fs_ui_confirm_resume(&s);
+    CHECK_EQ_INT(idle(&s, 3), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CONFIRM_NONE);
+}
+
+static void touch_seq(fs_ui_confirm_state *s, int bx, int by, int rx, int ry, fs_ui_confirm_result *out)
+{
+    /* press at (bx,by), slide to (rx,ry), release (one step without touch) */
+    fs_ui_confirm_result r = fs_ui_confirm_step(s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, bx, by);
+    r = r != FS_UI_CONFIRM_NONE ? r : fs_ui_confirm_step(s, 0, FS_UI_KEY_TOUCH, true, rx, ry);
+    r = r != FS_UI_CONFIRM_NONE ? r : fs_ui_confirm_step(s, 0, 0, false, 0, 0);
+    *out = r;
+}
+
+static void test_confirm_touch(void)
+{
+    fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
+    int yx = yes.x + yes.w / 2, yy = yes.y + yes.h / 2, nx = no.x + no.w / 2, ny = no.y + no.h / 2;
+    fs_ui_confirm_result r;
+    fs_ui_confirm_state s;
+
+    /* begin and release inside Yes, armed: accepted, but only on release */
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, yx, yy), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, FS_UI_KEY_TOUCH, true, yx, yy), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_YES);
+
+    /* starts outside, slides into Yes, released inside: refused */
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    touch_seq(&s, 5, 100, yx, yy, &r);
+    CHECK_EQ_INT(r, FS_UI_CONFIRM_NONE);
+
+    /* starts in Yes, released outside: refused */
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    touch_seq(&s, yx, yy, 5, 100, &r);
+    CHECK_EQ_INT(r, FS_UI_CONFIRM_NONE);
+
+    /* starts in Yes, released in No: it is not a Yes; No requires begin+release in No */
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    touch_seq(&s, yx, yy, nx, ny, &r);
+    CHECK_EQ_INT(r, FS_UI_CONFIRM_NONE);
+
+    /* too early (not armed): refused even when perfect */
+    fs_ui_confirm_init(&s);
+    idle(&s, 3);
+    touch_seq(&s, yx, yy, yx, yy, &r);
+    CHECK_EQ_INT(r, FS_UI_CONFIRM_NONE);
+
+    /* touch already down when the dialog opened, held on Yes for a long time, released there:
+     * not a new press, so refused (the release alone would otherwise arm and accept it) */
+    fs_ui_confirm_init(&s);
+    for (int i = 0; i < 3 * FS_UI_CONFIRM_ARM_FRAMES; i++)
+        CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, FS_UI_KEY_TOUCH, true, yx, yy), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, 0, 0, false, 0, 0), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(idle(&s, 5), FS_UI_CONFIRM_NONE);
+
+    /* No by touch works at once, no arming needed */
+    fs_ui_confirm_init(&s);
+    idle(&s, 1);
+    touch_seq(&s, nx, ny, nx, ny, &r);
+    CHECK_EQ_INT(r, FS_UI_CONFIRM_NO);
+
+    /* a second tap works after a refused one */
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    touch_seq(&s, 5, 100, yx, yy, &r);
+    touch_seq(&s, yx, yy, yx, yy, &r);
+    CHECK_EQ_INT(r, FS_UI_CONFIRM_YES);
 }
 
 int main(void)
 {
     test_grid_inside_screen_and_disjoint();
+    test_literal_rects();
+    test_confirm_buttons_clear_of_actions();
+    test_chip();
     test_grid_order();
     test_hit_centres_edges_gaps();
     test_hit_outside();
@@ -161,5 +371,12 @@ int main(void)
     test_pick_disabled_never_returned();
     test_pick_touch();
     test_pick_busy();
+    test_confirm_default_is_no();
+    test_confirm_b_works_immediately();
+    test_confirm_a_after_guard();
+    test_confirm_a_on_first_frame_ignored();
+    test_confirm_held_a_at_open();
+    test_confirm_resume_with_a_held();
+    test_confirm_touch();
     return CHECK_DONE();
 }
