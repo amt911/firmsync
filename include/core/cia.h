@@ -108,4 +108,7 @@ void fs_cia_title_hex(uint64_t id, char out[17]);
  * (older), 3dbrew. Then, and only then, FirmSync may ask to remove the installed copy first. */
 bool fs_cia_am_needs_reinstall(uint32_t am_result);
 
+/* A sentence for an AM result code worth explaining, NULL for the rest (the caller shows the code anyway). */
+const char *fs_cia_am_message(uint32_t am_result, fs_lang lang);
+
 #endif

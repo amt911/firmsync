@@ -352,3 +352,16 @@ bool fs_cia_am_needs_reinstall(uint32_t am_result)
 {
     return am_result == 0xC8E083FCu || am_result == 0xD8E08027u;
 }
+
+const char *fs_cia_am_message(uint32_t r, fs_lang lang)
+{
+    switch (r) {
+    case 0xC8E083FCu:
+        return FS_TR(lang, "That exact version is already installed.", "Esa misma versión ya está instalada.");
+    case 0xD8E08027u:
+        return FS_TR(lang, "A newer version is already installed.", "Ya hay instalada una versión más nueva.");
+    case 0xD8E0806Au:
+        return FS_TR(lang, "The system refused the CIA's signature (is Luma's signature patch on?).", "El sistema rechazó la firma del CIA (¿está activo el parche de firmas de Luma?).");
+    }
+    return NULL;
+}

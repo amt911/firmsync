@@ -298,6 +298,12 @@ static void test_messages_and_helpers(void)
     fs_cia_title_hex(0x000400000F800100ull, hex);
     CHECK_EQ_STR(hex, "000400000f800100");
 
+    CHECK(strstr(fs_cia_am_message(0xC8E083FC, FS_LANG_EN), "already installed") != NULL);
+    CHECK(strstr(fs_cia_am_message(0xD8E08027, FS_LANG_EN), "newer") != NULL);
+    CHECK(strstr(fs_cia_am_message(0xD8E0806A, FS_LANG_EN), "signature") != NULL);
+    CHECK(strstr(fs_cia_am_message(0xD8E0806A, FS_LANG_ES), "firma") != NULL);
+    CHECK(fs_cia_am_message(0x12345678, FS_LANG_EN) == NULL);
+    CHECK(fs_cia_am_message(0, FS_LANG_EN) == NULL);
     CHECK(fs_cia_am_needs_reinstall(0xC8E083FC));
     CHECK(fs_cia_am_needs_reinstall(0xD8E08027));
     CHECK(!fs_cia_am_needs_reinstall(0xD8E0806A)); /* bad signature: not a reinstall case */
