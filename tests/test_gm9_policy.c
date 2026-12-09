@@ -6,6 +6,7 @@
 static const uint8_t OLD[32] = {0x01};  /* previous release */
 static const uint8_t NEW_[32] = {0x02}; /* new release */
 static const uint8_t USER[32] = {0x03}; /* edited by the user */
+static const uint8_t LOW[32] = {0x00, 0x01}; /* edited, and below OLD byte-wise */
 
 static fs_gm9_action decide(bool exists, const uint8_t *sd, const uint8_t *prev)
 {
@@ -45,6 +46,9 @@ static void test_edges(void)
     CHECK_EQ_INT(decide(false, NEW_, OLD), FS_GM9_COPY);
     /* Previous known, SD differs from both previous and new. */
     CHECK_EQ_INT(decide(true, USER, NEW_), FS_GM9_WRITE_NEW);
+    /* An edited file compares below and above the previous hash: both must be conflicts. */
+    CHECK_EQ_INT(decide(true, LOW, OLD), FS_GM9_WRITE_NEW);
+    CHECK_EQ_INT(decide(true, LOW, NULL), FS_GM9_WRITE_NEW);
 }
 
 int main(void)

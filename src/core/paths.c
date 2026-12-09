@@ -112,10 +112,7 @@ fs_path_result fs_path_check_relative(const char *rel)
     if (strchr(rel, ':') != NULL) {
         return FS_PATH_BAD_CHAR;
     }
-    if (rel[0] == '/') {
-        return FS_PATH_TRAVERSAL;
-    }
-    return check_components(rel);
+    return check_components(rel); /* a leading '/' is an empty first component: traversal */
 }
 
 static char ascii_lower(char c)

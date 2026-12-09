@@ -41,6 +41,13 @@ static void test_sd(void)
     SD("sdmc:/a\tb", FS_PATH_BAD_CHAR);
     SD("sdmc:/a\x7f", FS_PATH_BAD_CHAR);
     SD("sdmc:/..firm", FS_PATH_OK); /* a name that merely starts with dots is fine */
+    SD("sdmc:/Nintendo 3DS/x", FS_PATH_OK); /* spaces are fine */
+    SD("sdmc:/-", FS_PATH_OK);
+    SD("sdmc:/a.", FS_PATH_OK);
+    SD("sdmc:/.a", FS_PATH_OK);
+    SD("sdmc:/-.", FS_PATH_OK);
+    SD("sdmc:/.-", FS_PATH_OK);
+    SD("sdmc:/x", FS_PATH_OK);
 
     char longp[FS_PATH_MAX + 1];
     memcpy(longp, "sdmc:/", 6);
@@ -49,6 +56,11 @@ static void test_sd(void)
     SD(longp, FS_PATH_TOO_LONG);
     longp[FS_PATH_MAX - 1] = '\0'; /* strlen == FS_PATH_MAX - 1: fits */
     SD(longp, FS_PATH_OK);
+    memset(longp + 6, 'a', FS_PATH_MAX - 6);
+    longp[6] = (char)0xC3; /* UTF-8 bytes count as length too (char is signed on x86) */
+    longp[7] = (char)0xA9;
+    longp[FS_PATH_MAX] = '\0';
+    SD(longp, FS_PATH_TOO_LONG);
 }
 
 static void test_ctrnand(void)
@@ -78,6 +90,8 @@ static void test_ctrnand(void)
     NAND("/rw/luma/a:b", FS_PATH_BAD_CHAR);
     NAND("/rw/luma/a\\b", FS_PATH_BAD_CHAR);
     NAND("/rw/luma/a\nb", FS_PATH_BAD_CHAR);
+    NAND("//rw/luma/x.firm", FS_PATH_TRAVERSAL);
+    NAND("//boot.firm", FS_PATH_TRAVERSAL);
 }
 
 static void test_relative(void)
@@ -86,6 +100,9 @@ static void test_relative(void)
     REL("languages/ja.frf", FS_PATH_OK);
     REL("scripts/\xe3\x82\xb2\xe3\x83\xbc\xe3\x83\xa0.gm9", FS_PATH_OK); /* scripts/ゲーム.gm9 */
     REL("README.md", FS_PATH_OK);
+    REL("-x", FS_PATH_OK);
+    REL(".hidden", FS_PATH_OK);
+    REL("\xc3\xa9.gm9", FS_PATH_OK); /* é.gm9: a UTF-8 first byte is not "empty" */
 
     REL(NULL, FS_PATH_EMPTY);
     REL("", FS_PATH_EMPTY);
@@ -109,12 +126,24 @@ static void test_suffix_and_messages(void)
     CHECK(!fs_path_has_suffix("irm", ".firm"));
     CHECK(fs_path_has_suffix(".firm", ".firm"));
     CHECK(!fs_path_has_suffix(NULL, ".firm"));
+    CHECK(!fs_path_has_suffix("x.firm", NULL));
+    CHECK(fs_path_has_suffix("sdmc:/x.A", ".a"));
+    CHECK(fs_path_has_suffix("sdmc:/x.Z", ".z"));
+    CHECK(!fs_path_has_suffix("sdmc:/xfirm", ".firm")); /* differs only in the first char */
+    CHECK(!fs_path_has_suffix("sdmc:/a.firn", ".firm")); /* differs only in the last char, above */
+    CHECK(!fs_path_has_suffix("sdmc:/a.firl", ".firm")); /* differs only in the last char, below */
 
+    /* Every result has its own message, and none is the fallback for unknown values. */
+    const char *unknown = fs_path_result_message((fs_path_result)99);
+    CHECK(unknown != NULL && unknown[0] != '\0');
     for (int r = FS_PATH_OK; r <= FS_PATH_NOT_FILE; r++) {
         const char *m = fs_path_result_message((fs_path_result)r);
         CHECK(m != NULL && m[0] != '\0');
+        CHECK(strcmp(m, unknown) != 0);
+        for (int q = FS_PATH_OK; q < r; q++) {
+            CHECK(strcmp(m, fs_path_result_message((fs_path_result)q)) != 0);
+        }
     }
-    CHECK(strcmp(fs_path_result_message(FS_PATH_TRAVERSAL), fs_path_result_message(FS_PATH_NOT_SD)) != 0);
 }
 
 int main(void)

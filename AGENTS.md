@@ -339,13 +339,13 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     (configurable paths, defaults `sdmc:/boot.3dsx` and `sdmc:/config/ssl/cacert.pem`), each validated
     before writing (3DSX magic; PEM with at least one certificate) and written through the safe-write
     function.
-  - **Milestone 4 also downloads the updates** (user: "que se descargue también las actualizaciones
-    de luma y godmode9"). Agent's reading, to confirm: milestone 4 checks the latest Luma3DS and
-    GodMode9 releases *and* downloads, unpacks and validates their archives into
-    `sdmc:/3ds/firmsync/tmp/`; installing them stays in milestones 5 and 7.
-  - **The research PR was merged by the agent at the user's request** ("mergealo tú directamente").
-    Taken as a one-off for that PR: the *never merge* default below still stands until the user says
-    otherwise.
+  - **Milestone 4 also downloads the updates** (user, confirmed the same day): milestone 4 checks
+    the latest Luma3DS and GodMode9 releases *and* downloads, unpacks and validates their archives
+    into `sdmc:/3ds/firmsync/tmp/`; installing them stays in milestones 5 and 7.
+  - **The research PR and the milestone 3 PR were pushed, opened and merged by the agent at the
+    user's request** ("mergealo tú directamente"; "lo subes, lo abres y mergeas cuando acabes").
+    Taken per PR: the *never push / never merge* defaults below still stand for anything else until
+    the user says otherwise.
 
 ## Git & GitHub
 
