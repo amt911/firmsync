@@ -501,6 +501,15 @@ bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version,
         strlen(updated) >= FS_UPDATED_MAX) {
         return false;
     }
+    /* one record per repo: a title that changed its ID leaves no stale record behind */
+    for (size_t i = 0; i < st->ncias;) {
+        if (st->cias[i].title_id != title_id && fs_github_repo_equal(st->cias[i].repo, repo)) {
+            memmove(&st->cias[i], &st->cias[i + 1], (st->ncias - i - 1) * sizeof(st->cias[0]));
+            memset(&st->cias[--st->ncias], 0, sizeof(st->cias[0]));
+        } else {
+            i++;
+        }
+    }
     fs_cia_record_t *r = (fs_cia_record_t *)fs_state_find_cia(st, title_id);
     if (r == NULL) {
         if (st->ncias == FS_APPS_MAX) {

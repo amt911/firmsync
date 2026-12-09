@@ -403,10 +403,22 @@ static void test_cias(void)
     CHECK(!fs_state_set_cia(&st, 1, 1, "a/b", "v", "0123456789012345678901234567890123456789"));
     CHECK_EQ_INT(st.ncias, 0);
     for (int i = 0; i < FS_APPS_MAX; i++) {
-        CHECK(fs_state_set_cia(&st, 0x0004000000000000ull + ((uint64_t)(0x300 + i) << 8), 1, "a/b", "v", ""));
+        char repo[16];
+        snprintf(repo, sizeof(repo), "a/r%d", i);
+        CHECK(fs_state_set_cia(&st, 0x0004000000000000ull + ((uint64_t)(0x300 + i) << 8), 1, repo, "v", ""));
     }
-    CHECK(!fs_state_set_cia(&st, 0x0004000000FFFF00ull, 1, "a/b", "v", "")); /* full */
-    CHECK(fs_state_set_cia(&st, 0x0004000000030000ull, 9, "a/b", "v", ""));  /* but a replacement still works */
+    CHECK(!fs_state_set_cia(&st, 0x0004000000FFFF00ull, 1, "a/new", "v", "")); /* full */
+    CHECK(fs_state_set_cia(&st, 0x0004000000030000ull, 9, "a/r0", "v", ""));   /* but a replacement still works */
+
+    /* the same repo under another title ID replaces the old record */
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, 0x000400000F800100ull, 1, "a/b", "v1", ""));
+    CHECK(fs_state_set_cia(&st, 0x000400000BCFFF00ull, 1, "c/d", "v1", ""));
+    CHECK(fs_state_set_cia(&st, 0x000400000BAFE000ull, 2, "A/B", "v2", ""));
+    CHECK_EQ_INT(st.ncias, 2);
+    CHECK(fs_state_find_cia(&st, 0x000400000F800100ull) == NULL);
+    CHECK_EQ_STR(fs_state_find_cia_by_repo(&st, "a/b")->tag, "v2");
+    CHECK(fs_state_find_cia(&st, 0x000400000BCFFF00ull) != NULL);
 
     /* prune: kept only for an app that installs CIAs, by repo */
     static fs_config_t cfg;
