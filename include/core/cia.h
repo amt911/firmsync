@@ -13,6 +13,7 @@
 #include "core/i18n.h"
 
 #define FS_CIA_MAX_CONTENTS 64
+#define FS_CIA_CONTENT_CAP (64u * 1024u * 1024u) /* one content, and all of them together, at most (= FS_CIA_MAX_SIZE) */
 #define FS_CIA_HEAD_MAX (64u * 1024u) /* header + certificates + ticket + TMD must fit in this */
 
 typedef struct {
@@ -51,6 +52,7 @@ typedef enum {
     FS_CIA_ENCRYPTED,         /* a content is encrypted: its hash cannot be checked */
     FS_CIA_BAD_HASH,          /* a content's SHA-256 differs from the TMD's */
     FS_CIA_CONTENT_SHORT,     /* fewer content bytes than the records say */
+    FS_CIA_BAD_INDEX_MAP,     /* the header's content index bitmap differs from the TMD's record indexes */
 } fs_cia_result;
 
 /* The first `head_len` bytes of a CIA of `file_len` bytes: everything up to the end of the TMD is needed.

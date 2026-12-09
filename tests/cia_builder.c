@@ -83,6 +83,7 @@ size_t cia_build(const cia_spec *s, uint8_t *buf, size_t cap)
         }
         put_be(rec, 0x1000u + (uint32_t)i, 4);
         put_be(rec + 4, (uint64_t)i, 2);
+        buf[0x20 + i / 8] |= (uint8_t)(0x80 >> (i % 8)); /* the header's content index bitmap */
         put_be(rec + 6, s->content_type[i], 2);
         put_be(rec + 8, sizes[i], 8);
         fs_sha256(buf + off, sizes[i], rec + 16);

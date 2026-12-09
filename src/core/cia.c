@@ -73,8 +73,8 @@ fs_cia_result fs_cia_parse_head(const uint8_t *head, size_t head_len, uint64_t f
     }
     uint64_t cert_off = align_up(HEADER_SIZE, 64), tik_off = align_up(cert_off + cert, 64), tmd_off = align_up(tik_off + tik, 64),
              content_off = align_up(tmd_off + tmd, 64);
-    if (content > (uint64_t)1 << 40) {
-        return FS_CIA_BAD_SECTION_SIZE;
+    if (content > FS_CIA_CONTENT_CAP) {
+        return FS_CIA_CONTENT_SIZE;
     }
     uint64_t meta_off = align_up(content_off + content, 64), total = meta_off + meta;
     out->content_off = content_off;
@@ -128,7 +128,7 @@ fs_cia_result fs_cia_parse_head(const uint8_t *head, size_t head_len, uint64_t f
         c->type = be16(rec + 6);
         c->size = be64(rec + 8);
         memcpy(c->sha256, rec + 16, FS_SHA256_SIZE);
-        if (c->size > (uint64_t)1 << 40) {
+        if (c->size > FS_CIA_CONTENT_CAP) {
             return FS_CIA_CONTENT_SIZE;
         }
         sum += c->size;
@@ -136,12 +136,32 @@ fs_cia_result fs_cia_parse_head(const uint8_t *head, size_t head_len, uint64_t f
         encrypted = encrypted || (c->type & 1u) != 0;
     }
     out->content_size = content;
+    if (sum > FS_CIA_CONTENT_CAP) {
+        return FS_CIA_CONTENT_SIZE;
+    }
     if (content == sum16) {
         out->pad = 16;
     } else if (content == sum) {
         out->pad = 1;
     } else {
         return FS_CIA_CONTENT_SIZE;
+    }
+    /* The header's content index bitmap (MSB first, 0x20..0x2020) sets exactly the records' indexes. */
+    const uint8_t *map = head + 0x20;
+    unsigned set = 0;
+    for (unsigned i = 0; i < 0x2000; i++) {
+        for (uint8_t b = map[i]; b != 0; b = (uint8_t)(b & (b - 1u))) {
+            set++;
+        }
+    }
+    for (unsigned i = 0; i < count; i++) {
+        unsigned idx = out->contents[i].index;
+        if ((map[idx >> 3] & (0x80u >> (idx & 7u))) == 0) {
+            return FS_CIA_BAD_INDEX_MAP;
+        }
+    }
+    if (set != count) {
+        return FS_CIA_BAD_INDEX_MAP;
     }
     if (encrypted) {
         return FS_CIA_ENCRYPTED;
@@ -262,6 +282,8 @@ const char *fs_cia_result_message(fs_cia_result r, fs_lang lang)
         return FS_TR(lang, "The CIA's content is encrypted, so its checksum cannot be verified.", "El contenido del CIA está cifrado: no se puede comprobar su suma.");
     case FS_CIA_BAD_HASH:
         return FS_TR(lang, "The CIA's content does not match its checksum: corrupt file.", "El contenido del CIA no coincide con su suma: archivo corrupto.");
+    case FS_CIA_BAD_INDEX_MAP:
+        return FS_TR(lang, "The CIA's content index list does not match its content records.", "La lista de índices de contenido del CIA no coincide con sus registros.");
     case FS_CIA_CONTENT_SHORT:
         return FS_TR(lang, "The CIA is shorter than its content records say.", "El CIA es más corto de lo que dicen sus registros.");
     }

@@ -153,6 +153,67 @@ static void test_each_parse_check(void)
         CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_TOO_MANY_CONTENTS); /* 256 */
     }
     {
+        /* the header's content index bitmap must set exactly the indexes of the TMD's records */
+        s = good();
+        s.ncontents = 2;
+        s.content_size[0] = 16;
+        s.content_size[1] = 16;
+        len = cia_build(&s, buf, CAP);
+        CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_OK);
+        buf[0x20] = 0x80; /* omits the record with index 1 */
+        CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_BAD_INDEX_MAP);
+        buf[0x20] = 0xC0 | 0x20; /* adds index 2, which has no record */
+        CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_BAD_INDEX_MAP);
+        buf[0x20] = 0xC0;
+        buf[0x2020 - 1] = 1; /* an extra bit at the far end (index 65535) */
+        CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_BAD_INDEX_MAP);
+        buf[0x2020 - 1] = 0;
+        CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_OK);
+        buf[0x20] = 0xC0 & ~0x40; /* bit for 0 set, 1 clear... */
+        buf[0x20] = 0x40;         /* only index 1 set, index 0 missing */
+        CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_BAD_INDEX_MAP);
+        /* two records with the same index cannot match a bitmap that has one bit for both */
+        buf[0x20] = 0x80;
+        uint8_t *rec = buf + 0x2D00 + 0x140 + 0xC4 + 0x900 + 0x30;
+        rec[4] = 0;
+        rec[5] = 0;
+        CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_BAD_INDEX_MAP);
+    }
+    {
+        /* caps: a content, or all of them, above the 64 MiB the CIA cap allows */
+        s = good();
+        len = cia_build(&s, buf, CAP);
+        uint8_t *rec = buf + 0x2D00 + 0x140 + 0xC4 + 0x900;
+        uint64_t big = FS_CIA_CONTENT_CAP + 1;
+        for (int k = 0; k < 8; k++) {
+            rec[8 + k] = (uint8_t)(big >> (56 - 8 * k));
+        }
+        for (int k = 0; k < 8; k++) {
+            buf[0x18 + k] = (uint8_t)(big >> (8 * k)); /* header content size equal to the record */
+        }
+        CHECK_EQ_INT(fs_cia_parse_head(buf, 0x4000, sections_total(buf) + big, &info), FS_CIA_CONTENT_SIZE);
+        /* exactly the cap is accepted by the cap check (the length adds up) */
+        big = FS_CIA_CONTENT_CAP;
+        for (int k = 0; k < 8; k++) {
+            rec[8 + k] = (uint8_t)(big >> (56 - 8 * k));
+            buf[0x18 + k] = (uint8_t)(big >> (8 * k));
+        }
+        CHECK_EQ_INT(fs_cia_parse_head(buf, 0x4000, sections_total(buf) + big, &info), FS_CIA_OK);
+        /* two contents that are each under the cap but together over it */
+        s = good();
+        s.ncontents = 2;
+        s.content_size[0] = 16;
+        s.content_size[1] = 16;
+        len = cia_build(&s, buf, CAP);
+        rec = buf + 0x2D00 + 0x140 + 0xC4 + 0x900;
+        uint64_t half = FS_CIA_CONTENT_CAP / 2 + 1;
+        for (int k = 0; k < 8; k++) {
+            rec[8 + k] = rec[0x30 + 8 + k] = (uint8_t)(half >> (56 - 8 * k));
+            buf[0x18 + k] = (uint8_t)((2 * half) >> (8 * k));
+        }
+        CHECK_EQ_INT(fs_cia_parse_head(buf, 0x4000, sections_total(buf) + 2 * half, &info), FS_CIA_CONTENT_SIZE);
+    }
+    {
         /* A TMD section too small for its own header and info records, in a file whose length still adds up
          * (parse_head takes the length separately, so the sections need not be re-laid out). Header: u32 at
          * 8 cert, 0xC ticket, 0x10 TMD, 0x14 meta, u64 at 0x18 content. */
@@ -315,7 +376,7 @@ static void test_messages_and_helpers(void)
     CHECK(strstr(fs_cia_refusal_message(FS_CIA_SYSTEM_RANGE, 0x0004000000000100ull, FS_LANG_ES), "rango del sistema") != NULL);
     CHECK(strstr(fs_cia_refusal_message(FS_CIA_SELF, 0, FS_LANG_EN), "FirmSync itself") != NULL);
     CHECK(strstr(fs_cia_refusal_message(FS_CIA_SELF, 0, FS_LANG_ES), "FirmSync") != NULL);
-    for (int r = 1; r <= FS_CIA_CONTENT_SHORT; r++) {
+    for (int r = 1; r <= FS_CIA_BAD_INDEX_MAP; r++) {
         CHECK(strlen(fs_cia_result_message((fs_cia_result)r, FS_LANG_EN)) > 8);
         CHECK(strcmp(fs_cia_result_message((fs_cia_result)r, FS_LANG_EN), fs_cia_result_message((fs_cia_result)r, FS_LANG_ES)) != 0);
     }
