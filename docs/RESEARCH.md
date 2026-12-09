@@ -224,7 +224,7 @@ GodMode9.firm              726528   ← el payload
 GodMode9.firm.sha              32   ← SHA-256 crudo de GodMode9.firm (comprobado: coincide)
 GodMode9_dev.firm (+ .sha)         ← para consolas de desarrollo: NUNCA instalar en una retail
 ntrboot/GodMode9_ntr*.firm (+ .sha) ← para ntrboot: fuera del alcance
-gm9/languages/*.trf, *.frf          ← traducciones (19 archivos)
+gm9/languages/*.trf, *.frf          ← traducciones (22 archivos)
 gm9/scripts/GM9Megascript.gm9
 gm9/scripts/NANDManager.gm9
 gm9/support/decTitleKeys.bin.here  ← archivos vacíos (0 bytes): marcadores
