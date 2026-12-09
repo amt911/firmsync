@@ -1,5 +1,6 @@
 # Builds FirmSync.3dsx and FirmSync.cia in the same pinned devkitARM image as tools/dkp.sh.
-# - push to main / pull request / manual run: the two files are uploaded as workflow artifacts.
+# - push to main / pull request / manual run / twice-weekly schedule (keeps the libctru cache warm):
+#   the two files are uploaded as workflow artifacts.
 # - a GitHub Release is published: the same build, versioned with the release tag, is attached to
 #   that release. Publishing a release stays a human decision (AGENTS.md, CI & releases).
 name: build
@@ -11,6 +12,8 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1,4'
 
 permissions:
   contents: read
@@ -44,8 +47,28 @@ jobs:
           echo "FirmSync $version"
         shell: bash
 
+      # The pinned libctru package is kept between runs, so a build does not depend on
+      # pkg.devkitpro.org answering (it has refused CI runs with 403). dkp-setup.sh checks its
+      # SHA-256 either way; the key is the pin itself (version + SHA-256), so only a new pin starts
+      # a new cache. The twice-weekly scheduled run keeps the entry from being evicted (7 days unused).
+      - name: libctru pin
+        id: pin
+        run: |
+          version="$(sed -n 's/^LIBCTRU_VERSION="\(.*\)"$/\1/p' tools/dkp-setup.sh)"
+          sha="$(sed -n 's/^LIBCTRU_SHA256="\(.*\)"$/\1/p' tools/dkp-setup.sh)"
+          test -n "$version" && test -n "$sha"
+          echo "key=libctru-$version-$sha" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .dkp-pkg-cache
+          key: ${{ steps.pin.outputs.key }}
+
       - name: Pin libctru 2.7.1
         run: tools/dkp-setup.sh
+        env:
+          DKP_PKG_CACHE: .dkp-pkg-cache
 
       - name: Build 3dsx
         run: make VERSION="${{ steps.version.outputs.version }}"
