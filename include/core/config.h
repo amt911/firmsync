@@ -15,13 +15,19 @@
 
 /* A homebrew app from apps.ini: FirmSync installs its .3dsx on the SD from a repo's latest
  * release and keeps it up to date (docs/superpowers/specs/2026-12-09-extra-apps-design.md). */
+/* Which files of a release an app installs: the .3dsx (SD, as before), the .cia (the system installer, AM) or
+ * every format the release has. Default FS_APP_FMT_BOTH ("ambos", design § 2). */
+typedef enum { FS_APP_FMT_BOTH = 0, FS_APP_FMT_3DSX, FS_APP_FMT_CIA } fs_app_format;
+
 typedef struct {
     char name[FS_APP_NAME_MAX];     /* the section name; shown on screen */
     bool enabled;
     char repo[FS_REPO_MAX];         /* canonical: "owner/name" (GitHub) or the project address (fs_source_canonical) */
     fs_source_t source;             /* what `repo` says: which site and which project */
     char asset[FS_ASSET_NAME_MAX];  /* asset name pattern, ends in .3dsx; default "*.3dsx" */
-    char path[FS_PATH_MAX];         /* sdmc:/....3dsx; default sdmc:/3ds/<name>.3dsx */
+    char path[FS_PATH_MAX];         /* sdmc:/....3dsx; default sdmc:/3ds/<name>.3dsx; unused when format is cia */
+    fs_app_format format;
+    char cia_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .cia; default "*.cia" */
 } fs_app_entry_t;
 
 typedef struct {
