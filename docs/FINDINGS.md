@@ -38,6 +38,45 @@ Found: YYYY-MM-DD · area: build | tests | ci | console | emulator
 
 ## Findings
 
+### universalmutator: `--cmd` with `MUTANT` crashes; unpruned mutants inflate the score
+
+**Symptom.** `mutate f.c c --cmd "gcc -c MUTANT ..."` dies with `TypeError: remove: path should be
+string, bytes or os.PathLike, not NoneType`. Without `--cmd`, every mutant is "valid", and the ones
+that do not compile then count as **killed** (a toy file scored 0.92 instead of 0.87).
+**Cause.** universalmutator 1.14.1 `genmutants.py:cmdHandler` calls `os.remove(backupName)` with
+`backupName = None` when the command contains `MUTANT`. A test command that fails to build exits
+non-zero, which `analyze_mutants` reads as a kill. A timeout is also counted as a kill.
+**Fix / workaround.** `tools/mutation.sh` passes a `--cmd` **without** `MUTANT` (the tool then copies
+each mutant into place and compiles the real file), and scores `(killed - timeouts) / valid`.
+**Why it isn't obvious.** The crash looks like a path bug in the caller; the inflated score looks
+like a good score.
+
+Found: 2026-12-09 · area: tests
+
+### gcovr `--fail-under-*` gates the total of the filter, not each file
+
+**Symptom.** A filter over `firm|paths|gm9_policy` passed the 90 % branch gate while
+`gm9_policy.c` alone was at 78 %.
+**Cause.** gcovr compares the TOTAL row with the threshold. Also, ASan/UBSan instrumentation adds
+branches that gcov counts.
+**Fix / workaround.** `make coverage` builds without sanitizers at `-O0` and runs one gcovr call
+per critical file.
+**Why it isn't obvious.** The per-file table is printed right above the passing total.
+
+Found: 2026-12-09 · area: tests
+
+### UBSan only prints by default: a test with undefined behaviour still passes
+
+**Symptom.** `make test` printed `lib/sha256/sha256.c:49:19: runtime error: left shift of 128 by 24
+places cannot be represented in type 'int'` and then `0 failed`, exit 0.
+**Cause.** `-fsanitize=undefined` recovers and continues unless told otherwise; and B-Con's SHA-256
+shifts a promoted `unsigned char` (an `int`) into the sign bit.
+**Fix / workaround.** Host flags carry `-fno-sanitize-recover=all` (UB aborts the test). B-Con was
+dropped; `src/core/hash.c` is an own FIPS 180-4 implementation on `uint32_t`.
+**Why it isn't obvious.** The digests were right and the suite was green.
+
+Found: 2026-12-09 · area: tests
+
 ### devkitpro.org answers 403 to curl and to agent web fetches
 
 **Symptom.** `curl https://devkitpro.org/wiki/...`, `https://pkg.devkitpro.org/...` and

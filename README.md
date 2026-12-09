@@ -72,6 +72,22 @@ La guía oficial está en <https://devkitpro.org/wiki/Getting_Started> y
 
 Luego, en la raíz del repo: `make` y `make cia`.
 
+## Tests
+
+La lógica que no necesita la consola (versiones, validación de FIRM, rutas, `config.ini`,
+`state.json`, la política de `gm9/`, el texto para la pantalla) está en `src/core/` y se prueba en el
+PC con el gcc del sistema, sin devkitPro:
+
+```bash
+make test        # todos los tests (con AddressSanitizer y UBSan)
+make venv        # una vez: gcovr y universalmutator en tools/.venv
+make coverage    # mínimo de cobertura
+make mutation    # mínimo de mutación (tarda unos minutos)
+```
+
+`make firmcheck && build/host/firmcheck boot.firm GodMode9.firm` pasa la validación de FIRM de
+FirmSync sobre archivos reales.
+
 ## Licencia
 
 GPLv3 — ver [`LICENSE`](LICENSE).

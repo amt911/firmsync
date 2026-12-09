@@ -25,14 +25,20 @@ won't spend an afternoon retrying.
 
 | Date | What | Runs | Time | Red |
 | --- | --- | --- | --- | --- |
-| — | nothing measured yet | | | |
+| 2026-12-09 | `make mutation`, all of `src/core/` (5057 valid mutants, 8 chunks of 40 in parallel) | 1 | 18 min 9 s | 0 (score 0.805) |
+| 2026-12-09 | first mutation design: every mutant ran the whole `make test` (8 binaries relinked) | — | ~4 s per mutant, ~1 h projected | stopped |
 
 ## Before / after
 
 | Task | Base | Branch | Δ |
 | --- | --- | --- | --- |
-| — | | | |
+| `make test` from clean (8 suites, ASan + UBSan) | 2.5 s | | |
+| `make coverage` (rebuild with `--coverage`, gcovr) | 1.9 s | | |
+| one mutant, own-module tests only, `-O0` | ~1.5 s | | |
 
 ## Tried and did NOT help — don't retry without new data
 
-- Nothing tried yet.
+- Running every mutant against the full `make test`: ~4 s per mutant, about an hour for
+  `src/core/` (2026-12-09). Replaced by own-module tests + chunks in parallel (18 min).
+- Mutation testing in CI: not done — 18 min on 8 local workers would be 35+ min on GitHub's
+  4 vCPUs on every push. It runs locally before a PR that touches `src/core/`.

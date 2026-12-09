@@ -3,8 +3,23 @@
 # (/opt/devkitpro/examples/3ds/templates/application/Makefile, 3ds-examples 20240917).
 # Changes: project settings, -std=c99 -Wextra -Werror, version define, optional romfs,
 # and the `cia` target (makerom + bannertool from tools/setup-cia-tools.sh).
+# Host goals (tests, coverage, mutation, tools) live in tests/host.mk and need no devkitPro.
 #---------------------------------------------------------------------------------
 .SUFFIXES:
+#---------------------------------------------------------------------------------
+
+HOST_GOALS	:=	test test-% coverage mutation firmcheck venv host-clean
+ifneq ($(strip $(MAKECMDGOALS)),)
+ifeq ($(filter-out $(HOST_GOALS),$(MAKECMDGOALS)),)
+FIRMSYNC_HOST_ONLY := 1
+else ifneq ($(filter $(HOST_GOALS),$(MAKECMDGOALS)),)
+$(error Host goals ($(HOST_GOALS)) and 3DS goals cannot be mixed in one make call)
+endif
+endif
+
+ifdef FIRMSYNC_HOST_ONLY
+include tests/host.mk
+else
 #---------------------------------------------------------------------------------
 
 ifeq ($(strip $(DEVKITARM)),)
@@ -38,9 +53,10 @@ include $(DEVKITARM)/3ds_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	FirmSync
 BUILD		:=	build
-SOURCES		:=	src
+# Basenames must be unique across these directories (the template flattens objects into build/).
+SOURCES		:=	src src/core lib/cJSON
 DATA		:=	data
-INCLUDES	:=	include
+INCLUDES	:=	include lib/cJSON
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 ifneq ($(wildcard $(CURDIR)/romfs),)
@@ -269,3 +285,5 @@ $(OUTPUT).elf	:	$(OFILES)
 #---------------------------------------------------------------------------------------
 endif
 #---------------------------------------------------------------------------------------
+
+endif # FIRMSYNC_HOST_ONLY

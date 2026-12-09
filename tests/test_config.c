@@ -1,0 +1,241 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "core/config.h"
+
+static bool parse(const char *text, fs_config_t *cfg, fs_config_error_t *err)
+{
+    memset(err, 0, sizeof(*err));
+    return fs_config_parse(text, strlen(text), cfg, err);
+}
+
+/* The parse must fail at `line` with a message that mentions `needle` (usually the key). */
+static void expect_error(const char *text, int line, const char *needle)
+{
+    fs_config_t cfg;
+    fs_config_error_t err;
+    bool ok = parse(text, &cfg, &err);
+    CHECK(!ok);
+    CHECK_EQ_INT(err.line, line);
+    if (strstr(err.message, needle) == NULL) {
+        fprintf(stderr, "  message \"%s\" does not mention \"%s\"\n", err.message, needle);
+        CHECK(false);
+    }
+}
+
+static const char SPEC_EXAMPLE[] =
+    "[general]\n"
+    "include_prereleases = false\n"
+    "min_battery_percent = 20      ; no escribir en NAND por debajo de esto salvo si está cargando\n"
+    "\n"
+    "[luma]\n"
+    "enabled = true\n"
+    "sd_path = sdmc:/boot.firm\n"
+    "ctrnand_sync = true\n"
+    "ctrnand_path = /boot.firm      ; ruta dentro de CTRNAND\n"
+    "\n"
+    "[godmode9]\n"
+    "enabled = true\n"
+    "sd_payload_path = sdmc:/luma/payloads/GodMode9.firm\n"
+    "update_gm9_folder = true\n"
+    "gm9_folder_path = sdmc:/gm9\n"
+    "ctrnand_payload_sync = false\n"
+    "ctrnand_payload_path = /rw/luma/payloads/GodMode9.firm   ; VERIFICAR en el paso 0.2\n";
+
+static void test_defaults(void)
+{
+    fs_config_t c;
+    fs_config_defaults(&c);
+    CHECK_EQ_INT(c.include_prereleases, false);
+    CHECK_EQ_INT(c.min_battery_percent, 20);
+    CHECK_EQ_INT(c.dry_run, false);
+    CHECK_EQ_INT(c.luma.enabled, true);
+    CHECK_EQ_STR(c.luma.sd_path, "sdmc:/boot.firm");
+    CHECK_EQ_INT(c.luma.ctrnand_sync, true);
+    CHECK_EQ_STR(c.luma.ctrnand_path, "/boot.firm");
+    CHECK_EQ_INT(c.luma.update_boot3dsx, true);
+    CHECK_EQ_STR(c.luma.boot3dsx_path, "sdmc:/boot.3dsx");
+    CHECK_EQ_INT(c.luma.update_cacert, true);
+    CHECK_EQ_STR(c.luma.cacert_path, "sdmc:/config/ssl/cacert.pem");
+    CHECK_EQ_INT(c.gm9.enabled, true);
+    CHECK_EQ_STR(c.gm9.sd_payload_path, "sdmc:/luma/payloads/GodMode9.firm");
+    CHECK_EQ_INT(c.gm9.update_gm9_folder, true);
+    CHECK_EQ_STR(c.gm9.gm9_folder_path, "sdmc:/gm9");
+    CHECK_EQ_INT(c.gm9.ctrnand_payload_sync, false);
+    CHECK_EQ_STR(c.gm9.ctrnand_payload_path, "/rw/luma/payloads/GodMode9.firm");
+}
+
+static void test_default_text_round_trip(void)
+{
+    size_t need = fs_config_default_text(NULL, 0);
+    CHECK(need > 100);
+    char *text = malloc(need + 1);
+    CHECK(text != NULL);
+    if (!text) {
+        return;
+    }
+    CHECK_EQ_INT(fs_config_default_text(text, need + 1), need);
+    CHECK_EQ_INT(strlen(text), need);
+    CHECK(strstr(text, "[general]") && strstr(text, "[luma]") && strstr(text, "[godmode9]"));
+
+    fs_config_t parsed, defaults;
+    fs_config_error_t err;
+    fs_config_defaults(&defaults);
+    bool ok = parse(text, &parsed, &err);
+    if (!ok) {
+        fprintf(stderr, "  default text: line %d: %s\n", err.line, err.message);
+    }
+    CHECK(ok);
+    CHECK_EQ_MEM(&parsed, &defaults, sizeof(defaults));
+
+    char small[10];
+    CHECK_EQ_INT(fs_config_default_text(small, sizeof(small)), need);
+    CHECK_EQ_INT(strlen(small), sizeof(small) - 1);
+    free(text);
+}
+
+static void test_spec_example_and_line_endings(void)
+{
+    fs_config_t a, b, defaults;
+    fs_config_error_t err;
+    fs_config_defaults(&defaults);
+    CHECK(parse(SPEC_EXAMPLE, &a, &err));
+    CHECK_EQ_MEM(&a, &defaults, sizeof(defaults)); /* the example spells out the defaults */
+
+    /* Windows: CRLF line endings and a UTF-8 BOM. */
+    char crlf[2048] = "\xEF\xBB\xBF";
+    size_t n = 3;
+    for (const char *p = SPEC_EXAMPLE; *p; p++) {
+        if (*p == '\n') {
+            crlf[n++] = '\r';
+        }
+        crlf[n++] = *p;
+    }
+    crlf[n] = '\0';
+    bool ok = parse(crlf, &b, &err);
+    if (!ok) {
+        fprintf(stderr, "  crlf+bom: line %d: %s\n", err.line, err.message);
+    }
+    CHECK(ok);
+    CHECK_EQ_MEM(&a, &b, sizeof(a));
+}
+
+static void test_values(void)
+{
+    fs_config_t c;
+    fs_config_error_t err;
+    CHECK(parse("[general]\ndry_run = true\nmin_battery_percent = 0\n"
+                "[luma]\nsd_path = sdmc:/boot.firm   \n"
+                "[godmode9]\ngm9_folder_path = sdmc:/gm9/\nsd_payload_path = sdmc:/luma/payloads/start_GodMode9.firm\n",
+                &c, &err));
+    CHECK_EQ_INT(c.dry_run, true);
+    CHECK_EQ_INT(c.min_battery_percent, 0);
+    CHECK_EQ_STR(c.luma.sd_path, "sdmc:/boot.firm");
+    CHECK_EQ_STR(c.gm9.gm9_folder_path, "sdmc:/gm9"); /* trailing '/' dropped */
+    CHECK_EQ_STR(c.gm9.sd_payload_path, "sdmc:/luma/payloads/start_GodMode9.firm");
+    CHECK(parse("# comment\n; comment\n   \n[general]\nmin_battery_percent = 100 # inline\n", &c, &err));
+    CHECK_EQ_INT(c.min_battery_percent, 100);
+    CHECK(parse("", &c, &err)); /* empty file: all defaults */
+}
+
+static void test_syntax_errors(void)
+{
+    expect_error("[otra]\n", 1, "otra");
+    expect_error("[luma]\nctrnand_sycn = true\n", 2, "ctrnand_sycn");
+    expect_error("enabled = true\n", 1, "enabled");
+    expect_error("[luma]\n[general]\n[luma]\n", 3, "luma");
+    expect_error("[luma]\nsd_path = sdmc:/boot.firm\nsd_path = sdmc:/b.firm\n", 3, "sd_path");
+    expect_error("[luma]\nenabled true\n", 2, "=");
+    expect_error("[luma]\nsd_path =\n", 2, "sd_path");
+    expect_error("[luma]\nsd_path = ; just a comment\n", 2, "sd_path");
+    expect_error("[luma]\nenabled = yes\n", 2, "enabled");
+    expect_error("[luma]\nenabled = TRUE\n", 2, "enabled");
+    expect_error("[general]\nmin_battery_percent = 101\n", 2, "min_battery_percent");
+    expect_error("[general]\nmin_battery_percent = -5\n", 2, "min_battery_percent");
+    expect_error("[general]\nmin_battery_percent = 20%\n", 2, "min_battery_percent");
+    expect_error("[general]\nmin_battery_percent = 0020\n", 2, "min_battery_percent");
+    expect_error("[luma\n", 1, "luma");
+    expect_error("[LUMA]\n", 1, "LUMA");
+
+    char long_line[700] = "[luma]\nsd_path = sdmc:/";
+    size_t n = strlen(long_line);
+    memset(long_line + n, 'a', 600);
+    long_line[n + 600] = '\0';
+    expect_error(long_line, 2, "larga");
+
+    /* A long line that is otherwise harmless (a comment) is still refused, by the line rule. */
+    char long_comment[700] = "[luma]\n;";
+    n = strlen(long_comment);
+    memset(long_comment + n, 'c', 600);
+    long_comment[n + 600] = '\0';
+    expect_error(long_comment, 2, "línea demasiado larga");
+
+    static const char with_nul[] = "[luma]\nenabled = tr\0ue\n";
+    fs_config_t c;
+    fs_config_error_t err;
+    CHECK(!fs_config_parse(with_nul, sizeof(with_nul) - 1, &c, &err));
+    CHECK_EQ_INT(err.line, 2);
+}
+
+static void test_path_errors(void)
+{
+    expect_error("[luma]\nsd_path = /boot.firm\n", 2, "sd_path");
+    expect_error("[luma]\nsd_path = sdmc:/luma/../boot.firm\n", 2, "sd_path");
+    expect_error("[luma]\nsd_path = sdmc:/boot.bin\n", 2, ".firm");
+    expect_error("[godmode9]\nsd_payload_path = sdmc:/luma/payloads/GodMode9.bin\n", 2, "sd_payload_path");
+    expect_error("[luma]\nctrnand_path = /rw/luma/boot.firm\n", 2, "ctrnand_path");
+    expect_error("[godmode9]\nctrnand_payload_path = /boot.firm\n", 2, "ctrnand_payload_path");
+    expect_error("[godmode9]\nctrnand_payload_path = /ro/sys/HWCAL0.dat\n", 2, "ctrnand_payload_path");
+    expect_error("[godmode9]\nctrnand_payload_path = /rw/luma/payloads/GodMode9.bin\n", 2, ".firm");
+    expect_error("[godmode9]\ngm9_folder_path = sdmc:/\n", 2, "gm9_folder_path");
+    expect_error("[luma]\nboot3dsx_path = sdmc:/a//boot.3dsx\n", 2, "boot3dsx_path");
+    expect_error("[luma]\ncacert_path = 1:/cacert.pem\n", 2, "cacert_path");
+    /* FAT would strip the dot and write the Homebrew Menu over boot.firm. */
+    expect_error("[luma]\nboot3dsx_path = sdmc:/boot.firm.\n", 2, "boot3dsx_path");
+}
+
+/* On failure the struct is zeroed: every component disabled and every path empty, so a careless
+ * caller acting on it does nothing instead of mixing the user's values with defaults. */
+static void test_failure_leaves_nothing_enabled(void)
+{
+    static fs_config_t zero;
+    static const char *const bad[] = {
+        "[luma]\nsd_path = sdmc:/x.firm\nenabled = maybe\n",       /* fails after a good key */
+        "[luma]\nsd_path = sdmc:/luma/payloads/GodMode9.firm\n",     /* fails in the whole-file check */
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        fs_config_t c;
+        fs_config_error_t err;
+        CHECK(!parse(bad[i], &c, &err));
+        CHECK_EQ_MEM(&c, &zero, sizeof(zero));
+        CHECK_EQ_INT(c.luma.enabled, false);
+        CHECK_EQ_INT(c.gm9.enabled, false);
+    }
+}
+
+static void test_destination_conflicts(void)
+{
+    expect_error("[luma]\nsd_path = sdmc:/luma/payloads/GodMode9.firm\n", 0, "sd_payload_path");
+    expect_error("[godmode9]\nsd_payload_path = sdmc:/BOOT.FIRM\n", 0, "sd_path");
+    expect_error("[luma]\nboot3dsx_path = sdmc:/config/ssl/cacert.pem\n", 0, "cacert_path");
+    expect_error("[godmode9]\nsd_payload_path = sdmc:/gm9/GodMode9.firm\n", 0, "gm9_folder_path");
+    expect_error("[godmode9]\ngm9_folder_path = sdmc:/LUMA/payloads\n", 0, "gm9_folder_path");
+    /* a folder whose name merely starts like another path is not "inside" it */
+    fs_config_t c;
+    fs_config_error_t err;
+    CHECK(parse("[godmode9]\ngm9_folder_path = sdmc:/boot\n", &c, &err));
+}
+
+int main(void)
+{
+    test_defaults();
+    test_default_text_round_trip();
+    test_spec_example_and_line_endings();
+    test_values();
+    test_syntax_errors();
+    test_path_errors();
+    test_destination_conflicts();
+    test_failure_leaves_nothing_enabled();
+    return CHECK_DONE();
+}

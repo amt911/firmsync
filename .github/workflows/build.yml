@@ -44,6 +44,9 @@ jobs:
           echo "FirmSync $version"
         shell: bash
 
+      - name: Pin libctru 2.7.1
+        run: tools/dkp-setup.sh
+
       - name: Build 3dsx
         run: make VERSION="${{ steps.version.outputs.version }}"
 
@@ -62,9 +65,22 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
 
+  host-tests:
+    # Pure logic in src/core/, built with the runner's gcc (ASan + UBSan), no devkitPro.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Host tests
+        run: make test
+
+      - name: Coverage gate
+        run: make coverage
+
   release:
     if: github.event_name == 'release'
-    needs: build
+    needs: [build, host-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
