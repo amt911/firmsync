@@ -17,7 +17,11 @@
 #define FS_URL_MAX 512
 #define FS_UPDATED_MAX 32 /* "2026-11-08T13:42:24.847Z" is the longest seen, plus the NUL and room */
 #define FS_REPO_MAX 256 /* the longest canonical repo text (a GitLab address), plus the NUL */
-#define FS_ASSET_MAX_SIZE (16u * 1024u * 1024u) /* what a download may weigh */
+#define FS_ASSET_MAX_SIZE (16u * 1024u * 1024u) /* what a download may weigh in memory */
+#define FS_CIA_MAX_SIZE (64u * 1024u * 1024u)   /* a .cia is streamed to the SD: it may weigh more */
+
+/* The size cap of an asset by its name: FS_CIA_MAX_SIZE for *.cia, FS_ASSET_MAX_SIZE for the rest. */
+size_t fs_asset_size_cap(const char *name);
 
 typedef struct {
     char tag[FS_TAG_MAX];
@@ -29,6 +33,8 @@ typedef struct {
     uint32_t asset_size;
     bool has_size;   /* asset_size is the source's own figure (GitLab gives none) */
     char updated[FS_UPDATED_MAX]; /* Universal-DB: the entry's `updated`, "" for the other sources */
+    bool has_unique_id; /* Universal-DB: the entry lists exactly one `unique_ids` value */
+    uint32_t unique_id;
     bool has_digest; /* old releases have "digest": null */
     uint8_t asset_sha256[FS_SHA256_SIZE];
 } fs_release_t;

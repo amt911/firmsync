@@ -37,12 +37,24 @@ typedef struct {
     uint8_t sha256[FS_SHA256_SIZE];
 } fs_app_record_t;
 
+/* What FirmSync last installed through AM for an app's CIA: the title ID is the key (a CIA has no file on the
+ * SD to hash). `updated` as in fs_app_record_t. */
+typedef struct {
+    uint64_t title_id;
+    uint16_t title_version;
+    char repo[FS_REPO_MAX];
+    char tag[FS_STATE_TAG_MAX];
+    char updated[FS_UPDATED_MAX];
+} fs_cia_record_t;
+
 typedef struct {
     fs_component_state_t luma, gm9;
     size_t ngm9_release;
     fs_file_hash_t gm9_release[FS_STATE_MAX_FILES]; /* relative to gm9/, as in the release */
     size_t napps;
     fs_app_record_t apps[FS_APPS_MAX];
+    size_t ncias;
+    fs_cia_record_t cias[FS_APPS_MAX]; /* "cias" in state.json; files from before CIAs have none */
 } fs_state_t;
 
 void fs_state_init(fs_state_t *st);
@@ -69,6 +81,18 @@ bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const 
 /* The same with the `updated` date of a Universal-DB entry (NULL or "" for none); False too when it is too long. */
 bool fs_state_set_app_updated(fs_state_t *st, const char *path, const char *repo, const char *tag, const char *updated,
                               const uint8_t sha256[FS_SHA256_SIZE]);
+
+/* The CIA record for a title ID / for the app whose repo this is (compared without case), or NULL. */
+const fs_cia_record_t *fs_state_find_cia(const fs_state_t *st, uint64_t title_id);
+const fs_cia_record_t *fs_state_find_cia_by_repo(const fs_state_t *st, const char *repo);
+
+/* Records that FirmSync installed this CIA (replacing the record of the same title ID). False, and `st`
+ * unchanged, for a bad repo, a too long tag or `updated`, or when FS_APPS_MAX are recorded already. */
+bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
+                      const char *updated);
+
+/* Drops the CIA records no app of `cfg` that installs CIAs names by repo any more. */
+void fs_state_prune_cias(fs_state_t *st, const fs_config_t *cfg);
 
 /* Drops the records of files no app in `cfg` names any more (order kept, freed slots zeroed). */
 void fs_state_prune_apps(fs_state_t *st, const fs_config_t *cfg);
