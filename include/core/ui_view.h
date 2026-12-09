@@ -51,6 +51,7 @@ typedef struct {
     const char *installed_tag; /* "" = unknown */
     const char *latest_tag;    /* for a checked app */
     const char *error;         /* for FS_UV_APP_ERROR */
+    const char *source;        /* "GitHub", "GitLab", "Codeberg", "Universal-DB"; NULL = not shown */
 } fs_uv_app;
 
 typedef struct {
@@ -82,8 +83,10 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m);
 
 /* The confirmation shown before an install or update: title (`tcap` bytes) and three lines. */
 #define FS_UI_CONFIRM_LINE_MAX 96
+/* What the file will be checked against: GitHub's SHA-256, only the size the site states, or neither. */
+typedef enum { FS_UI_INTEGRITY_SHA256 = 0, FS_UI_INTEGRITY_SIZE, FS_UI_INTEGRITY_TLS } fs_ui_integrity;
 void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, const char *tag, const char *path,
-                                 bool has_digest, const uint8_t sha256[FS_SHA256_SIZE], char *title, size_t tcap,
-                                 char lines[3][FS_UI_CONFIRM_LINE_MAX]);
+                                 const char *site, fs_ui_integrity integrity, const uint8_t *sha256, char *title,
+                                 size_t tcap, char lines[3][FS_UI_CONFIRM_LINE_MAX]);
 
 #endif
