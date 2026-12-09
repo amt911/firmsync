@@ -128,8 +128,8 @@ A rule is edited in its document, not here and there at once — except for its 
   Rules are edited in `AGENTS.md` (or its `docs/agents/` document), never in `CLAUDE.md`.
 - **Measured build and test speed** → [docs/agents/test-build-speed.md](docs/agents/test-build-speed.md).
 - **Not applicable here — decided, written so it isn't re-litigated:** web/Compose UI workflow
-  (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is a libctru text console; revisit only at
-  milestone 9 (citro2d). E2E with Playwright/Maestro — its place is taken by the hardware checklist.
+  (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is native citro2d on the 3DS (style "A · Noche",
+  `src/ui.c`), not a web UI; its look is fixed by the user's mockup. E2E with Playwright/Maestro — its place is taken by the hardware checklist.
   Deploy/Docker, endpoint permissions, file attachments, Gradle cache — no server, no Android.
 
 ## 🛡️ Console safety — non-negotiable
@@ -228,8 +228,10 @@ firmsync/
 ├── include/                # headers shared by src/ and tests/
 ├── src/
 │   ├── core/               # PURE logic — no <3ds.h>, compiled by `make test` with host gcc:
-│   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy
-│   └── *.c                 # 3DS side: main/menu, net, github, archive, fsutil (safe write), luma, gm9, log
+│   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy,
+│   │                       #   ui_layout (bottom-screen buttons, hit-testing, input -> action)
+│   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
+├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
 ├── tools/                  # dkp.sh + dkp-setup.sh (container build), setup-cia-tools.sh, mutation.sh,
 │                           #   firmcheck.c, gen-resources.py, requirements-dev.txt
@@ -246,6 +248,8 @@ in the milestone that needs them.
 tools/dkp.sh make             # .3dsx in the pinned devkitARM container (+ libctru 2.7.1, tools/dkp-setup.sh)
 tools/dkp.sh make cia         # .cia — the container gets makerom/bannertool from tools/setup-cia-tools.sh
 tools/dkp.sh make clean
+tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_UI_DEMO_SCREEN=n   # demo opens on screen n: 1 confirm, 2 log, 3 progress
+                              # (rm build/main.o first when switching n: objects are not rebuilt on flag changes)
 make test                     # host tests of src/core/ (system gcc, ASan + UBSan); make test-<name> for one
 make venv                     # tools/.venv with gcovr + universalmutator (needed by the two gates below)
 make coverage                 # gate: >= 80 % lines and branches over src/core/, >= 90 % per critical file

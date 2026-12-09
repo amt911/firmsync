@@ -122,3 +122,25 @@ the container's process sits in `.../user.slice/libpod-<id>.scope`, outside it.
 **Why it isn't obvious.** The wrapper succeeds and prints nothing wrong.
 
 Found: 2026-12-09 · area: env
+
+### `C2D_FontLoadSystem()` fails in Azahar; the default font works
+
+**Symptom.** `fs_ui_init` returned NULL under Azahar (the app fell back to the text console).
+**Cause.** `C2D_FontLoadSystem(CFG_REGION_USA)` needs the console's shared-font archive, which an
+emulator without dumped system files does not have; `C2D_TextFontParse(..., NULL, ...)` (the default
+font) renders fine there and on hardware.
+**Fix / workaround.** `src/ui.c` keeps `font = NULL` (system font, Latin set with all Spanish accents).
+**Why it isn't obvious.** Both calls are documented as "the system font".
+
+Found: 2026-12-09 · area: ui
+
+### tex3ds `.t3s` files take no comments; `C2D_Color32` is not a constant
+
+**Symptom.** A `#` comment line in `gfx/icon.t3s` -> `Magick: UnableToOpenBlob '/src/gfx/#'` (it is read
+as an image path). Separately, `static const` tables initialised with `C2D_Color32(...)` failed with
+"initializer element is not constant"-style errors / `-Werror=missing-field-initializers`.
+**Fix / workaround.** Document the t3s in the Makefile header instead; `src/ui.c` builds colours with its
+own constant `COL(r,g,b)` macro (same bit layout). Also: `-lcitro2d -lcitro3d` must precede `-lctru` in `LIBS`.
+**Why it isn't obvious.** `C2D_Color32` is `static inline`, and the t3s format has no comment syntax.
+
+Found: 2026-12-09 · area: ui
