@@ -78,12 +78,13 @@ static unsigned depth_of(const char *rel)
     return d;
 }
 
-static fs_extras_result refuse(fs_extras_plan *plan, fs_extras_result r, const char *fmt_en, const char *fmt_es, fs_lang lang,
-                               const char *a, const char *b)
+/* Nothing is planned. `shortmsg` is the one-line version, `reason` (may be NULL) is added to the log's detail. */
+static fs_extras_result refuse(fs_extras_plan *plan, fs_extras_result r, const char *shortmsg, const char *reason)
 {
     plan->n = 0;
     plan->writes = plan->replaced = plan->conflicts = plan->skipped = 0;
-    snprintf(plan->error, sizeof(plan->error), FS_TR(lang, fmt_en, fmt_es), a != NULL ? a : "", b != NULL ? b : "");
+    snprintf(plan->error, sizeof(plan->error), "%s", shortmsg);
+    snprintf(plan->detail, sizeof(plan->detail), "%s%s%s", shortmsg, reason != NULL ? " " : "", reason != NULL ? reason : "");
     return r;
 }
 
@@ -98,15 +99,14 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
     memset(plan, 0, sizeof(*plan));
     /* Limits first: nothing is looked at beyond them. */
     if (scan->truncated || scan->n > FS_EXTRAS_MAX_FILES) {
-        char n[16];
-        snprintf(n, sizeof(n), "%d", FS_EXTRAS_MAX_FILES);
-        return refuse(plan, FS_EXTRAS_TOO_MANY, "Extras: more than %s files; nothing is copied.", "Extras: más de %s archivos; no se copia nada.", lang, n, NULL);
+        return refuse(plan, FS_EXTRAS_TOO_MANY, FS_TR(lang, "Extras: more than 64 files; none copied.", "Extras: más de 64 archivos; no se copia nada."),
+                      FS_TR(lang, "An app's extras are at most 64 files.", "Los extras de una app son 64 archivos como máximo."));
     }
     uint64_t total = 0;
     for (size_t i = 0; i < scan->n; i++) {
         if (scan->files[i].size > FS_EXTRAS_MAX_BYTES || total + scan->files[i].size > FS_EXTRAS_MAX_BYTES) {
-            return refuse(plan, FS_EXTRAS_TOO_BIG, "Extras: more than 16 MiB in total; nothing is copied.", "Extras: más de 16 MiB en total; no se copia nada.%s%s",
-                          lang, NULL, NULL);
+            return refuse(plan, FS_EXTRAS_TOO_BIG, FS_TR(lang, "Extras: over 16 MiB; none copied.", "Extras: más de 16 MiB; no se copia nada."),
+                          FS_TR(lang, "An app's extras are at most 16 MiB in total.", "Los extras de una app son 16 MiB como máximo en total."));
         }
         total += scan->files[i].size;
     }
@@ -115,8 +115,8 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
         deep = depth_of(scan->files[i].rel) > FS_EXTRAS_MAX_DEPTH;
     }
     if (deep) {
-        return refuse(plan, FS_EXTRAS_TOO_DEEP, "Extras: folders deeper than 8 levels; nothing is copied.", "Extras: carpetas de más de 8 niveles; no se copia nada.%s%s",
-                      lang, NULL, NULL);
+        return refuse(plan, FS_EXTRAS_TOO_DEEP, FS_TR(lang, "Extras: folders over 8 deep; none copied.", "Extras: carpetas de más de 8 niveles; no se copia nada."),
+                      FS_TR(lang, "Folders go at most 8 levels deep below the app's folder.", "Las carpetas llegan como máximo a 8 niveles bajo la carpeta de la app."));
     }
 
     /* Every path, then every destination. */
@@ -129,15 +129,17 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
         if (pr != FS_PATH_OK) {
             char what[FS_EXTRAS_REL_MAX + 8];
             snprintf(what, sizeof(what), "%s", f->rel[0] != '\0' ? f->rel : "(empty name)");
-            return refuse(plan, FS_EXTRAS_BAD_PATH, "Extras: %s: %s Nothing is copied.", "Extras: %s: %s No se copia nada.", lang, what,
-                          fs_path_result_message(pr, lang));
+            char shortmsg[sizeof(plan->error)];
+            snprintf(shortmsg, sizeof(shortmsg), FS_TR(lang, "Extras: bad path %s; none copied.", "Extras: ruta no válida %s; no se copia nada."), what);
+            return refuse(plan, FS_EXTRAS_BAD_PATH, shortmsg, fs_path_result_message(pr, lang));
         }
         fs_extra_item *it = &plan->items[i];
         snprintf(it->dest, sizeof(it->dest), SD_PREFIX "%s", f->rel);
         fs_extras_dest_result dr = fs_extras_dest_check(cfg, it->dest);
         if (dr != FS_EXTRAS_DEST_OK) {
-            return refuse(plan, FS_EXTRAS_FORBIDDEN, "Extras: %s is not allowed (%s); nothing is copied.", "Extras: %s no está permitido (%s); no se copia nada.", lang,
-                          f->rel, fs_extras_dest_message(dr, lang));
+            char shortmsg[sizeof(plan->error)];
+            snprintf(shortmsg, sizeof(shortmsg), FS_TR(lang, "Extras: %s not allowed; none copied.", "Extras: %s no permitido; no se copia nada."), f->rel);
+            return refuse(plan, FS_EXTRAS_FORBIDDEN, shortmsg, fs_extras_dest_message(dr, lang));
         }
     }
     /* Two files for one destination, or one that the safe write's work files (or a .new) would trample. */
@@ -154,8 +156,11 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
                 clash = strlen(b) == la + ls && strncmp(b + la, SUFFIXES[k], ls) == 0 && fs_path_same_n(a, b, la);
             }
             if (clash) {
-                return refuse(plan, FS_EXTRAS_COLLISION, "Extras: %s and %s would write the same or neighbouring files; nothing is copied.",
-                              "Extras: %s y %s escribirían el mismo archivo o uno vecino; no se copia nada.", lang, scan->files[i].rel, scan->files[j].rel);
+                char shortmsg[sizeof(plan->error)];
+                snprintf(shortmsg, sizeof(shortmsg), FS_TR(lang, "Extras: %s clashes with %s; none copied.", "Extras: %s choca con %s; no se copia nada."), scan->files[i].rel,
+                         scan->files[j].rel);
+                return refuse(plan, FS_EXTRAS_COLLISION, shortmsg,
+                              FS_TR(lang, "They would write the same file, or one the safe write uses (.tmp, .bak, .bak.old) or a .new.", "Escribirían el mismo archivo, o uno que usa la escritura segura (.tmp, .bak, .bak.old) o un .new."));
             }
         }
     }
@@ -166,8 +171,9 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
         bool exists = false;
         uint8_t have[FS_SHA256_SIZE] = {0};
         if (!disk(it->dest, &exists, have, ctx)) {
-            return refuse(plan, FS_EXTRAS_DISK, "Extras: could not read %s on the SD; nothing is copied.", "Extras: no se pudo leer %s en la SD; no se copia nada.", lang,
-                          scan->files[i].rel, NULL);
+            char shortmsg[sizeof(plan->error)];
+            snprintf(shortmsg, sizeof(shortmsg), FS_TR(lang, "Extras: cannot read %s; none copied.", "Extras: no se lee %s; no se copia nada."), scan->files[i].rel);
+            return refuse(plan, FS_EXTRAS_DISK, shortmsg, FS_TR(lang, "The file on the SD at that place could not be read (a folder in the way?).", "No se pudo leer el archivo de la SD en ese sitio (¿hay una carpeta?)."));
         }
         it->size = scan->files[i].size;
         memcpy(it->sha256, scan->files[i].sha256, FS_SHA256_SIZE);

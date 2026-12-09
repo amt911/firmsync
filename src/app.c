@@ -974,10 +974,12 @@ static void plan_extras_for(fs_app *app, int i, bool fresh, fs_extras_scan *scan
     }
     if (lr == FS_EXTRAS_LIST_FAILED) {
         *state = 2;
+        fs_log("%s: %s", e->name, err);
         return;
     }
     if (fs_extras_plan_build(&app->cfg, fresh, scan, fs_extras_disk_state, NULL, app->lang, plan) != FS_EXTRAS_OK) {
         *state = 2;
+        fs_log("%s: %s", e->name, plan->detail); /* the full reason; the short line goes on screen */
         snprintf(err, errlen, "%s", plan->error);
         return;
     }
@@ -999,8 +1001,6 @@ void fs_app_plan_extras(fs_app *app, int i)
     if (app->extras_state == 1) {
         app->extras_files = (unsigned)fs_extras_to_write(&plan);
         app->extras_conflicts = plan.conflicts;
-    } else if (app->extras_state == 2) {
-        fs_log("%s: %s", app->cfg.apps[i].name, app->extras_error);
     }
 }
 
@@ -1020,7 +1020,6 @@ static bool apply_extras(fs_app *app, int i, char *notes, size_t cap)
         return true;
     }
     if (state == 2) {
-        fs_log("%s: %s", e->name, err);
         snprintf(notes + n, cap - n, "%s%s", sep, err);
         return false;
     }

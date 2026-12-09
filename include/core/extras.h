@@ -81,7 +81,8 @@ typedef struct {
     fs_extra_item items[FS_EXTRAS_MAX_FILES];
     size_t n;
     unsigned writes, replaced, conflicts, skipped;
-    char error[320]; /* why the plan was refused (empty when fine) */
+    char error[120];  /* why the plan was refused, short enough for one line of the confirmation (empty when fine) */
+    char detail[360]; /* the same with the reason, for the log */
 } fs_extras_plan;
 
 /* The SD file at `dest`: exists and its SHA-256. False when it cannot be read (a folder in the way, an I/O error). */

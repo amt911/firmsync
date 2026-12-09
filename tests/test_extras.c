@@ -160,10 +160,12 @@ static void expect_plan_error(const fs_extras_scan *s, bool fresh, fs_extras_res
     CHECK_EQ_INT(r, want);
     CHECK_EQ_INT(plan.n, 0); /* nothing is planned when refused */
     CHECK_EQ_INT(fs_extras_to_write(&plan), 0);
-    if (needle != NULL && strstr(plan.error, needle) == NULL) {
-        fprintf(stderr, "  error \"%s\" does not mention \"%s\"\n", plan.error, needle);
+    if (needle != NULL && strstr(plan.detail, needle) == NULL) {
+        fprintf(stderr, "  detail \"%s\" does not mention \"%s\"\n", plan.detail, needle);
         CHECK(false);
     }
+    CHECK(strlen(plan.error) < sizeof(plan.error)); /* a short line, cut to its buffer */
+    CHECK(strstr(plan.detail, plan.error) == plan.detail);
 }
 
 static void test_install_plan(void)
@@ -358,7 +360,8 @@ static void test_forbidden_in_plan(void)
     scan_add(s, "boot.firm", "x");
     static fs_extras_plan plan;
     CHECK_EQ_INT(fs_extras_plan_build(&cfg, true, s, disk_fn, &d, FS_LANG_ES, &plan), FS_EXTRAS_FORBIDDEN);
-    CHECK(strstr(plan.error, "no se copia") != NULL);
+    CHECK(strstr(plan.error, "no permitido") != NULL);
+    CHECK(strstr(plan.detail, "no se sobrescriben") != NULL);
     free(s);
 }
 
@@ -426,10 +429,9 @@ static void test_messages(void)
         scan_add(s, rel, "x");
     }
     CHECK_EQ_INT(fs_extras_plan_build(&cfg, true, s, disk_fn, &d, FS_LANG_ES, &plan), FS_EXTRAS_TOO_MANY);
-    CHECK(strstr(plan.error, "64 archivos") != NULL);
-    CHECK(strstr(plan.error, "no se copia nada") != NULL);
+    CHECK_EQ_STR(plan.error, "Extras: más de 64 archivos; no se copia nada.");
     CHECK_EQ_INT(fs_extras_plan_build(&cfg, true, s, disk_fn, &d, FS_LANG_EN, &plan), FS_EXTRAS_TOO_MANY);
-    CHECK(strstr(plan.error, "nothing is copied") != NULL);
+    CHECK_EQ_STR(plan.error, "Extras: more than 64 files; none copied.");
     free(s);
 }
 
