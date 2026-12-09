@@ -186,6 +186,113 @@ static void test_download_url_rules(void)
     CHECK(!fs_source_download_url_ok(&gh, NULL));
 }
 
+static void test_url_path_rules(void)
+{
+    fs_source_t gh, cb, gl, db;
+    CHECK(parse("a/b", &gh));
+    CHECK(parse("https://codeberg.org/FelixHomebrew/CtrAlarmo", &cb));
+    CHECK(parse("https://gitlab.com/3ds-netpass/netpass", &gl));
+    CHECK(parse("https://db.universal-team.net/3ds/x", &db));
+    const fs_source_t *all[4] = {&gh, &cb, &gl, &db};
+    static const char *const bad_tails[] = {
+        "x\\y.3dsx",                /* a backslash */
+        "x.3dsx#frag",              /* a fragment */
+        "x.3dsx?a=b#c",
+        "../x.3dsx",                /* ".." as a segment */
+        "a/../x.3dsx",
+        "a/..",
+        "%2e%2e/x.3dsx",            /* the same, percent-encoded */
+        "%2E%2E/x.3dsx",
+        "a%2ex",
+        "a%2Fx",
+        "a%2fx",
+        "a%5cx",
+        "a%5Cx",
+        "x.3dsx?q=%2e%2e",           /* encoded even in the query */
+    };
+    for (size_t k = 0; k < sizeof(bad_tails) / sizeof(bad_tails[0]); k++) {
+        char url[300];
+        for (int w = 0; w < 4; w++) {
+            const char *base = w == 0 ? "https://github.com/a/b/releases/download/v1/"
+                               : w == 1 ? "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.1.0/"
+                               : w == 2 ? "https://gitlab.com/3ds-netpass/netpass/-/raw/79cc/"
+                                        : "https://example.org/dl/";
+            snprintf(url, sizeof(url), "%s%s", base, bad_tails[k]);
+            if (fs_source_download_url_ok(all[w], url)) {
+                fprintf(stderr, "  accepted: %s\n", url);
+            }
+            CHECK(!fs_source_download_url_ok(all[w], url));
+        }
+    }
+    /* walking out of the release folder */
+    CHECK(!fs_source_download_url_ok(&cb, "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/../../../other/repo/raw/x.3dsx"));
+    CHECK(!fs_source_download_url_ok(&cb, "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/%2e%2e/%2e%2e/x.3dsx"));
+    CHECK(!fs_source_download_url_ok(&cb, "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.1.0%2f..%2fx"));
+    /* what stays allowed: dots inside a name, and a query (GitLab's raw links end in ?inline=false) */
+    CHECK(fs_source_download_url_ok(&gh, "https://github.com/a/b/releases/download/v1/x..y/z.3dsx"));
+    CHECK(fs_source_download_url_ok(&gh, "https://github.com/a/b/releases/download/v1/..x/z"));
+    CHECK(fs_source_download_url_ok(&gh, "https://github.com/a/b/releases/download/v1/x../z"));
+    CHECK(fs_source_download_url_ok(&gh, "https://github.com/a/b/releases/download/v1.2.3/a.b.3dsx"));
+    CHECK(fs_source_download_url_ok(&gl, "https://gitlab.com/3ds-netpass/netpass/-/raw/79cc/netpass.3dsx?inline=false"));
+    CHECK(fs_source_download_url_ok(&gl, "https://gitlab.com/a/b/-/raw/79cc/x.3dsx?ref=../a&x=1")); /* ".." only counts in the path */
+    CHECK(fs_source_download_url_ok(&db, "https://example.org/x.3dsx?token=a%20b"));
+}
+
+static void test_url_shape_edges(void)
+{
+    fs_source_t db;
+    CHECK(parse("https://db.universal-team.net/3ds/x", &db));
+    CHECK(fs_source_download_url_ok(&db, "https://example.com:12345/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com:123456/x")); /* more than 5 digits */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com:/x"));       /* no digits */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com:443x/a"));   /* junk after the port */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com:44 3/a"));
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com/a b"));      /* a space */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com/a\tb"));     /* a tab */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com/a\x7f" "b")); /* DEL */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com/a\x1f" "b")); /* a control byte */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com/caf\xc3\xa9")); /* a UTF-8 byte */
+    CHECK(!fs_source_download_url_ok(&db, "https://example.com/x?q=\xc3\xa9"));
+    CHECK(!fs_source_download_url_ok(&db, "https://exam\xc3\xa9ple.com/x"));
+    /* hosts: any https host, but not an address and not a name without a dot */
+    CHECK(!fs_source_download_url_ok(&db, "https://127.0.0.1/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://192.168.1.10:8080/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://123/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://[::1]/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://localhost/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://localhost:8080/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://nas/x"));
+    CHECK(!fs_source_download_url_ok(&db, "https://.example.com/x"));
+    CHECK(fs_source_download_url_ok(&db, "https://1.2.3.4.example.com/x")); /* not only digits and dots */
+    CHECK(fs_source_download_url_ok(&db, "https://a.b/x"));
+    CHECK(fs_source_download_url_ok(&db, "https://imaginye.ddns.net:7777/x"));
+    CHECK(fs_source_download_url_ok(&db, "https://example.com"));           /* no path at all */
+    /* a very long URL is refused */
+    char url[700];
+    snprintf(url, sizeof(url), "https://example.com/");
+    memset(url + strlen(url), 'a', 480);
+    url[20 + 480] = '\0';
+    CHECK(fs_source_download_url_ok(&db, url));
+    memset(url + strlen(url), 'a', 100);
+    url[20 + 580] = '\0';
+    CHECK(!fs_source_download_url_ok(&db, url));
+}
+
+static void test_slug_length(void)
+{
+    char repo[200], slug[80];
+    fs_source_t s;
+    memset(slug, 'a', 64);
+    slug[64] = '\0';
+    snprintf(repo, sizeof(repo), "https://db.universal-team.net/3ds/%s", slug);
+    CHECK(parse(repo, &s));
+    CHECK_EQ_INT(strlen(s.path), 64);
+    slug[64] = 'a';
+    slug[65] = '\0';
+    snprintf(repo, sizeof(repo), "https://db.universal-team.net/3ds/%s", slug);
+    CHECK(!parse(repo, &s));
+}
+
 int main(void)
 {
     test_accepted_forms();
@@ -194,5 +301,8 @@ int main(void)
     test_canonical_and_label();
     test_api_url();
     test_download_url_rules();
+    test_url_path_rules();
+    test_url_shape_edges();
+    test_slug_length();
     return CHECK_DONE();
 }

@@ -189,8 +189,15 @@ bool fs_source_api_url(const fs_source_t *s, char *buf, size_t n)
     return len > 0 && (size_t)len < n;
 }
 
-/* https://host[:port]/path: a host of letters, digits, '.' and '-', an optional numeric port, no
- * user name, nothing a shell or a URL parser could read twice (no spaces or control bytes). */
+static bool hex_is(const char *p, char hi, char lo)
+{
+    return p[0] != '\0' && p[1] != '\0' && lower(p[0]) == hi && lower(p[1]) == lo;
+}
+
+/* https://host[:port]/path[?query]: a host of dotted letters, digits and '-' that is not an IP address and
+ * has a dot (no "localhost", no "nas"), an optional numeric port of 1-5 digits, no user name, nothing a
+ * shell or URL parser could read twice: no spaces, control or non-ASCII bytes, no backslash or '#', no
+ * percent-encoded '.', '/' or '\' anywhere, and no ".." path segment (the query is not a path). */
 static bool any_https_ok(const char *url)
 {
     if (!starts_with(url, "https://")) {
@@ -198,15 +205,22 @@ static bool any_https_ok(const char *url)
     }
     const char *host = url + strlen("https://");
     size_t i = 0;
-    while (host[i] != '\0' && host[i] != '/' && host[i] != ':') {
+    bool dot = false, only_digits_dots = true;
+    while (host[i] != '\0' && host[i] != '/' && host[i] != ':' && host[i] != '?') {
         char c = host[i];
-        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
+        bool digit = c >= '0' && c <= '9';
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || digit || c == '.' || c == '-';
         if (!ok) {
             return false;
         }
+        if (c == '.' && i > 0 && host[i - 1] == '.') {
+            return false; /* an empty label */
+        }
+        dot = dot || c == '.';
+        only_digits_dots = only_digits_dots && (digit || c == '.');
         i++;
     }
-    if (i == 0) {
+    if (i == 0 || !dot || only_digits_dots || host[0] == '.' || host[i - 1] == '.') {
         return false;
     }
     if (host[i] == ':') {
@@ -218,13 +232,26 @@ static bool any_https_ok(const char *url)
             return false;
         }
     }
-    if (host[i] != '\0' && host[i] != '/') {
+    if (host[i] != '\0' && host[i] != '/' && host[i] != '?') {
         return false;
     }
     for (const char *p = url; *p != '\0'; p++) {
-        if ((unsigned char)*p <= 0x20 || (unsigned char)*p >= 0x7f) {
+        unsigned char c = (unsigned char)*p;
+        if (c <= 0x20 || c >= 0x7f || c == '\\' || c == '#') {
             return false;
         }
+        if (c == '%' && (hex_is(p + 1, '2', 'e') || hex_is(p + 1, '2', 'f') || hex_is(p + 1, '5', 'c'))) {
+            return false;
+        }
+    }
+    const char *seg = host + i;
+    while (*seg == '/') {
+        seg++;
+        size_t n = strcspn(seg, "/?");
+        if (n == 2 && seg[0] == '.' && seg[1] == '.') {
+            return false;
+        }
+        seg += n;
     }
     return strlen(url) < FS_URL_MAX;
 }
