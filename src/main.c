@@ -1,189 +1,209 @@
-// FirmSync — UI demo (milestone 9, step 1): the citro2d screens filled with sample data.
-// The real app wiring (network, files, state) replaces fill_demo_model() and the action handlers.
-// R or the EN/ES chip flips the language (English is the default); the sample data follows.
-// Compile-time screenshot switches: -DFIRMSYNC_UI_DEMO_SCREEN=n opens straight on screen n
-// (0 main, 1 confirm dialog, 2 log viewer, 3 progress bar) and -DFIRMSYNC_UI_DEMO_LANG=1 starts in
-// Spanish; see AGENTS.md (Commands).
+// FirmSync — milestone 4: check and download updates, shown on the text console.
+// (The citro2d front end on feat/ui-citro2d replaces this screen when both are merged.)
+#ifndef FIRMSYNC_UI_DEMO /* the UI demo (src/ui_demo.c) brings its own main */
 #include <3ds.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "ui/model.h"
-#include "ui/ui.h"
+#include "app.h"
+#include "core/text.h"
+#include "log.h"
+#include "version.h"
 
-#ifndef FIRMSYNC_VERSION
-#error "FIRMSYNC_VERSION must be defined by the Makefile"
-#endif
+typedef struct {
+    PrintConsole top, bottom;
+    int last_permille;
+    fs_lang lang;
+} screens;
 
-#ifndef FIRMSYNC_UI_DEMO_SCREEN
-#define FIRMSYNC_UI_DEMO_SCREEN 0
-#endif
-#ifndef FIRMSYNC_UI_DEMO_LANG
-#define FIRMSYNC_UI_DEMO_LANG 0
-#endif
-
-/* Sample text in both languages: en for lang 0, es for lang 1. */
-static const char *tr(int lang, const char *en, const char *es)
+/* printf through the CP437 converter: the console font has no UTF-8. */
+static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *fmt, ...)
 {
-    return lang == 1 ? es : en;
+    char utf8[512], cp437[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(utf8, sizeof(utf8), fmt, ap);
+    va_end(ap);
+    fs_utf8_to_cp437(utf8, cp437, sizeof(cp437));
+    fputs(cp437, stdout);
 }
 
-static void set_field(fs_ui_field *f, const char *label, const char *value)
+static const char *status_text(const fs_comp *c, fs_lang lang)
 {
-    snprintf(f->label, sizeof(f->label), "%s", label);
-    snprintf(f->value, sizeof(f->value), "%s", value);
-}
-
-static void fill_demo_model(fs_ui_model *m, int lang)
-{
-    memset(m, 0, sizeof(*m));
-    m->lang = lang;
-    snprintf(m->version, sizeof(m->version), "v%s", FIRMSYNC_VERSION);
-    m->battery_percent = 82;
-    m->wifi_bars = 3;
-    m->progress_permille = -1;
-
-    fs_ui_card *l = &m->cards[0];
-    snprintf(l->title, sizeof(l->title), "Luma3DS");
-    l->status = FS_UI_UP_TO_DATE;
-    snprintf(l->status_text, sizeof(l->status_text), "%s", tr(lang, "Up to date", "Al día"));
-    set_field(&l->fields[0], tr(lang, "Running", "En ejecución"), "v13.5");
-    set_field(&l->fields[1], tr(lang, "On the SD", "En la SD"), "v13.5");
-    set_field(&l->fields[2], tr(lang, "Latest", "Última"), "v13.5");
-    l->note_ok = true;
-    snprintf(l->note, sizeof(l->note), "%s", tr(lang, "CTRNAND: same as the SD", "CTRNAND: igual que la SD"));
-
-    fs_ui_card *g = &m->cards[1];
-    snprintf(g->title, sizeof(g->title), "GodMode9");
-    g->status = FS_UI_UPDATE_AVAILABLE;
-    snprintf(g->status_text, sizeof(g->status_text), "%s",
-             tr(lang, "Update available", "Actualización disponible"));
-    set_field(&g->fields[0], tr(lang, "On the SD", "En la SD"), "v2.2.2");
-    set_field(&g->fields[1], tr(lang, "Latest", "Última"), "v2.2.3");
-    set_field(&g->fields[2], tr(lang, "gm9/ folder", "Carpeta gm9/"), tr(lang, "21 files", "21 archivos"));
-    g->note_ok = false;
-    snprintf(g->note, sizeof(g->note), "%s",
-             tr(lang, "Your 2 custom scripts are kept", "Tus 2 scripts propios se conservan"));
-
-    m->action_enabled[FS_UI_ACT_CHECK] = true;
-    m->action_enabled[FS_UI_ACT_UPDATE_GM9] = true;
-    snprintf(m->footer, sizeof(m->footer), "%s",
-             tr(lang, "Checked 1 min ago  —  GitHub: 58 requests left",
-                "Comprobado hace 1 min  —  GitHub: 58 consultas libres"));
-}
-
-static bool demo_confirm(fs_ui *ui, const fs_ui_model *m)
-{
-    int l = m->lang;
-    char file[64], dest[64];
-    snprintf(file, sizeof(file), "%s GodMode9-v2.2.3.firm", tr(l, "File:", "Archivo:"));
-    snprintf(dest, sizeof(dest), "%s /luma/payloads/GodMode9.firm", tr(l, "Destination:", "Destino:"));
-    const char *lines[3] = {file, dest, "SHA-256: 3f7a9c1e…b2d40e86"};
-    return fs_ui_confirm(ui, m, tr(l, "Write to the SD card?", "¿Escribir en la SD?"), lines, 3, true);
-}
-
-static void demo_log(fs_ui *ui, const fs_ui_model *m)
-{
-    char store[30][72];
-    const char *lines[30];
-    for (int i = 0; i < 30; i++) {
-        snprintf(store[i], sizeof(store[i]), tr(m->lang, "[%02d:%02d] Sample log line number %d\n",
-                                                 "[%02d:%02d] Línea de registro de ejemplo número %d\n"),
-                 12, i, i + 1);
-        lines[i] = store[i]; /* trailing '\n' on purpose: the UI draws control characters as spaces */
+    switch (c->status) {
+    case FS_CS_UNKNOWN: return FS_TR(lang, "not checked", "sin comprobar");
+    case FS_CS_UP_TO_DATE: return FS_TR(lang, "up to date", "al día");
+    case FS_CS_UPDATE:
+        return c->latest.version_known ? FS_TR(lang, "update available", "actualización disponible")
+                                       : FS_TR(lang, "unknown version", "versión desconocida");
+    case FS_CS_DOWNLOADED: return FS_TR(lang, "downloaded and verified", "descargada y verificada");
+    case FS_CS_ERROR: return FS_TR(lang, "error", "error");
     }
-    fs_ui_show_log(ui, m, lines, 30);
+    return "?";
 }
 
-static void console_fallback(const char *why)
+static void draw(screens *s, const fs_app *app)
 {
-    gfxInitDefault();
-    PrintConsole top;
-    consoleInit(GFX_TOP, &top);
-    printf("FirmSync v%s\n", FIRMSYNC_VERSION);
-    printf("Could not start the graphical interface:\n%s\nPress START to exit.\n", why);
+    const fs_lang l = app->lang;
+    char v[24];
+    consoleSelect(&s->top);
+    consoleClear();
+    say("FirmSync v%s\n", FIRMSYNC_VERSION);
+    say("--------------------------------------------------\n");
+    if (app->luma_running) {
+        fs_version_format(&app->running, v, sizeof(v));
+        say(FS_TR(l, "Running Luma3DS: %s\n\n", "Luma3DS en ejecución: %s\n\n"), v);
+    } else {
+        say("%s", FS_TR(l, "Running Luma3DS: not detected\n\n", "Luma3DS en ejecución: no detectado\n\n"));
+    }
+    for (int i = 0; i < 2; i++) {
+        const fs_comp *c = &app->comps[i];
+        if (!c->enabled) {
+            say(FS_TR(l, "%-9s disabled in config.ini\n\n", "%-9s desactivado en config.ini\n\n"), c->name);
+            continue;
+        }
+        if (c->have_sd) {
+            fs_version_format(&c->sd, v, sizeof(v));
+        } else {
+            snprintf(v, sizeof(v), "%s", FS_TR(l, "not found", "no encontrada"));
+        }
+        say("%-9s SD: %s", c->name, v);
+        if (c->checked) {
+            say(FS_TR(l, "   latest: %s", "   última: %s"), c->latest.tag);
+        }
+        say("\n          %s\n", status_text(c, l));
+        if (c->status == FS_CS_ERROR && c->error[0]) {
+            say("          %.80s\n", c->error);
+        }
+        say("\n");
+    }
+    if (app->rate_remaining >= 0) {
+        say(FS_TR(l, "GitHub: %d requests left this hour\n", "GitHub: %d consultas libres esta hora\n"),
+            app->rate_remaining);
+    }
+    say("--------------------------------------------------\n");
+    say("%s", FS_TR(l, "(A) Check for updates\n(B) Download the updates to tmp/\n",
+                    "(A) Comprobar actualizaciones\n(B) Descargar las actualizaciones a tmp/\n"));
+    say("%s", FS_TR(l, "(SELECT) Log  (R) Español  (START) Exit\n",
+                    "(SELECT) Registro  (R) English  (START) Salir\n"));
+
+    consoleSelect(&s->bottom);
+    consoleClear();
+    if (app->message[0]) {
+        say("%s%s\n", app->message_is_error ? "ERROR: " : "", app->message);
+    }
+}
+
+static bool on_progress(void *ctx, uint64_t done, uint64_t total)
+{
+    screens *s = ctx;
+    int permille = total > 0 ? (int)(done * 1000 / total) : 0;
+    if (permille / 50 != s->last_permille / 50) { /* every 5 % */
+        s->last_permille = permille;
+        consoleSelect(&s->bottom);
+        say(FS_TR(s->lang, "\rDownloading... %3d %%  (%llu / %llu KB)", "\rDescargando... %3d %%  (%llu / %llu KB)"),
+            permille / 10, (unsigned long long)(done / 1024), (unsigned long long)(total / 1024));
+        gfxFlushBuffers();
+        gfxSwapBuffers();
+    }
+    return aptMainLoop();
+}
+
+static void show_log(screens *s, fs_lang lang)
+{
+    char *lines[28];
+    int n = fs_log_tail(lines, 28);
+    consoleSelect(&s->top);
+    consoleClear();
+    for (int i = 0; i < n; i++) {
+        say("%.49s\n", lines[i]);
+    }
+    fs_log_free_lines(lines, n);
+    consoleSelect(&s->bottom);
+    consoleClear();
+    say("%s", FS_TR(lang, "Log: sdmc:/3ds/firmsync/log.txt\nPress B to go back.\n",
+                    "Registro: sdmc:/3ds/firmsync/log.txt\nPulsa B para volver.\n"));
     while (aptMainLoop()) {
         hidScanInput();
-        if (hidKeysDown() & KEY_START)
+        if (hidKeysDown() & KEY_B) {
             break;
+        }
         gspWaitForVBlank();
     }
-    gfxExit();
+}
+
+static void download_all(screens *s, fs_app *app)
+{
+    for (int i = 0; i < 2; i++) {
+        if (app->comps[i].enabled && app->comps[i].status == FS_CS_UPDATE) {
+            s->last_permille = -100;
+            s->lang = app->lang;
+            consoleSelect(&s->bottom);
+            say("\n%s %s\n", app->comps[i].name, app->comps[i].latest.tag);
+            fs_app_download(app, i, on_progress, s);
+        }
+    }
 }
 
 int main(void)
 {
-    const char *why = "";
-    fs_ui *ui = fs_ui_init(&why);
-    if (ui == NULL) {
-        console_fallback(why);
-        return 0;
+    gfxInitDefault();
+    screens s;
+    memset(&s, 0, sizeof(s));
+    consoleInit(GFX_TOP, &s.top);
+    consoleInit(GFX_BOTTOM, &s.bottom);
+    Result rc = romfsInit();
+
+    static fs_app app; /* the app state: the one mutable "global", kept off the stack */
+    fs_app_init(&app);
+    if (R_FAILED(rc)) {
+        snprintf(app.message, sizeof(app.message),
+                 FS_TR(app.lang, "Could not open romfs (0x%08lX): no certificates.",
+                       "No se pudo abrir romfs (0x%08lX): sin certificados."),
+                 (unsigned long)rc);
+        app.message_is_error = true;
+        fs_log("ERROR romfsInit 0x%08lX", (unsigned long)rc);
     }
+    draw(&s, &app);
 
-    fs_ui_model m;
-    fill_demo_model(&m, FIRMSYNC_UI_DEMO_LANG);
-#if FIRMSYNC_UI_DEMO_SCREEN == 3
-    m.progress_permille = 360;
-    snprintf(m.progress_label, sizeof(m.progress_label), "%s",
-             tr(m.lang, "Downloading GodMode9… 1.2 / 3.4 MB", "Descargando GodMode9… 1,2 / 3,4 MB"));
-    snprintf(m.message, sizeof(m.message), "%s",
-             tr(m.lang, "Downloading from GitHub. Do not power off.",
-                "Descargando desde GitHub. No apagues la consola."));
+#ifdef FIRMSYNC_AUTORUN
+    /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without
+     * input, for emulator runs that cannot press buttons. Never in a release build. */
+    fs_app_check(&app);
+    download_all(&s, &app);
+    draw(&s, &app);
 #endif
 
-    bool exiting = false;
-#if FIRMSYNC_UI_DEMO_SCREEN == 1
-    (void)demo_confirm(ui, &m);
-#elif FIRMSYNC_UI_DEMO_SCREEN == 2
-    demo_log(ui, &m);
-#endif
-
-    while (!exiting && aptMainLoop()) {
+    while (aptMainLoop()) {
         hidScanInput();
-        touchPosition tp = {0, 0};
         u32 down = hidKeysDown();
-        bool touched = (down & KEY_TOUCH) != 0;
-        if (touched)
-            hidTouchRead(&tp);
-
-        switch (fs_ui_poll(&m, down, touched, tp.px, tp.py)) {
-        case FS_UI_ACT_EXIT:
-            exiting = true;
-            break;
-        case FS_UI_ACT_LOG:
-            demo_log(ui, &m);
-            break;
-        case FS_UI_ACT_TOGGLE_LANG: {
-            int lang = m.lang == 1 ? 0 : 1;
-            int permille = m.progress_permille;
-            fill_demo_model(&m, lang);
-            m.progress_permille = permille;
+        if (down & KEY_START) {
             break;
         }
-        case FS_UI_ACT_CHECK:
-            m.message_is_error = false;
-            snprintf(m.message, sizeof(m.message), "%s",
-                     tr(m.lang, "Check: network not connected yet", "Comprobación: pendiente de conectar la red"));
-            break;
-        case FS_UI_ACT_UPDATE_LUMA:
-        case FS_UI_ACT_SYNC_CTRNAND:
-        case FS_UI_ACT_UPDATE_GM9:
-            m.message_is_error = false;
-            snprintf(m.message, sizeof(m.message), "%s", tr(m.lang, "Network not connected yet", "Pendiente de conectar la red"));
-            if (demo_confirm(ui, &m)) {
-                m.message_is_error = true;
-                snprintf(m.message, sizeof(m.message), "%s",
-                         tr(m.lang, "Demo: nothing was written", "Demostración: no se escribió nada"));
-            }
-            break;
-        case FS_UI_ACT_NONE:
-        case FS_UI_ACT_COUNT:
-        default:
-            break;
+        if (down & KEY_A) {
+            consoleSelect(&s.bottom);
+            say("%s", FS_TR(app.lang, "Checking...\n", "Comprobando...\n"));
+            fs_app_check(&app);
+            draw(&s, &app);
+        } else if (down & KEY_B) {
+            download_all(&s, &app);
+            draw(&s, &app);
+        } else if (down & KEY_R) {
+            fs_app_set_language(&app, app.lang == FS_LANG_ES ? FS_LANG_EN : FS_LANG_ES);
+            draw(&s, &app);
+        } else if (down & KEY_SELECT) {
+            show_log(&s, app.lang);
+            draw(&s, &app);
         }
-        fs_ui_draw(ui, &m);
+        gspWaitForVBlank();
     }
 
-    fs_ui_exit(ui);
+    fs_app_exit(&app);
+    romfsExit();
+    gfxExit();
     return 0;
 }
+
+#endif /* !FIRMSYNC_UI_DEMO */

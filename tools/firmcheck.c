@@ -1,10 +1,13 @@
-/* firmcheck: runs FirmSync's FIRM validation on files from the PC.
- *   make firmcheck && build/host/firmcheck boot.firm GodMode9.firm
- * Prints one line per file and exits 1 if any file is not a valid FIRM. */
+/* firmcheck: runs FirmSync's content checks on files from the PC, chosen by extension:
+ * .firm (FIRM validation + embedded version), .3dsx, .pem (CA bundle).
+ *   make firmcheck && build/host/firmcheck boot.firm boot.3dsx cacert.pem GodMode9.firm
+ * Prints one line per file and exits 1 if any file fails. */
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "core/content.h"
 #include "core/firm.h"
+#include "core/paths.h"
 
 static int check_file(const char *path)
 {
@@ -20,6 +23,19 @@ static int check_file(const char *path)
         printf("%s: out of memory\n", path);
         return 1;
     }
+    if (fs_path_has_suffix(path, ".3dsx") || fs_path_has_suffix(path, ".pem")) {
+        bool ok;
+        if (fs_path_has_suffix(path, ".3dsx")) {
+            ok = fs_check_3dsx(data, size);
+            printf("%s: %s\n", path, ok ? "OK (3DSX)" : "not a valid 3DSX");
+        } else {
+            size_t certs = fs_check_pem_bundle(data, size);
+            ok = certs > 0;
+            printf("%s: %s (%zu certificates)\n", path, ok ? "OK" : "not a valid PEM bundle", certs);
+        }
+        free(data);
+        return ok ? 0 : 1;
+    }
     int section = -1;
     fs_firm_result r = fs_firm_validate(data, size, &section);
     fs_version_t v;
@@ -31,7 +47,7 @@ static int check_file(const char *path)
     if (r == FS_FIRM_OK) {
         printf("%s: OK%s%s\n", path, ver[0] ? ", version " : "", ver);
     } else {
-        printf("%s: %s (section %d)\n", path, fs_firm_result_message(r), section);
+        printf("%s: %s (section %d)\n", path, fs_firm_result_message(r, FS_LANG_EN), section);
     }
     free(data);
     return r == FS_FIRM_OK ? 0 : 1;

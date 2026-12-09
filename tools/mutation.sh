@@ -45,9 +45,14 @@ trap 'rm -rf "$work"' EXIT
 
 compile_flags="-std=c99 -Wall -Wextra -Werror -Iinclude -Ilib/cJSON"
 
-copy_repo() { # dest: tracked files, as they are in the working tree
+# One snapshot of the tracked files, taken now: every chunk copies it, so editing the working tree
+# while a run is going (it takes minutes) cannot leak into later chunks (docs/FINDINGS.md).
+mkdir -p "$work/base"
+git ls-files -z | tar --null -T - -cf - | tar -C "$work/base" -xf -
+
+copy_repo() { # dest: the snapshot above
     mkdir -p "$1"
-    git ls-files -z | tar --null -T - -cf - | tar -C "$1" -xf -
+    cp -a "$work/base/." "$1/"
 }
 
 # Tests that exercise src/core/<name>.c: its own and those of every module whose source or header

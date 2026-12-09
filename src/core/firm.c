@@ -109,33 +109,44 @@ fs_firm_result fs_firm_validate(const uint8_t *data, size_t size, int *bad_secti
     return FS_FIRM_OK;
 }
 
-const char *fs_firm_result_message(fs_firm_result r)
+const char *fs_firm_result_message(fs_firm_result r, fs_lang lang)
 {
     switch (r) {
     case FS_FIRM_OK:
-        return "FIRM válido.";
+        return FS_TR(lang, "Valid FIRM.",
+                     "FIRM válido.");
     case FS_FIRM_ERR_SIZE:
-        return "Tamaño de FIRM imposible (menos de 512 bytes o más de 4 MiB).";
+        return FS_TR(lang, "Impossible FIRM size (under 512 bytes or over 4 MiB).",
+                     "Tamaño de FIRM imposible (menos de 512 bytes o más de 4 MiB).");
     case FS_FIRM_ERR_MAGIC:
-        return "No es un FIRM: no empieza por 'FIRM'.";
+        return FS_TR(lang, "Not a FIRM: it does not start with 'FIRM'.",
+                     "No es un FIRM: no empieza por 'FIRM'.");
     case FS_FIRM_ERR_NO_SECTIONS:
-        return "El FIRM no tiene ninguna sección.";
+        return FS_TR(lang, "The FIRM has no sections.",
+                     "El FIRM no tiene ninguna sección.");
     case FS_FIRM_ERR_SECTION_OFFSET:
-        return "Una sección del FIRM empieza dentro de la cabecera.";
+        return FS_TR(lang, "A FIRM section starts inside the header.",
+                     "Una sección del FIRM empieza dentro de la cabecera.");
     case FS_FIRM_ERR_SECTION_ALIGN:
-        return "Una sección del FIRM no está alineada.";
+        return FS_TR(lang, "A FIRM section is not aligned.",
+                     "Una sección del FIRM no está alineada.");
     case FS_FIRM_ERR_SECTION_BOUNDS:
-        return "Una sección del FIRM se sale del archivo (¿descarga incompleta?).";
+        return FS_TR(lang, "A FIRM section goes past the end of the file (incomplete download?).",
+                     "Una sección del FIRM se sale del archivo (¿descarga incompleta?).");
     case FS_FIRM_ERR_SECTION_ADDRESS:
-        return "Una sección del FIRM se carga en una dirección no permitida.";
+        return FS_TR(lang, "A FIRM section loads at a forbidden address.",
+                     "Una sección del FIRM se carga en una dirección no permitida.");
     case FS_FIRM_ERR_SECTION_HASH:
-        return "El SHA-256 de una sección del FIRM no coincide: archivo corrupto.";
+        return FS_TR(lang, "A FIRM section's SHA-256 does not match: corrupt file.",
+                     "El SHA-256 de una sección del FIRM no coincide: archivo corrupto.");
     case FS_FIRM_ERR_ENTRYPOINT:
-        return "El punto de entrada del FIRM no está dentro de ninguna sección.";
+        return FS_TR(lang, "The FIRM entry point is outside every section.",
+                     "El punto de entrada del FIRM no está dentro de ninguna sección.");
     case FS_FIRM_ERR_BOOT9STRAP:
-        return "Es un instalador de boot9strap: FirmSync nunca lo escribe.";
+        return FS_TR(lang, "This is a boot9strap installer: FirmSync never writes it.",
+                     "Es un instalador de boot9strap: FirmSync nunca lo escribe.");
     }
-    return "Error desconocido al validar el FIRM.";
+    return FS_TR(lang, "Unknown error while validating the FIRM.", "Error desconocido al validar el FIRM.");
 }
 
 bool fs_find_version_after(const uint8_t *data, size_t size, const char *prefix, fs_version_t *out)

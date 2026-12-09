@@ -4,6 +4,8 @@
 #define FIRMSYNC_CORE_FIRM_H
 
 #include <stdbool.h>
+
+#include "core/i18n.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -29,8 +31,8 @@ typedef enum {
 /* Checks `size` bytes at `data`. On a section error `*bad_section` is 0-3, else -1 (may be NULL). */
 fs_firm_result fs_firm_validate(const uint8_t *data, size_t size, int *bad_section);
 
-/* One-line Spanish message for the user. */
-const char *fs_firm_result_message(fs_firm_result r);
+/* One-line message for the user, in `lang`. */
+const char *fs_firm_result_message(fs_firm_result r, fs_lang lang);
 
 /* Finds `prefix` (e.g. "Luma3DS v", "GodMode9 v") followed by a version (digits and dots) that
  * fs_version_parse accepts and then ' ', '-' or '\0'. First match wins. */

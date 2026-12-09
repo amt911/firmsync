@@ -1,0 +1,19 @@
+{
+  "id": 430944843,
+  "tag_name": "v13.5",
+  "name": "v13.5",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-11-02T00:07:07Z",
+  "body": "This release of Luma3DS brings many quality-of-life improvem",
+  "assets": [
+    {
+      "id": 699913185,
+      "name": "Luma3DSv13.5.zip",
+      "content_type": "application/zip",
+      "size": 545619,
+      "digest": "sha256:c2b701143beaf4efd30794839d0802b58ea3d06355580485485bfe6806a0e2a3",
+      "browser_download_url": "https://github.com/LumaTeam/Luma3DS/releases/download/v13.5/Luma3DSv13.5.zip"
+    }
+  ]
+}

@@ -7,7 +7,7 @@
 static bool parse(const char *text, fs_config_t *cfg, fs_config_error_t *err)
 {
     memset(err, 0, sizeof(*err));
-    return fs_config_parse(text, strlen(text), cfg, err);
+    return fs_config_parse(text, strlen(text), FS_LANG_EN, cfg, err);
 }
 
 /* The parse must fail at `line` with a message that mentions `needle` (usually the key). */
@@ -62,7 +62,7 @@ static void test_defaults(void)
     CHECK_EQ_STR(c.gm9.sd_payload_path, "sdmc:/luma/payloads/GodMode9.firm");
     CHECK_EQ_INT(c.gm9.update_gm9_folder, true);
     CHECK_EQ_STR(c.gm9.gm9_folder_path, "sdmc:/gm9");
-    CHECK_EQ_INT(c.gm9.ctrnand_payload_sync, false);
+    CHECK_EQ_INT(c.gm9.ctrnand_payload_sync, true); /* user, 2026-12-09: like Luma */
     CHECK_EQ_STR(c.gm9.ctrnand_payload_path, "/rw/luma/payloads/GodMode9.firm");
 }
 
@@ -101,7 +101,12 @@ static void test_spec_example_and_line_endings(void)
     fs_config_error_t err;
     fs_config_defaults(&defaults);
     CHECK(parse(SPEC_EXAMPLE, &a, &err));
-    CHECK_EQ_MEM(&a, &defaults, sizeof(defaults)); /* the example spells out the defaults */
+    /* The example spells out the defaults, except one the user changed later (2026-12-09): the
+     * GodMode9 payload is kept in sync on CTRNAND like Luma's boot.firm. */
+    fs_config_t spec = a;
+    CHECK_EQ_INT(spec.gm9.ctrnand_payload_sync, false);
+    spec.gm9.ctrnand_payload_sync = true;
+    CHECK_EQ_MEM(&spec, &defaults, sizeof(defaults));
 
     /* Windows: CRLF line endings and a UTF-8 BOM. */
     char crlf[2048] = "\xEF\xBB\xBF";
@@ -162,19 +167,19 @@ static void test_syntax_errors(void)
     size_t n = strlen(long_line);
     memset(long_line + n, 'a', 600);
     long_line[n + 600] = '\0';
-    expect_error(long_line, 2, "larga");
+    expect_error(long_line, 2, "too long");
 
     /* A long line that is otherwise harmless (a comment) is still refused, by the line rule. */
     char long_comment[700] = "[luma]\n;";
     n = strlen(long_comment);
     memset(long_comment + n, 'c', 600);
     long_comment[n + 600] = '\0';
-    expect_error(long_comment, 2, "línea demasiado larga");
+    expect_error(long_comment, 2, "line too long");
 
     static const char with_nul[] = "[luma]\nenabled = tr\0ue\n";
     fs_config_t c;
     fs_config_error_t err;
-    CHECK(!fs_config_parse(with_nul, sizeof(with_nul) - 1, &c, &err));
+    CHECK(!fs_config_parse(with_nul, sizeof(with_nul) - 1, FS_LANG_EN, &c, &err));
     CHECK_EQ_INT(err.line, 2);
 }
 
@@ -227,6 +232,108 @@ static void test_destination_conflicts(void)
     CHECK(parse("[godmode9]\ngm9_folder_path = sdmc:/boot\n", &c, &err));
 }
 
+static void test_language(void)
+{
+    fs_config_t cfg;
+    fs_config_error_t err;
+    fs_config_defaults(&cfg);
+    CHECK_EQ_INT(cfg.language, FS_LANG_EN); /* English unless the user picks Spanish */
+    CHECK(parse("[general]\nlanguage = es\n", &cfg, &err));
+    CHECK_EQ_INT(cfg.language, FS_LANG_ES);
+    CHECK(parse("[general]\nlanguage = en   ; English\n", &cfg, &err));
+    CHECK_EQ_INT(cfg.language, FS_LANG_EN);
+    expect_error("[general]\nlanguage = fr\n", 2, "language");
+    expect_error("[general]\nlanguage = ES\n", 2, "language");
+    expect_error("[general]\nlanguage = en\nlanguage = es\n", 3, "language");
+    expect_error("[luma]\nlanguage = es\n", 2, "language"); /* only in [general] */
+}
+
+static void test_messages_follow_language(void)
+{
+    fs_config_t cfg;
+    fs_config_error_t err;
+    const char *text = "[general]\ndry_run = maybe\n";
+    CHECK(!fs_config_parse(text, strlen(text), FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[general] dry_run: must be true or false");
+    CHECK(!fs_config_parse(text, strlen(text), FS_LANG_ES, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[general] dry_run: tiene que ser true o false");
+    text = "[luma]\nsd_path = sdmc:/boot.bin\n";
+    CHECK(!fs_config_parse(text, strlen(text), FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[luma] sd_path = sdmc:/boot.bin: must end in .firm");
+    CHECK(!fs_config_parse(text, strlen(text), FS_LANG_ES, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[luma] sd_path = sdmc:/boot.bin: tiene que terminar en .firm");
+    text = "[luma]\nsd_path = boot.firm\n"; /* the path module's message, in the same language */
+    CHECK(!fs_config_parse(text, strlen(text), FS_LANG_ES, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[luma] sd_path = boot.firm: Las rutas de la SD tienen que empezar por sdmc:/");
+}
+
+static void test_peek_language(void)
+{
+    const char *t;
+    CHECK_EQ_INT(fs_config_peek_language("", 0), FS_LANG_EN);
+    t = "[general]\nlanguage = es\n";
+    CHECK_EQ_INT(fs_config_peek_language(t, strlen(t)), FS_LANG_ES);
+    t = "; c\n[general]\r\n  language=es ; Spanish\r\n[luma]\nenabled = maybe\n"; /* broken later on */
+    CHECK_EQ_INT(fs_config_peek_language(t, strlen(t)), FS_LANG_ES);
+    t = "[general]\nlanguage = en\n";
+    CHECK_EQ_INT(fs_config_peek_language(t, strlen(t)), FS_LANG_EN);
+    t = "[luma]\nlanguage = es\n"; /* not in [general] */
+    CHECK_EQ_INT(fs_config_peek_language(t, strlen(t)), FS_LANG_EN);
+    t = "[general]\nlanguage = esx\n";
+    CHECK_EQ_INT(fs_config_peek_language(t, strlen(t)), FS_LANG_EN);
+    t = "[general]\n; language = es\n";
+    CHECK_EQ_INT(fs_config_peek_language(t, strlen(t)), FS_LANG_EN);
+    t = "[general]\nlanguage = es"; /* no final newline */
+    CHECK_EQ_INT(fs_config_peek_language(t, strlen(t)), FS_LANG_ES);
+}
+
+static void check_set(const char *in, fs_lang lang, const char *expected)
+{
+    char out[256];
+    size_t need = fs_config_set_language(in, strlen(in), lang, out, sizeof(out));
+    CHECK_EQ_INT((int)need, (int)strlen(expected));
+    CHECK_EQ_STR(out, expected);
+}
+
+static void test_set_language(void)
+{
+    /* An existing line is replaced, everything else is kept byte for byte. */
+    check_set("; mine\n[general]\ndry_run = true\nlanguage = en   ; x\n\n[luma]\nenabled = false\n", FS_LANG_ES,
+              "; mine\n[general]\ndry_run = true\nlanguage = es   ; x\n\n[luma]\nenabled = false\n");
+    /* Only the value changes: indentation, spacing and the comment stay. */
+    check_set("[general]\n  language=en ;c\n", FS_LANG_ES, "[general]\n  language=es ;c\n");
+    check_set("[general]\nlanguage = english ; typo\n", FS_LANG_ES, "[general]\nlanguage = es ; typo\n");
+    /* No value at all: the whole line is rewritten. */
+    check_set("[general]\nlanguage =\n", FS_LANG_ES, "[general]\nlanguage = es\n");
+    check_set("[general]\r\nlanguage = es\r\n", FS_LANG_EN, "[general]\r\nlanguage = en\r\n");
+    /* No line yet: added right after [general]. */
+    check_set("[general]\ndry_run = true\n[luma]\n", FS_LANG_ES,
+              "[general]\nlanguage = es\ndry_run = true\n[luma]\n");
+    check_set("[general]", FS_LANG_ES, "[general]\nlanguage = es\n");
+    /* No [general] at all: one is added at the top. */
+    check_set("[luma]\nenabled = true\n", FS_LANG_ES, "[general]\nlanguage = es\n\n[luma]\nenabled = true\n");
+    check_set("", FS_LANG_ES, "[general]\nlanguage = es\n\n");
+    /* "language" in another section is not the setting. */
+    check_set("[luma]\nlanguage = en\n[general]\n", FS_LANG_ES, "[luma]\nlanguage = en\n[general]\nlanguage = es\n");
+
+    /* The result always parses and holds the language. */
+    char buf[2048];
+    size_t n = fs_config_default_text(buf, sizeof(buf));
+    char out[2100];
+    size_t need = fs_config_set_language(buf, n, FS_LANG_ES, out, sizeof(out));
+    CHECK(need < sizeof(out));
+    fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(fs_config_parse(out, need, FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_INT(cfg.language, FS_LANG_ES);
+    CHECK(strstr(out, "language = es                 ; en = English, es = Español\n") != NULL);
+
+    /* Too small, or no buffer at all: nothing written, the needed size is still returned. */
+    CHECK_EQ_INT((int)fs_config_set_language("[general]\n", 10, FS_LANG_ES, NULL, 0), 24);
+    char tiny[8];
+    CHECK_EQ_INT((int)fs_config_set_language("[general]\n", 10, FS_LANG_ES, tiny, sizeof(tiny)), 24);
+}
+
 int main(void)
 {
     test_defaults();
@@ -236,6 +343,10 @@ int main(void)
     test_syntax_errors();
     test_path_errors();
     test_destination_conflicts();
+    test_language();
+    test_messages_follow_language();
+    test_peek_language();
+    test_set_language();
     test_failure_leaves_nothing_enabled();
     return CHECK_DONE();
 }

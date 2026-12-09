@@ -6,7 +6,7 @@ folder), and **keeps the CTRNAND `boot.firm` in sync with the SD one** so the co
 without an SD card — the two things Universal-Updater leaves to be done by hand (Luma ≥ 12.0 copies
 itself to CTRNAND on its first boot; FirmSync detects and fixes any remaining mismatch). It writes
 to the console's NAND, so **safety has priority over features**. Public repo (GPLv3) by Andrés;
-on-screen text English/Spanish (English default), docs for the user in Spanish.
+interface in English by default, switchable to Spanish; docs for the user in Spanish.
 
 **This file is `AGENTS.md`, read by every agent.** Codex reads it directly; Claude Code reads
 `CLAUDE.md`, which only imports it. Edit rules here (or in their `docs/agents/` document), never in
@@ -149,8 +149,9 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **One safe-write function, used for every write** — SD and CTRNAND alike: validate → battery
   (NAND) → HOME and sleep off, restored on every exit path → write `<path>.tmp` + flush → re-read
   and compare SHA-256 → keep one `<path>.bak` → rename into place → log old/new hashes → on any
-  failure after the backup, restore the `.bak`. No other code opens a file for writing; a grep check
-  enforces it from milestone 5.
+  failure after the backup, restore the `.bak`. No other code opens, changes or removes a file —
+  `tools/check-writers.sh` enforces it in CI twice, on the source text and on each object's linked
+  symbols; the one exception is `src/log.c` opening `sdmc:/3ds/firmsync/log.txt` to append or read.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD
@@ -250,17 +251,20 @@ in the milestone that needs them.
 tools/dkp.sh make             # .3dsx in the pinned devkitARM container (+ libctru 2.7.1, tools/dkp-setup.sh)
 tools/dkp.sh make cia         # .cia — the container gets makerom/bannertool from tools/setup-cia-tools.sh
 tools/dkp.sh make clean
-tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_UI_DEMO_SCREEN=n   # demo opens on screen n: 1 confirm, 2 log, 3 progress;
-                              # add -DFIRMSYNC_UI_DEMO_LANG=1 for Spanish (default English)
-                              # (rm build/main.o build/ui.o first when switching: objects are not rebuilt on flag changes)
+tools/dkp.sh make CFLAGS_EXTRA="-DFIRMSYNC_UI_DEMO -DFIRMSYNC_UI_DEMO_SCREEN=n"   # UI demo (sample data) on
+                              # screen n: 0 main, 1 confirm, 2 log, 3 progress; add -DFIRMSYNC_UI_DEMO_LANG=1
+                              # for Spanish. make clean first when switching flags: objects are not rebuilt
+tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN   # emulator smoke build: checks and downloads once, no input
 make test                     # host tests of src/core/ (system gcc, ASan + UBSan); make test-<name> for one
 make venv                     # tools/.venv with gcovr + universalmutator (needed by the two gates below)
 make coverage                 # gate: >= 80 % lines and branches over src/core/, >= 90 % per critical file
 make mutation                 # gate: score >= 0.60 over src/core/ (tools/mutation.sh) — inside the cgroup
-make firmcheck && build/host/firmcheck FILE...   # FirmSync's FIRM validation on real files
+make firmcheck && build/host/firmcheck FILE...   # FirmSync's checks on real .firm/.3dsx/.pem files
+make check-writers            # only src/fsutil.c writes files; src/log.c only opens the log (also in CI)
+tools/dkp.sh bash -c 'NM=$DEVKITARM/bin/arm-none-eabi-nm tools/check-writers.sh --objects build'  # same, on linked symbols
 ```
 
-Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`) need no devkitPro and
+Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`, `check-writers`) need no devkitPro and
 cannot be mixed with 3DS goals in one `make` call.
 A *(planned)* command moves to the runnable list in the same change that makes it exist.
 Installing devkitPro natively (`dkp-pacman`) is documented in the README for people who prefer it;
@@ -320,9 +324,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 - **C99, `-Wall -Wextra -Werror`**; no mutable globals except the app state, which lives in one
   struct; every libctru `Result`, curl and libarchive code is checked, shown on screen and logged with
   its code.
-- **Language:** on-screen text is **English by default with a Spanish switch** (every on-screen string
-  exists in both: `src/core/ui_text.c` and the app's own tables); README, `docs/TESTING.md` and
-  `docs/RESEARCH.md` in **Spanish**; code, identifiers, comments, commits and this file in **English**.
+- **Language:** the app's interface is **English by default and switchable to Spanish** (user,
+  2026-12-09) — every on-screen string exists in both: UI labels in `src/core/ui_text.c`, messages
+  through `FS_TR(lang, en, es)` (`include/core/i18n.h`). Docs for the user (README, `docs/TESTING.md`,
+  `docs/RESEARCH.md`) in Spanish; code, identifiers, comments, commits and this file in English.
 - **Keep ROADMAP, FACTS, FINDINGS and RESEARCH current in the same change** — a milestone finished,
   a fact verified, a gotcha paid for. When a *(planned)* command starts existing, move it to the
   runnable list in the same change.
@@ -350,10 +355,32 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Milestone 4 also downloads the updates** (user, confirmed the same day): milestone 4 checks
     the latest Luma3DS and GodMode9 releases *and* downloads, unpacks and validates their archives
     into `sdmc:/3ds/firmsync/tmp/`; installing them stays in milestones 5 and 7.
+  - **A graphical UI comes now, not at milestone 9** (user, after seeing the text console: "me
+    gustaría que tuviera interfaz chulo, no solo texto"). The user chose style **"A · Noche"** among
+    three mockups (dark navy cards, status pills, 2×2 touch buttons A/X/Y/L, citro2d with the
+    console's system font). Built on `feat/ui-citro2d` against `include/ui/model.h`, then wired to the
+    milestone 4 data.
+  - **English by default, Spanish from the UI** (user, 2026-12-09: "el idioma por defecto es el
+    inglés, con la posibilidad de cambiarlo al español por interfaz"). Overrides the spec's "Mensajes
+    al usuario en español": every on-screen string (UI labels, app and core messages) comes in both,
+    English unless the user picks Spanish; the choice is saved in `config.ini` (`[general] language`).
+    Messages come from `FS_TR(lang, en, es)` (`include/core/i18n.h`); the log is written in the
+    language in use.
+  - **GodMode9 is kept on CTRNAND too, like Luma** (user, 2026-12-09: "también quiero que se pueda
+    copiar godmode9 a ctrnand, al igual que luma"): every check compares
+    `nand:/rw/luma/payloads/GodMode9.firm` with the SD payload (read-only); a mismatch or a missing
+    file offers the copy, with the on-screen confirmation and the safe-write function. Default
+    `ctrnand_payload_sync = true` (the spec had false). Payload only — GM9 runs without `gm9/`. It
+    ships in milestone 6 with Luma's sync (same CTRNAND write path), still behind that milestone's go.
+  - **"Venga, dale a todo"** (2026-12-09): taken as the go-ahead to plan *and* run milestone 4 and the
+    UI without a separate plan-approval round. NAND milestones (6, 7) still need their explicit go.
   - **The research PR and the milestone 3 PR were pushed, opened and merged by the agent at the
     user's request** ("mergealo tú directamente"; "lo subes, lo abres y mergeas cuando acabes").
     Taken per PR: the *never push / never merge* defaults below still stand for anything else until
     the user says otherwise.
+  - **Milestone 4 and UI PRs: push, open and merge authorized** (user, 2026-12-09: "te autorizo a
+    lo demás, sigue") — covers `feat/network`, `feat/ui-citro2d` and the PR that wires the two
+    together. It does not reach milestones 6/7, which still need their own explicit go.
 
 ## Git & GitHub
 
