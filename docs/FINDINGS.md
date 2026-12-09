@@ -187,3 +187,22 @@ Related: `fs_ui_sanitize` now validates UTF-8 continuation bytes, so a lead byte
 control character (e.g. `"\xC3\n"`) past the "control characters become spaces" rule.
 
 Found: 2026-12-09 · area: ui
+
+### Long status messages end up tiny on the bottom line
+
+**Symptom.** After a download the bottom message ("GodMode9 v2.2.3: 28 files downloaded and verified in
+sdmc:/3ds/firmsync/tmp/gm9-v2.2.3") was drawn at the 60 % shrink floor and still ellipsized (Azahar capture).
+**Cause.** `fs_app_download` put the full tmp path in `app->message`; the UI's one message line is 296 px.
+**Fix.** The on-screen message is now "<name> <tag>: N files downloaded and verified."; the full `tmp/`
+path goes only to the log line. Rule of thumb: messages for the bottom line stay under ~50 characters.
+**Why it isn't obvious.** The text-console version had room for it.
+
+Found: 2026-12-09 · area: ui
+
+### Input pressed during a blocking call replays afterwards
+
+**Symptom (review).** A check or download blocks the loop; keys pressed meanwhile appear as fresh "down"
+on the next `hidScanInput`, so a mashed A started a second check and START could exit right after a download.
+**Fix.** `run_ui` scans once after every blocking call (check, download, language save, log) and drops it.
+
+Found: 2026-12-09 · area: ui

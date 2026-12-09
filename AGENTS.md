@@ -130,7 +130,8 @@ A rule is edited in its document, not here and there at once — except for its 
 - **Not applicable here — decided, written so it isn't re-litigated:** web/Compose UI workflow
   (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is native citro2d on the 3DS (style "A · Noche",
   `src/ui.c`), not a web UI; its look is fixed by the user's mockup. The interface is English by
-  default and switchable to Spanish (`model.lang`, R or the EN/ES chip); fixed labels live in `src/core/ui_text.c`.
+  default and switchable to Spanish (`model.lang`, R or the EN/ES chip); fixed labels live in `src/core/ui_text.c`;
+  what the screens show comes from `fs_ui_build_model` (`src/core/ui_view.c`, host-tested) fed by `src/main.c` from `fs_app`.
   E2E with Playwright/Maestro — its place is taken by the hardware checklist.
   Deploy/Docker, endpoint permissions, file attachments, Gradle cache — no server, no Android.
 
@@ -232,7 +233,8 @@ firmsync/
 ├── src/
 │   ├── core/               # PURE logic — no <3ds.h>, compiled by `make test` with host gcc:
 │   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy,
-│   │                       #   ui_layout (buttons, hit-testing, input -> action, confirm-dialog guard), ui_text (EN/ES labels)
+│   │                       #   ui_layout (buttons, hit-testing, input -> action, confirm-dialog guard), ui_text (EN/ES labels),
+│   │                       #   ui_view (app data -> screen model: pills, fields, actions, footer)
 │   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
 ├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)

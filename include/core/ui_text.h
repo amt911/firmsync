@@ -28,6 +28,11 @@ typedef enum {
     FS_STR_LOG_BAR_BACK,
     FS_STR_LOG_RANGE,   /* printf: "%d %d %d" = first, last, total */
     FS_STR_CHARGING,    /* printf: "%d" = percent */
+    /* Milestone 4: X and L only download into tmp/ (the "Update" labels above return with install). */
+    FS_STR_BTN_DL_LUMA_1,
+    FS_STR_BTN_DL_LUMA_2,
+    FS_STR_BTN_DL_GM9_1,
+    FS_STR_BTN_DL_GM9_2,
     FS_STR_COUNT
 } fs_ui_str;
 
