@@ -11,9 +11,10 @@ typedef enum { SEC_GENERAL, SEC_LUMA, SEC_GM9, SEC_APP, SEC_COUNT } section_id;
 static const char *const SECTION_NAMES[SEC_APP] = {"general", "luma", "godmode9"};
 #define FIRMSYNC_DIR "sdmc:/3ds/firmsync"
 #define APP_DEFAULT_ASSET "*.3dsx"
+#define APP_DEFAULT_CIA_ASSET "*.cia"
 #define APP_DEFAULT_DIR "sdmc:/3ds/"
 
-typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO, T_ASSET } value_type;
+typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO, T_ASSET, T_FORMAT } value_type;
 
 /* Extra rules on top of the type. */
 #define R_FIRM 1u          /* must end in .firm */
@@ -21,6 +22,7 @@ typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO
 #define R_UNDER_LUMA 4u    /* must be under /rw/luma/ */
 #define R_3DSX 8u          /* must end in .3dsx */
 #define R_REQUIRED 16u     /* an app without it does not load */
+#define R_CIA 32u          /* must end in .cia */
 
 typedef struct {
     section_id section;
@@ -56,6 +58,8 @@ static const key_def KEYS[] = {
     {SEC_APP, "repo", T_REPO, F(repo), R_REQUIRED},
     {SEC_APP, "asset", T_ASSET, F(asset), R_3DSX},
     {SEC_APP, "path", T_SD_FILE, F(path), R_3DSX},
+    {SEC_APP, "format", T_FORMAT, F(format), 0},
+    {SEC_APP, "cia_asset", T_ASSET, F(cia_asset), R_CIA},
 };
 #undef F
 #define NKEYS (sizeof(KEYS) / sizeof(KEYS[0]))
@@ -166,6 +170,21 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
         return true;
     }
 
+    if (k->type == T_FORMAT) {
+        if (equals(v, n, "3dsx")) {
+            *(fs_app_format *)field = FS_APP_FMT_3DSX;
+        } else if (equals(v, n, "cia")) {
+            *(fs_app_format *)field = FS_APP_FMT_CIA;
+        } else if (equals(v, n, "both")) {
+            *(fs_app_format *)field = FS_APP_FMT_BOTH;
+        } else {
+            return fail(err, line,
+                        FS_TR(lang, "[%s] %s: must be 3dsx, cia or both", "[%s] %s: tiene que ser 3dsx, cia o both"), sec,
+                        k->key);
+        }
+        return true;
+    }
+
     if (k->type == T_REPO) {
         char repo[FS_REPO_MAX];
         bool fits = n < sizeof(repo);
@@ -198,6 +217,10 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
         }
         if ((k->rules & R_3DSX) && !fs_path_has_suffix(asset, ".3dsx")) {
             return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .3dsx", "[%s] %s = %s: tiene que terminar en .3dsx"),
+                        sec, k->key, asset);
+        }
+        if ((k->rules & R_CIA) && !fs_path_has_suffix(asset, ".cia")) {
+            return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .cia", "[%s] %s = %s: tiene que terminar en .cia"),
                         sec, k->key, asset);
         }
         strcpy(field, asset);
@@ -314,6 +337,9 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
     config_files(cfg, files);
     const size_t nfiles = NFILES;
     const fs_app_entry_t *app = &cfg->apps[a];
+    if (app->format == FS_APP_FMT_CIA) {
+        return true; /* no .3dsx is written: its path is never used */
+    }
     for (size_t i = 0; i < nfiles; i++) {
         if (same_file(app->path, files[i].path)) {
             return fail(err, 0,
@@ -322,7 +348,7 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
         }
     }
     for (size_t b = 0; b < a; b++) {
-        if (same_file(app->path, cfg->apps[b].path)) {
+        if (cfg->apps[b].format != FS_APP_FMT_CIA && same_file(app->path, cfg->apps[b].path)) {
             return fail(err, 0,
                         FS_TR(lang, "[%s] path and [%s] path name the same file (%s)",
                               "[%s] path y [%s] path apuntan al mismo archivo (%s)"),
@@ -340,6 +366,23 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
                     FS_TR(lang, "[%s] path (%s) is inside " FIRMSYNC_DIR ", FirmSync's own folder",
                           "[%s] path (%s) está dentro de " FIRMSYNC_DIR ", la carpeta de FirmSync"),
                     app->name, app->path);
+    }
+    return true;
+}
+
+/* Two sections on one repo, one of them installing a CIA: the CIA record is kept by repo, so they would fight. */
+static bool check_app_repos(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
+{
+    for (size_t a = 0; a < cfg->napps; a++) {
+        for (size_t b = a + 1; b < cfg->napps; b++) {
+            const fs_app_entry_t *x = &cfg->apps[a], *y = &cfg->apps[b];
+            if (x->source.kind == y->source.kind && same_file(x->source.path, y->source.path) &&
+                (x->format != FS_APP_FMT_3DSX || y->format != FS_APP_FMT_3DSX)) {
+                return fail(err, 0, FS_TR(lang, "[%s] and [%s] use the same repo, and one of them installs a CIA: keep one section",
+                                          "[%s] y [%s] usan el mismo repo y una de ellas instala un CIA: deja una sola sección"),
+                            x->name, y->name);
+            }
+        }
     }
     return true;
 }
@@ -392,6 +435,8 @@ static bool open_app(const char *name, size_t n, fs_config_t *cfg, int line, fs_
     }
     app->enabled = true;
     strcpy(app->asset, APP_DEFAULT_ASSET);
+    strcpy(app->cia_asset, APP_DEFAULT_CIA_ASSET);
+    app->format = FS_APP_FMT_BOTH;
     cfg->napps++;
     return true;
 }
@@ -404,6 +449,19 @@ static bool close_app(fs_config_t *cfg, const bool *seen_key, int line, fs_lang 
     for (size_t k = 0; k < NKEYS; k++) {
         if (KEYS[k].section == SEC_APP && (KEYS[k].rules & R_REQUIRED) && !seen_key[k]) {
             return fail(err, line, FS_TR(lang, "[%s]: missing %s", "[%s]: falta %s"), app->name, KEYS[k].key);
+        }
+    }
+    /* Keys the format makes useless are an error, not silently ignored. */
+    for (size_t k = 0; k < NKEYS; k++) {
+        if (KEYS[k].section != SEC_APP || !seen_key[k]) {
+            continue;
+        }
+        bool cia_only_ignored = app->format == FS_APP_FMT_CIA && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0);
+        bool dsx_only_ignored = app->format == FS_APP_FMT_3DSX && strcmp(KEYS[k].key, "cia_asset") == 0;
+        if (cia_only_ignored || dsx_only_ignored) {
+            return fail(err, line, FS_TR(lang, "[%s]: format = %s ignores %s; remove it or change the format",
+                                         "[%s]: format = %s ignora %s; quítala o cambia el formato"),
+                        app->name, cia_only_ignored ? "cia" : "3dsx", KEYS[k].key);
         }
     }
     fs_source_parse(app->repo, lang, &app->source, NULL, 0); /* repo was checked when it was read */
@@ -437,7 +495,8 @@ static void clear_apps(fs_config_t *cfg)
 bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err)
 {
     clear_apps(cfg);
-    if (!parse_into(text, len, true, lang, cfg, err) || !check_app_destinations(cfg, lang, err)) {
+    if (!parse_into(text, len, true, lang, cfg, err) || !check_app_repos(cfg, lang, err) ||
+        !check_app_destinations(cfg, lang, err)) {
         clear_apps(cfg); /* no app at all; config.ini's settings stay */
         return false;
     }

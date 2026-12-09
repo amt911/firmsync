@@ -334,6 +334,78 @@ static void test_udb_more_cases(void)
                  FS_GH_BAD_ASSET);
 }
 
+/* A .cia may weigh up to 64 MiB, everything else 16 MiB; Universal-DB's unique_ids give the title ID. */
+static void test_cia_assets_and_unique_ids(void)
+{
+    fs_release_t r;
+    char json[900];
+    const char *fmt = "[{\"slug\":\"x\",\"systems\":[\"3DS\"],%s\"downloads\":{\"%s\":{\"url\":\"https://example.org/%s\",\"size\":%u}}}]";
+    snprintf(json, sizeof(json), fmt, "", "x.cia", "x.cia", 20u * 1024 * 1024);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK_EQ_INT(r.asset_size, 20u * 1024 * 1024);
+    snprintf(json, sizeof(json), fmt, "", "x.CIA", "x.CIA", 64u * 1024 * 1024);
+    CHECK_EQ_INT(udb(json, "x", "*.CIA", &r), FS_GH_OK); /* exactly the cap */
+    snprintf(json, sizeof(json), fmt, "", "x.cia", "x.cia", 64u * 1024 * 1024 + 1);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_BAD_ASSET);
+    snprintf(json, sizeof(json), fmt, "", "x.3dsx", "x.3dsx", 20u * 1024 * 1024);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_BAD_ASSET);
+    snprintf(json, sizeof(json), fmt, "", "x.3dsx", "x.3dsx", 16u * 1024 * 1024);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_OK);
+    CHECK_EQ_INT(fs_asset_size_cap("a.cia"), 64u * 1024 * 1024);
+    CHECK_EQ_INT(fs_asset_size_cap("a.3dsx"), 16u * 1024 * 1024);
+    CHECK_EQ_INT(fs_asset_size_cap("cia"), 16u * 1024 * 1024);
+    CHECK_EQ_INT(fs_asset_size_cap(NULL), 16u * 1024 * 1024);
+    /* the same cap for the forges' releases */
+    fs_source_t cb = src(FS_SRC_CODEBERG, "FelixHomebrew/CtrAlarmo");
+    char rel[700];
+    snprintf(rel, sizeof(rel), "[{\"tag_name\":\"1.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"a.cia\","
+             "\"size\":%u,\"browser_download_url\":\"https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.0/a.cia\"}]}]",
+             30u * 1024 * 1024);
+    CHECK_EQ_INT(fs_forge_pick_release(rel, &cb, "*.cia", false, &r), FS_GH_OK);
+    snprintf(rel, sizeof(rel), "[{\"tag_name\":\"1.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"a.3dsx\","
+             "\"size\":%u,\"browser_download_url\":\"https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/download/1.0/a.3dsx\"}]}]",
+             30u * 1024 * 1024);
+    CHECK_EQ_INT(fs_forge_pick_release(rel, &cb, "*.3dsx", false, &r), FS_GH_BAD_ASSET);
+
+    /* unique_ids: exactly one number */
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[774143],", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(r.has_unique_id);
+    CHECK_EQ_INT(r.unique_id, 774143);
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[774143,774144],", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(!r.has_unique_id); /* two: which one is this CIA's is not known */
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[],", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(!r.has_unique_id);
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[16777216],", "x.cia", "x.cia", 100u); /* over 24 bits */
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(!r.has_unique_id);
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[16777215],", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(r.has_unique_id);
+    CHECK_EQ_INT(r.unique_id, 16777215);
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[-1],", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(!r.has_unique_id);
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[1.5],", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(!r.has_unique_id);
+    snprintf(json, sizeof(json), fmt, "\"unique_ids\":[\"7\"],", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(!r.has_unique_id);
+    snprintf(json, sizeof(json), fmt, "", "x.cia", "x.cia", 100u);
+    CHECK_EQ_INT(udb(json, "x", "*.cia", &r), FS_GH_OK);
+    CHECK(!r.has_unique_id);
+    /* the real file: Checkpoint's and FBI's */
+    char *full = fixture_read("udb-full.json", NULL);
+    CHECK(full != NULL);
+    CHECK_EQ_INT(udb(full, "checkpoint", "*.cia", &r), FS_GH_OK);
+    CHECK(r.has_unique_id);
+    CHECK_EQ_INT(r.unique_id, 774143);
+    free(full);
+}
+
 /* A slug listed twice is an error, wherever the copies are: no silent first-wins. */
 static void test_udb_duplicate_slug(void)
 {
@@ -436,6 +508,7 @@ int main(void)
     test_gitlab();
     test_udb();
     test_udb_more_cases();
+    test_cia_assets_and_unique_ids();
     test_udb_duplicate_slug();
     test_udb_parse_once();
     test_nesting_limit();

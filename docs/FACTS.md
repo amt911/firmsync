@@ -65,6 +65,12 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
   `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`. *(verified: `sha256sum`,
   2026-12-09)*
 
+## CIA format and AM
+
+- CIA header `0x2020`; signature block sizes 0x240/0x140/0x80 by type; TMD title ID at +0x4C, version at +0x9C, content count at +0x9E, chunk records of 0x30 bytes. *(verified: parsed 4 real CIAs, 2026-12-09)*
+- AM same/older version codes `0xC8E083FC` / `0xD8E08027`; Luma signature failure `0xD8E0806A`. *(source: 3dbrew error codes; the first seen live only through the emulator flag)*
+- FBI (MIT) and Universal-Updater (GPLv3) were read for the install order only; no code was copied, so no license text is carried. *(provenance: read, not copied)*
+
 ## Commands that work here
 
 - `tools/dkp.sh make` / `tools/dkp.sh make cia` — `.3dsx` (122 KB) and `.cia` (header size `0x2020`)

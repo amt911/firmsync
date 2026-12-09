@@ -24,6 +24,10 @@ fi
 open_fns='fopen|freopen|fdopen|open|openat|creat|tmpfile|mkstemp'
 change_fns='rename|renameat|remove|unlink|unlinkat|rmdir|mkdir|mkdirat|truncate|ftruncate|symlink|link|chmod|utime|utimes'
 ctr_fns='FSFILE_Write|FSFILE_SetSize|FSUSER_(CreateFile|OpenFile|OpenFileDirectly|RenameFile|DeleteFile|CreateDirectory|DeleteDirectory|DeleteDirectoryRecursively|RenameDirectory|ControlArchive|FormatSaveData|CreateSystemSaveData|DeleteSystemSaveData|DeleteExtSaveData|CreateExtSaveData)|archive_write_disk_[a-z_]+|archive_read_extract2?'
+# The system installer (AM): everything that installs, deletes or re-initialises titles, tickets or databases. Reads
+# (AM_GetTitleInfo...) are not listed. Only fsutil.c may call these; section 1b also pins the media to SD.
+am_fns='AM_(Start[A-Za-z]*Install[A-Za-z]*|Finish[A-Za-z]*|Cancel[A-Za-z]*|Delete[A-Za-z]*|Install[A-Za-z]*|InitializeExternalTitleDatabase|InitializeExternalTitleDatabase2|CommitImportTitles|Import[A-Za-z]*|Export[A-Za-z]*|Reset[A-Za-z]*|DeleteAll[A-Za-z]*|SetTicket[A-Za-z]*|AddTicket[A-Za-z]*)'
+ctr_fns="$ctr_fns|$am_fns"
 all_fns="$open_fns|$change_fns|$ctr_fns"
 
 bad=0
@@ -56,6 +60,40 @@ while IFS= read -r hit; do
             ;;
     esac
 done < <(scan "\b($all_fns)[[:space:]]*\(" "${files[@]}")
+
+# --- 1b. AM rules that hold in fsutil.c too ---------------------------------------------------------
+# No grep -v anywhere here: a line that names MEDIATYPE_SD must not excuse another name on the same line.
+# Media: exactly MEDIATYPE_SD. Never NAND, game card or any other name, in any source (comments included, on purpose).
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "media other than exactly MEDIATYPE_SD: $hit"
+    bad=1
+done < <(grep -nHoE 'MEDIATYPE_[A-Za-z0-9_]*' "${files[@]}" | awk -F: '$3 != "MEDIATYPE_SD" {print}' || true)
+# Never firmware, never tickets (FirmSync adds a ticket only as part of a CIA, and never deletes one).
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "forbidden AM call (firmware or ticket): $hit"
+    bad=1
+done < <(scan '\bAM_(InstallFirm[A-Za-z]*|Delete[A-Za-z]*Ticket[A-Za-z]*|DeleteAll[A-Za-z]*|DeletePending[A-Za-z]*|DeleteTemp[A-Za-z]*)[[:space:]]*\(' "${files[@]}")
+# Raw AM access: the service name, or a session handle taken by hand, anywhere.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "raw AM access (service string or session handle): $hit"
+    bad=1
+done < <(scan '"am:|\bam(Net)?GetSessionHandle\b|\bsrvGetServiceHandle[A-Za-z]*[[:space:]]*\([^;]*"am|\bsrvGetServiceHandle[A-Za-z]*[[:space:]]*\([^;]*\bam' "${files[@]}")
+# The AM calls that take a media take exactly `MEDIATYPE_SD,` as their first argument: no variable, cast or ternary.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    grep -qE '\bAM_(DeleteTitle|StartCiaInstall|GetTitleInfo|GetTitleCount|GetTitleList)[[:space:]]*\([[:space:]]*MEDIATYPE_SD[[:space:]]*,' <<<"$hit" && continue
+    echo "AM call whose first argument is not exactly MEDIATYPE_SD: $hit"
+    bad=1
+done < <(scan '\bAM_(DeleteTitle|StartCiaInstall|GetTitleInfo|GetTitleCount|GetTitleList)[[:space:]]*\(' "${files[@]}")
+# In fsutil.c every AM_ identifier is a direct call: no function pointer, alias or macro around it.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "AM_ identifier not directly called: $hit"
+    bad=1
+done < <(scan '(^|[^"A-Za-z0-9_])AM_[A-Za-z0-9_]+([[:space:]]*[^[:space:](A-Za-z0-9_]|[[:space:]]*$)' src/fsutil.c)
 
 # --- 2. Linked symbols -----------------------------------------------------------------------------
 if [[ -n "$objects" ]]; then

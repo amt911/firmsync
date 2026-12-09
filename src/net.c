@@ -20,6 +20,8 @@ typedef struct {
     uint8_t *data;
     size_t len, cap, max;
     bool too_big;
+    fs_net_chunk chunk; /* when set, the body goes here piece by piece and nothing is kept in memory */
+    void *chunk_ctx;
 } sink;
 
 typedef struct {
@@ -73,6 +75,13 @@ static bool sink_add(sink *s, const void *p, size_t n)
         s->too_big = true;
         return false;
     }
+    if (s->chunk != NULL) {
+        if (!s->chunk(s->chunk_ctx, p, n)) {
+            return false;
+        }
+        s->len += n;
+        return true;
+    }
     if (s->len + n + 1 > s->cap) {
         size_t cap = s->cap ? s->cap : 16384;
         while (cap < s->len + n + 1) {
@@ -120,8 +129,8 @@ static int on_progress(void *ud, curl_off_t total, curl_off_t done, curl_off_t u
     return 0;
 }
 
-bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
-                fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
+static bool net_perform(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
+                        fs_net_chunk chunk, void *chunk_ctx, fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
 {
     memset(resp, 0, sizeof(*resp));
     CURL *c = curl_easy_init();
@@ -129,8 +138,8 @@ bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, 
         snprintf(err, errlen, "%s", FS_TR(lang, "Could not set up the connection.", "No se pudo preparar la conexión."));
         return false;
     }
-    sink body = {NULL, 0, 0, max_len, false};
-    sink head = {NULL, 0, 0, MAX_HEADERS, false};
+    sink body = {NULL, 0, 0, max_len, false, chunk, chunk_ctx};
+    sink head = {NULL, 0, 0, MAX_HEADERS, false, NULL, NULL};
     progress_ctx pc = {progress, ctx};
     struct curl_slist *hdrs = NULL;
     if (accept != NULL) {
@@ -148,6 +157,9 @@ bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, 
         curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "gzip"); /* ignored by a curl without zlib */
     }
     curl_easy_setopt(c, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)max_len); /* a Content-Length over the cap fails early */
+    if (chunk != NULL) {
+        curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L); /* an HTTP error page is never handed to the chunk writer */
+    }
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(c, CURLOPT_CAINFO, CA_BUNDLE);
@@ -172,6 +184,10 @@ bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, 
     if (cc != CURLE_OK) {
         if (body.too_big || cc == CURLE_FILESIZE_EXCEEDED) {
             snprintf(err, errlen, FS_TR(lang, "The response is over the size limit (%zu bytes).", "La respuesta supera el tamaño máximo (%zu bytes)."), max_len);
+        } else if (cc == CURLE_HTTP_RETURNED_ERROR) {
+            snprintf(err, errlen, FS_TR(lang, "The download answered HTTP %ld.", "La descarga respondió HTTP %ld."), resp->status);
+        } else if (cc == CURLE_WRITE_ERROR && chunk != NULL) {
+            snprintf(err, errlen, "%s", FS_TR(lang, "Could not write the download to the SD card.", "No se pudo escribir la descarga en la tarjeta SD."));
         } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
             snprintf(err, errlen, "%s", FS_TR(lang, "Cancelled.", "Cancelado."));
         } else if (cc == CURLE_PEER_FAILED_VERIFICATION || cc == CURLE_SSL_CACERT_BADFILE) {
@@ -186,10 +202,10 @@ bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, 
         free(head.data);
         return false;
     }
-    if (body.data == NULL) { /* empty body */
+    if (body.data == NULL && chunk == NULL) { /* empty body */
         body.data = calloc(1, 1);
     }
-    if (body.data == NULL) {
+    if (body.data == NULL && chunk == NULL) {
         free(head.data);
         snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory for the network.", "Sin memoria para la red."));
         return false;
@@ -198,6 +214,24 @@ bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, 
     resp->len = body.len;
     resp->headers = (char *)head.data;
     return true;
+}
+
+bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
+                fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
+{
+    return net_perform(url, accept, gzip, max_len, progress, ctx, NULL, NULL, resp, lang, err, errlen);
+}
+
+bool fs_net_download(const char *url, size_t max_len, fs_net_progress progress, void *ctx, fs_net_chunk chunk, void *chunk_ctx,
+                     size_t *received, fs_lang lang, char *err, size_t errlen)
+{
+    fs_net_response resp;
+    bool ok = net_perform(url, NULL, false, max_len, progress, ctx, chunk, chunk_ctx, &resp, lang, err, errlen);
+    if (ok) {
+        *received = resp.len; /* the bytes passed to the chunk writer */
+    }
+    fs_net_free(&resp);
+    return ok;
 }
 
 void fs_net_free(fs_net_response *resp)

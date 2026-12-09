@@ -220,6 +220,7 @@ typedef struct {
     fs_ui_model model;
     char sd[2][24];
     char running[24];
+    char source_label[FS_UI_MAX_APPS][24]; /* "GitHub 3DSX+CIA" per app row */
     char label[64];
     const char *busy_msg; /* shown instead of app->message while an operation runs */
     bool busy;
@@ -310,7 +311,9 @@ static void build_model(session *s)
         fs_uv_app *va = &v->apps[i];
         va->enabled = e->enabled;
         va->name = e->name;
-        va->source = fs_source_label(e->source.kind);
+        va->source = fs_ui_source_format_label(fs_source_label(e->source.kind), e->format != FS_APP_FMT_3DSX && (rt->has_cia || !rt->checked),
+                                               e->format != FS_APP_FMT_CIA && (rt->has_3dsx || !rt->checked), s->source_label[i],
+                                               sizeof(s->source_label[i]));
         va->present = rt->present;
         va->installed_tag = rt->installed_tag;
         va->latest_tag = rt->checked ? rt->latest.tag : "";
@@ -429,7 +432,43 @@ static void ui_download_pending(session *s)
 }
 #endif
 
-/* Downloads and writes app `i` (the confirmation, when there is one, came before). */
+/* Downloads the app's CIA to tmp/ and validates it, so the confirmation can name the title. */
+static void ui_prepare_cia(session *s, int i)
+{
+    progress_ctx p = {s, s->app->cfg.apps[i].name, 0};
+    snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s (CIA)…", "Descargando %s (CIA)…"), p.name);
+    begin_busy(s, FS_TR(s->app->lang, "Downloading the CIA. Do not turn off the console.",
+                        "Descargando el CIA. No apagues la consola."), 0);
+    fs_app_prepare_cia(s->app, i, on_ui_progress, &p);
+    end_busy(s);
+}
+
+static fs_ui_integrity integrity_of(const fs_release_t *r)
+{
+    return r->has_digest ? FS_UI_INTEGRITY_SHA256 : r->has_size ? FS_UI_INTEGRITY_SIZE : FS_UI_INTEGRITY_TLS;
+}
+
+/* The second question: AM refused because that version (or a newer one) is installed. */
+static void ui_ask_reinstall(session *s, int i)
+{
+    const fs_app_entry_t *e = &s->app->cfg.apps[i];
+    const fs_app_rt *rt = &s->app->apps[i];
+    char title[48], lines[5][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[5] = {lines[0], lines[1], lines[2], lines[3], lines[4]};
+    fs_ui_build_reinstall_confirm(s->app->lang, e->name, rt->cia_title_id, rt->cia_title_version, title, sizeof(title), lines);
+    build_model(s);
+    if (fs_ui_confirm(s->ui, &s->model, title, shown, 5, true)) {
+        begin_busy(s, FS_TR(s->app->lang, "Reinstalling. Do not turn off the console.", "Reinstalando. No apagues la consola."), -1);
+        fs_app_cia_reinstall(s->app, i);
+        end_busy(s);
+    } else {
+        fs_app_cia_discard(s->app, i);
+        fs_app_notice(s->app, false, FS_TR(s->app->lang, "Reinstall cancelled: nothing was removed.", "Reinstalación cancelada: no se quitó nada."));
+    }
+}
+
+/* Downloads and writes app `i` (the confirmation, when there is one, came before); then, if AM said that
+ * version is already installed, the second question. */
 static void ui_install(session *s, int i)
 {
     progress_ctx p = {s, s->app->cfg.apps[i].name, 0};
@@ -438,9 +477,13 @@ static void ui_install(session *s, int i)
                         "Instalando desde GitHub. No apagues la consola."), 0);
     fs_app_install_app(s->app, i, on_ui_progress, &p);
     end_busy(s);
+    if (fs_app_cia_needs_reinstall(s->app, i)) {
+        ui_ask_reinstall(s, i); /* never skipped, not even in an autorun build: it waits for a button */
+    }
 }
 
-/* X on the Apps page: ask first (app, tag, path, checksum), then install or update. */
+/* X on the Apps page: ask first (app, tag, path, title, checksum), then install or update. An app with a CIA is
+ * downloaded and validated before the question, so that it can show what the CIA is. */
 static void ui_install_selected(session *s)
 {
     int i = s->selected;
@@ -449,17 +492,41 @@ static void ui_install_selected(session *s)
     }
     const fs_app_entry_t *e = &s->app->cfg.apps[i];
     const fs_app_rt *rt = &s->app->apps[i];
-    char title[48], lines[3][FS_UI_CONFIRM_LINE_MAX];
-    const char *shown[3] = {lines[0], lines[1], lines[2]};
-    fs_ui_build_install_confirm(s->app->lang, rt->status != FS_APP_NOT_INSTALLED, e->name, rt->latest.tag, e->path,
-                                fs_source_label(e->source.kind),
-                                rt->latest.has_digest ? FS_UI_INTEGRITY_SHA256
-                                : rt->latest.has_size ? FS_UI_INTEGRITY_SIZE
-                                                      : FS_UI_INTEGRITY_TLS,
-                                rt->latest.asset_sha256, title, sizeof(title), lines);
+    bool with_cia = fs_app_cia_offered(s->app, i);
+    bool with_3dsx = fs_app_part_offered(rt->part3, rt->part_cia);
+    if (with_cia) {
+        if (!fs_app_cia_kept(s->app, i)) {
+            ui_prepare_cia(s, i);
+        }
+        if (!rt->cia_ready) {
+            return; /* the reason is on screen and in the log */
+        }
+    }
+    char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    fs_ui_app_confirm c = {0};
+    c.update = rt->status != FS_APP_NOT_INSTALLED;
+    c.name = e->name;
+    c.tag = rt->latest.tag;
+    c.path = with_3dsx ? e->path : NULL;
+    c.site = fs_source_label(e->source.kind);
+    c.integrity = integrity_of(&rt->latest);
+    c.sha256 = rt->latest.asset_sha256;
+    c.has_cia = with_cia;
+    c.title_id = rt->cia_title_id;
+    c.title_version = rt->cia_title_version;
+    c.cia_size = rt->cia_size;
+    c.cia_integrity = integrity_of(&rt->latest_cia);
+    c.cia_sha256 = rt->latest_cia.asset_sha256;
+    int n = fs_ui_build_app_confirm(s->app->lang, &c, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
     build_model(s);
-    if (fs_ui_confirm(s->ui, &s->model, title, shown, 3, false)) {
+    if (fs_ui_confirm(s->ui, &s->model, title, shown, n, false)) {
         ui_install(s, i);
+    } else if (with_cia) {
+        fs_app_cia_discard(s->app, i);
     }
 }
 

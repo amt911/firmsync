@@ -56,7 +56,7 @@ typedef struct {
     fs_ui_status status;      /* picks the pill colour */
     char status_text[32];     /* pill text */
     char versions[56];        /* "v3.0.0 → v3.0.1", an error text, ... */
-    char source[16];   /* "GitLab"...: where its releases come from, "" = not shown */
+    char source[24];   /* "GitLab"...: where its releases come from, "" = not shown */
     bool dimmed;              /* disabled in apps.ini */
 } fs_ui_app_row;
 

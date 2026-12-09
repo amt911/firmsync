@@ -75,21 +75,34 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
   (below is the system range). System apps, applets, modules, firmware (`0x00040138`), data
   archives, DLC, patches, DSi/TWL titles: refused with a message. Never `AM_InstallFirm`, never
   NAND media — always `MEDIATYPE_SD`.
-- A New-3DS-only title on an Old 3DS: refused with a message.
+- **Dropped: "New-3DS-only title on an Old 3DS is refused".** Nothing in the CIA says it reliably: the
+  TMD has no "needs New 3DS" flag, and the CIA meta block's icon/SMDH flags are optional and unreliable.
+  Without a reliable signal a rule would either block good CIAs or pretend to protect. AM and the
+  system refuse such a title at launch. Recorded here and in `docs/FINDINGS.md`.
+- **Encrypted contents are refused.** A content whose TMD type has bit 0 set cannot be hashed without
+  the title key; FirmSync does not decrypt. All four real homebrew CIAs checked (Checkpoint,
+  CtrAlarmo and two more) are unencrypted and their contents match the TMD SHA-256, so nothing real is lost.
+- **Own title ID** (unique ID `0xF5D17`) is refused unless the caller passes `allow_self`: a code parameter of `fs_cia_title_allowed`, not an apps.ini option. Only the future self-update will pass true; the apps list never does. Other
+  homebrew such as FBI-NH (`0xF8001`) is allowed. Unique ID `>= 0x300`.
+- **A CIA downloads to `sdmc:/3ds/firmsync/tmp/` through the chunked writer in `src/fsutil.c`** (cap 64 MiB;
+  never more than one chunk in RAM), is validated from that file (parse, then each content's SHA-256
+  against the TMD), installed from it, and removed. `dry_run` stops after validation.
 - FirmSync's own title (when it runs as a CIA) is never reinstalled from the list.
 - Install: `AM_InitializeExternalTitleDatabase(false)` → `AM_StartCiaInstall(MEDIATYPE_SD)` →
   chunked `FSFILE_Write` (every result and byte count checked) → `AM_FinishCiaInstall`;
-  `AM_CancelCIAInstall` on any failure. **No delete first** (FBI/UU delete the old title, which also
+  `AM_CancelCIAInstall` on any failure. **No delete first on a normal update** (FBI/UU delete the old title, which also
   deletes its save data). If AM refuses because the version is the same or older (3dbrew codes
   `0xC8E083FC` / `0xD8E08027`), FirmSync asks a second time — "reinstalling needs removing the
   installed copy first; data the app keeps in the system save would be lost" — and only then
   `AM_DeleteTitle(MEDIATYPE_SD, id)` + install. Tickets are never deleted.
-- `dry_run`: download and validate, no AM call.
-- Confirmation shows: name, tag, title ID, title version, size, the integrity line.
+- `dry_run`: the CIA is still downloaded to `sdmc:/3ds/firmsync/tmp/` and validated; only the AM install is skipped, and the message says so.
+- Confirmation shows: name, tag, title ID, title version, size, the integrity line. With `both`, one
+  confirmation covers the .3dsx and the CIA, installed in that order with separate results.
 - Status: `state.json` records title ID + title version + tag (+ `updated`) per CIA; installed =
   `AM_GetTitleInfo(MEDIATYPE_SD, id)` succeeds; its version equal to the record → the recorded tag
   is installed; title gone → Not installed; no record → Universal-DB `unique_ids` give the title ID
-  when present, otherwise "Version unknown".
+  when present, otherwise "Version unknown". One CIA record per repo. `state.json` stays schema 1 with an
+  optional `cias` object keyed by the 16-digit lower-case title ID.
 - Verified in Azahar (it emulates AM installs from homebrew) and by the user on the console;
   `docs/TESTING.md` gets the steps, with the reminder that CIAs land in the HOME menu.
 

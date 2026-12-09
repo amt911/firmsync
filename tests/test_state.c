@@ -329,6 +329,119 @@ static void test_app_rejects(void)
     expect_reject(apps_json(many), "17 apps");
 }
 
+static void test_cias(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    CHECK_EQ_INT(st.ncias, 0);
+    CHECK(fs_state_find_cia(&st, 0x000400000F800100ull) == NULL);
+    CHECK(fs_state_set_cia(&st, 0x000400000F800100ull, 2145, "https://codeberg.org/FelixHomebrew/CtrAlarmo", "1.1.0", ""));
+    CHECK(fs_state_set_cia(&st, 0x000400000BCFFF00ull, 5168, "https://db.universal-team.net/3ds/checkpoint", "v5.3.0", "2026-01-01T00:00:00Z"));
+    CHECK_EQ_INT(st.ncias, 2);
+    CHECK(fs_state_set_cia(&st, 0x000400000F800100ull, 2146, "https://codeberg.org/FelixHomebrew/CtrAlarmo", "1.1.1", NULL)); /* replaces */
+    CHECK_EQ_INT(st.ncias, 2);
+    const fs_cia_record_t *r = fs_state_find_cia(&st, 0x000400000F800100ull);
+    CHECK(r != NULL);
+    CHECK_EQ_INT(r->title_version, 2146);
+    CHECK_EQ_STR(r->tag, "1.1.1");
+    CHECK(fs_state_find_cia_by_repo(&st, "https://codeberg.org/felixhomebrew/ctralarmo") == r); /* repo without case */
+    CHECK(fs_state_find_cia_by_repo(&st, "a/b") == NULL);
+
+    char *json = fs_state_serialize(&st);
+    CHECK(json != NULL);
+    CHECK(strstr(json, "\"000400000f800100\"") != NULL); /* lower-case 16 digits as the key */
+    CHECK(strstr(json, "\"title_version\":\t2146") != NULL);
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.ncias, 2);
+    CHECK_EQ_INT(fs_state_find_cia(&back, 0x000400000BCFFF00ull)->title_version, 5168);
+    CHECK_EQ_STR(fs_state_find_cia(&back, 0x000400000BCFFF00ull)->updated, "2026-01-01T00:00:00Z");
+    CHECK_EQ_STR(fs_state_find_cia(&back, 0x000400000F800100ull)->updated, "");
+    free(json);
+
+    /* no CIA records: the key is not written, and a file without it loads (files from before CIAs) */
+    fs_state_init(&st);
+    json = fs_state_serialize(&st);
+    CHECK(strstr(json, "cias") == NULL);
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.ncias, 0);
+    free(json);
+
+    /* rejected, with the state left as init */
+    static const char *const bad[] = {
+        "{\"schema\":1,\"cias\":[]}",
+        "{\"schema\":1,\"cias\":{\"F800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cias\":{\"000400000F800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1}}}", /* upper case */
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":5}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"https://example.com/a\",\"tag\":\"v\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\"}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"tag\":\"v\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":65536}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":-1}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1.5}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":\"1\"}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1,\"x\":1}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1,\"title_version\":2}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1}},\"cias\":{}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1},\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1,\"updated\":5}}}",
+        "{\"schema\":1,\"cias\":{\"000400000f800100\":{\"repo\":\"a/b\",\"tag\":\"0123456789012345678901234567890123\",\"title_version\":1}}}",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        back.ncias = 7;
+        if (fs_state_parse(bad[i], FS_LANG_EN, &back, err, sizeof(err))) {
+            fprintf(stderr, "  accepted: %s\n", bad[i]);
+        }
+        CHECK(!fs_state_parse(bad[i], FS_LANG_EN, &back, err, sizeof(err)));
+        CHECK_EQ_INT(back.ncias, 0);
+    }
+    /* setters refuse what would not load back */
+    fs_state_init(&st);
+    CHECK(!fs_state_set_cia(&st, 1, 1, "https://example.com/a", "v", ""));
+    CHECK(!fs_state_set_cia(&st, 1, 1, "a/b", "0123456789012345678901234567890123", ""));
+    CHECK(!fs_state_set_cia(&st, 1, 1, "a/b", "v", "0123456789012345678901234567890123456789"));
+    CHECK_EQ_INT(st.ncias, 0);
+    for (int i = 0; i < FS_APPS_MAX; i++) {
+        char repo[16];
+        snprintf(repo, sizeof(repo), "a/r%d", i);
+        CHECK(fs_state_set_cia(&st, 0x0004000000000000ull + ((uint64_t)(0x300 + i) << 8), 1, repo, "v", ""));
+    }
+    CHECK(!fs_state_set_cia(&st, 0x0004000000FFFF00ull, 1, "a/new", "v", "")); /* full */
+    CHECK(fs_state_set_cia(&st, 0x0004000000030000ull, 9, "a/r0", "v", ""));   /* but a replacement still works */
+
+    /* the same repo under another title ID replaces the old record */
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, 0x000400000F800100ull, 1, "a/b", "v1", ""));
+    CHECK(fs_state_set_cia(&st, 0x000400000BCFFF00ull, 1, "c/d", "v1", ""));
+    CHECK(fs_state_set_cia(&st, 0x000400000BAFE000ull, 2, "A/B", "v2", ""));
+    CHECK_EQ_INT(st.ncias, 2);
+    CHECK(fs_state_find_cia(&st, 0x000400000F800100ull) == NULL);
+    CHECK_EQ_STR(fs_state_find_cia_by_repo(&st, "a/b")->tag, "v2");
+    CHECK(fs_state_find_cia(&st, 0x000400000BCFFF00ull) != NULL);
+
+    /* prune: kept only for an app that installs CIAs, by repo */
+    static fs_config_t cfg;
+    fs_config_defaults(&cfg);
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, 0x000400000F800100ull, 1, "a/b", "v", ""));
+    CHECK(fs_state_set_cia(&st, 0x000400000BCFFF00ull, 1, "c/d", "v", ""));
+    CHECK(fs_state_set_cia(&st, 0x000400000BAFE000ull, 1, "e/f", "v", ""));
+    cfg.napps = 3;
+    strcpy(cfg.apps[0].repo, "A/B"); /* case ignored */
+    cfg.apps[0].format = FS_APP_FMT_CIA;
+    strcpy(cfg.apps[1].repo, "c/d");
+    cfg.apps[1].format = FS_APP_FMT_3DSX; /* no longer installs a CIA */
+    strcpy(cfg.apps[2].repo, "e/f");
+    cfg.apps[2].format = FS_APP_FMT_BOTH;
+    fs_state_prune_cias(&st, &cfg);
+    CHECK_EQ_INT(st.ncias, 2);
+    CHECK(fs_state_find_cia(&st, 0x000400000F800100ull) != NULL);
+    CHECK(fs_state_find_cia(&st, 0x000400000BCFFF00ull) == NULL);
+    CHECK(fs_state_find_cia(&st, 0x000400000BAFE000ull) != NULL);
+    CHECK_EQ_INT(st.cias[2].title_id, 0); /* the freed slot is zeroed */
+}
+
 static void test_messages(void)
 {
     char err[160];
@@ -355,6 +468,7 @@ int main(void)
     test_app_updated_and_sources();
     test_prune_apps();
     test_app_rejects();
+    test_cias();
     test_messages();
     return CHECK_DONE();
 }

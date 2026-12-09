@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "core/apps.h"
+#include "core/cia.h"
 #include "core/ui_layout.h"
 #include "core/ui_text.h"
 
@@ -207,6 +208,21 @@ static void fill_app_rows(fs_ui_model *m, const fs_ui_view *v)
     m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = can;
 }
 
+/* "SHA-256 from GitHub: 10111213…2c2d2e2f", "GitHub: size only, ...", "GitLab: no size or checksum, TLS only". */
+static void integrity_text(fs_lang lang, const char *site, fs_ui_integrity integrity, const uint8_t *sha256, char *tmp, size_t n)
+{
+    const char *st = site != NULL ? site : "";
+    if (integrity == FS_UI_INTEGRITY_SHA256 && sha256 != NULL) {
+        snprintf(tmp, n, FS_TR(lang, "SHA-256 from %s: %02x%02x%02x%02x…%02x%02x%02x%02x", "SHA-256 de %s: %02x%02x%02x%02x…%02x%02x%02x%02x"), st,
+                 sha256[0], sha256[1], sha256[2], sha256[3], sha256[FS_SHA256_SIZE - 4], sha256[FS_SHA256_SIZE - 3],
+                 sha256[FS_SHA256_SIZE - 2], sha256[FS_SHA256_SIZE - 1]);
+    } else if (integrity == FS_UI_INTEGRITY_TLS) {
+        snprintf(tmp, n, FS_TR(lang, "%s: no size or checksum, TLS only", "%s: sin tamaño ni suma, solo TLS"), st);
+    } else {
+        snprintf(tmp, n, FS_TR(lang, "%s: size only, no checksum", "%s: solo tamaño, sin suma de comprobación"), st);
+    }
+}
+
 void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, const char *tag, const char *path,
                                  const char *site, fs_ui_integrity integrity, const uint8_t *sha256, char *title,
                                  size_t tcap, char lines[3][FS_UI_CONFIRM_LINE_MAX])
@@ -219,17 +235,82 @@ void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, co
     fs_ui_sanitize(tmp, lines[0], FS_UI_CONFIRM_LINE_MAX);
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "Path: %s", "Ruta: %s"), path != NULL ? path : "");
     fs_ui_sanitize(tmp, lines[1], FS_UI_CONFIRM_LINE_MAX);
-    const char *st = site != NULL ? site : "";
-    if (integrity == FS_UI_INTEGRITY_SHA256 && sha256 != NULL) {
-        snprintf(tmp, sizeof(tmp), FS_TR(lang, "SHA-256 from %s: %02x%02x%02x%02x…%02x%02x%02x%02x", "SHA-256 de %s: %02x%02x%02x%02x…%02x%02x%02x%02x"), st,
-                 sha256[0], sha256[1], sha256[2], sha256[3], sha256[FS_SHA256_SIZE - 4], sha256[FS_SHA256_SIZE - 3],
-                 sha256[FS_SHA256_SIZE - 2], sha256[FS_SHA256_SIZE - 1]);
-    } else if (integrity == FS_UI_INTEGRITY_TLS) {
-        snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: no size or checksum, TLS only", "%s: sin tamaño ni suma, solo TLS"), st);
-    } else {
-        snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: size only, no checksum", "%s: solo tamaño, sin suma de comprobación"), st);
-    }
+    integrity_text(lang, site, integrity, sha256, tmp, sizeof(tmp));
     fs_ui_sanitize(tmp, lines[2], FS_UI_CONFIRM_LINE_MAX);
+}
+
+static void size_text(uint64_t bytes, char *buf, size_t n)
+{
+    if (bytes >= 1024u * 1024u) {
+        uint64_t tenths = bytes * 10 / (1024u * 1024u);
+        snprintf(buf, n, "%u.%u MiB", (unsigned)(tenths / 10), (unsigned)(tenths % 10));
+    } else {
+        snprintf(buf, n, "%u KiB", (unsigned)(bytes / 1024u));
+    }
+}
+
+int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *title, size_t tcap,
+                            char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512], a[160], b[64], ver[16], hex[17];
+    const char *n = c->name != NULL ? c->name : "", *t = c->tag != NULL ? c->tag : "";
+    int k = 0;
+    snprintf(tmp, sizeof(tmp), c->update ? FS_TR(lang, "Update %s?", "¿Actualizar %s?") : FS_TR(lang, "Install %s?", "¿Instalar %s?"), n);
+    fs_ui_sanitize(tmp, title, tcap);
+    snprintf(tmp, sizeof(tmp), "%s %s", n, t);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (c->path != NULL) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Path: %s", "Ruta: %s"), c->path);
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (c->has_cia) {
+        fs_cia_title_hex(c->title_id, hex);
+        fs_cia_version_text(c->title_version, ver, sizeof(ver));
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "CIA: title %s, version %s", "CIA: título %s, versión %s"), hex, ver);
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+        size_text(c->cia_size, b, sizeof(b));
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "CIA size: %s; contents match their TMD hash", "Tamaño del CIA: %s; el contenido coincide con el hash del TMD"), b);
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (c->path != NULL) {
+        integrity_text(lang, c->site, c->integrity, c->sha256, a, sizeof(a));
+        snprintf(tmp, sizeof(tmp), "%s%s", c->has_cia ? ".3dsx: " : "", a);
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (c->has_cia) {
+        integrity_text(lang, c->site, c->cia_integrity, c->cia_sha256, a, sizeof(a));
+        snprintf(tmp, sizeof(tmp), "CIA: %s", a);
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    return k;
+}
+
+void fs_ui_build_reinstall_confirm(fs_lang lang, const char *name, uint64_t title_id, uint16_t title_version, char *title,
+                                   size_t tcap, char lines[5][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512], ver[16], hex[17];
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Reinstall %s?", "¿Reinstalar %s?"), name != NULL ? name : "");
+    fs_ui_sanitize(tmp, title, tcap);
+    fs_cia_title_hex(title_id, hex);
+    fs_cia_version_text(title_version, ver, sizeof(ver));
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Installed: version %s or newer.", "Instalada: versión %s o más nueva."), ver);
+    fs_ui_sanitize(tmp, lines[0], FS_UI_CONFIRM_LINE_MAX);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Title ID %s.", "ID del título %s."), hex);
+    fs_ui_sanitize(tmp, lines[1], FS_UI_CONFIRM_LINE_MAX);
+    fs_ui_sanitize(FS_TR(lang, "To reinstall it, the installed copy is removed first.", "Para reinstalarlo se quita antes la copia instalada."), lines[2],
+                   FS_UI_CONFIRM_LINE_MAX);
+    fs_ui_sanitize(FS_TR(lang, "Data the app keeps in its system save would be lost.", "Los datos que la app guarda en su guardado de sistema se perderían."),
+                   lines[3], FS_UI_CONFIRM_LINE_MAX);
+    fs_ui_sanitize(FS_TR(lang, "FirmSync does not delete tickets.", "FirmSync no borra tickets."), lines[4], FS_UI_CONFIRM_LINE_MAX);
+}
+
+const char *fs_ui_source_format_label(const char *source, bool cia, bool dsx, char *buf, size_t n)
+{
+    const char *fmt = cia && dsx ? "3DSX+CIA" : cia ? "CIA" : "";
+    char tmp[64];
+    snprintf(tmp, sizeof(tmp), "%s%s%s", source != NULL ? source : "", source != NULL && fmt[0] != '\0' ? " " : "", fmt);
+    snprintf(buf, n, "%s", tmp);
+    return buf;
 }
 
 void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)

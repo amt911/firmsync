@@ -102,6 +102,13 @@ static bool safe_asset_name(const char *name)
     return strstr(name, "..") == NULL;
 }
 
+size_t fs_asset_size_cap(const char *name)
+{
+    size_t n = name != NULL ? strlen(name) : 0;
+    bool cia = n >= 4 && name[n - 4] == '.' && (name[n - 3] | 0x20) == 'c' && (name[n - 2] | 0x20) == 'i' && (name[n - 1] | 0x20) == 'a';
+    return cia ? FS_CIA_MAX_SIZE : FS_ASSET_MAX_SIZE;
+}
+
 /* How a release object lists its files. */
 typedef enum { SHAPE_GITHUB, SHAPE_GITLAB } shape_t;
 
@@ -122,7 +129,7 @@ static fs_github_result read_asset(const cJSON *asset, const fs_source_t *src, s
         return FS_GH_BAD_ASSET;
     }
     out->has_size = shape != SHAPE_GITLAB;
-    if (out->has_size && (!cJSON_IsNumber(size) || size->valuedouble < 1 || size->valuedouble > (double)FS_ASSET_MAX_SIZE)) {
+    if (out->has_size && (!cJSON_IsNumber(size) || size->valuedouble < 1 || size->valuedouble > (double)fs_asset_size_cap(name->valuestring))) {
         return FS_GH_BAD_ASSET;
     }
     out->has_digest = false;
@@ -288,6 +295,14 @@ static fs_github_result udb_entry(const cJSON *entry, const fs_source_t *src, co
     if (cJSON_IsString(updated)) {
         strcpy(out->updated, updated->valuestring);
     }
+    const cJSON *uids = cJSON_GetObjectItemCaseSensitive(entry, "unique_ids");
+    if (cJSON_IsArray(uids) && cJSON_GetArraySize(uids) == 1) {
+        const cJSON *u = cJSON_GetArrayItem(uids, 0);
+        if (cJSON_IsNumber(u) && u->valuedouble >= 0 && u->valuedouble <= 16777215.0 && u->valuedouble == (double)(uint32_t)u->valuedouble) {
+            out->has_unique_id = true;
+            out->unique_id = (uint32_t)u->valuedouble;
+        }
+    }
     if (!cJSON_IsObject(downloads)) {
         return FS_GH_NO_ASSET;
     }
@@ -307,7 +322,7 @@ static fs_github_result udb_entry(const cJSON *entry, const fs_source_t *src, co
     const cJSON *url = cJSON_GetObjectItemCaseSensitive(match, "url");
     const cJSON *size = cJSON_GetObjectItemCaseSensitive(match, "size");
     if (!safe_asset_name(match->string) || !cJSON_IsString(url) || !fs_source_download_url_ok(src, url->valuestring) ||
-        !cJSON_IsNumber(size) || size->valuedouble < 1 || size->valuedouble > (double)FS_ASSET_MAX_SIZE) {
+        !cJSON_IsNumber(size) || size->valuedouble < 1 || size->valuedouble > (double)fs_asset_size_cap(match->string)) {
         return FS_GH_BAD_ASSET;
     }
     strcpy(out->asset_name, match->string);

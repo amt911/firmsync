@@ -30,4 +30,12 @@ bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, 
                 fs_net_response *resp, fs_lang lang, char *err, size_t errlen);
 void fs_net_free(fs_net_response *resp);
 
+/* Receives a download piece by piece; return false to stop it (the transfer then fails). */
+typedef bool (*fs_net_chunk)(void *ctx, const uint8_t *data, size_t n);
+
+/* GET over https only, the body passed to `chunk` as it arrives (never more than a few KiB in memory here), at
+ * most max_len bytes, an HTTP error status is a failure. `received` gets the bytes passed on. */
+bool fs_net_download(const char *url, size_t max_len, fs_net_progress progress, void *ctx, fs_net_chunk chunk, void *chunk_ctx,
+                     size_t *received, fs_lang lang, char *err, size_t errlen);
+
 #endif

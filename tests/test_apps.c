@@ -232,6 +232,145 @@ static void test_running_binary(void)
     CHECK(!fs_app_is_running_binary(NULL, "sdmc:/3ds/FirmSync.3dsx"));
 }
 
+/* ---- CIA status: AM's answer is passed in ---- */
+
+static fs_release_t cia_release(const char *tag, const char *updated)
+{
+    fs_release_t r = release(tag, false, NULL);
+    strcpy(r.asset_name, "Anemone3DS.cia");
+    strcpy(r.updated, updated);
+    return r;
+}
+
+static fs_am_title am(bool installed, uint16_t version)
+{
+    fs_am_title a = {true, installed, version};
+    return a;
+}
+
+static const uint64_t ID = 0x000400000BAFE000ull;
+
+static void cia_expect(fs_app_status want, const char *want_tag, const fs_cia_record_t *rec, const fs_release_t *latest,
+                       fs_am_title a)
+{
+    const char *tag = "unset";
+    fs_app_status got = fs_cia_status_of(&cfg.apps[0], rec, latest, &a, &tag);
+    if (got != want) {
+        fprintf(stderr, "  cia status %d, wanted %d\n", (int)got, (int)want);
+    }
+    CHECK_EQ_INT(got, want);
+    CHECK_EQ_STR(tag, want_tag);
+}
+
+static void test_cia_status(void)
+{
+    setup();
+    fs_release_t latest = cia_release("v3.0.1", "");
+    fs_release_t older = cia_release("v3.0.0", "");
+    CHECK(fs_state_set_cia(&st, ID, 3073, "astronautlevel2/Anemone3DS", "v3.0.0", ""));
+    const fs_cia_record_t *rec = fs_state_find_cia(&st, ID);
+    /* the record and AM agree: the recorded tag is installed */
+    cia_expect(FS_APP_UPDATE, "v3.0.0", rec, &latest, am(true, 3073));
+    cia_expect(FS_APP_UP_TO_DATE, "v3.0.0", rec, &older, am(true, 3073));
+    CHECK(fs_state_set_cia(&st, ID, 3073, "astronautlevel2/Anemone3DS", "v3.0.1", ""));
+    rec = fs_state_find_cia(&st, ID);
+    cia_expect(FS_APP_UP_TO_DATE, "v3.0.1", rec, &latest, am(true, 3073));
+    /* a GitHub .cia has a digest, but the installed bytes are AM's: the same tag is up to date */
+    fs_release_t withd = cia_release("v3.0.1", "");
+    withd.has_digest = true;
+    memset(withd.asset_sha256, 0x11, FS_SHA256_SIZE);
+    cia_expect(FS_APP_UP_TO_DATE, "v3.0.1", rec, &withd, am(true, 3073));
+    /* the title is gone: not installed, whatever the record says */
+    cia_expect(FS_APP_NOT_INSTALLED, "", rec, &latest, am(false, 0));
+    /* AM has another version than the record: changed outside FirmSync */
+    cia_expect(FS_APP_UNKNOWN_VERSION, "", rec, &latest, am(true, 3074));
+    cia_expect(FS_APP_UNKNOWN_VERSION, "", rec, &latest, am(true, 0));
+    /* AM could not be asked */
+    fs_am_title none = {false, false, 0};
+    cia_expect(FS_APP_UNKNOWN_VERSION, "", rec, &latest, none);
+    /* an unordered tag: offered */
+    fs_release_t odd = cia_release("nightly", "");
+    cia_expect(FS_APP_UPDATE, "v3.0.1", rec, &odd, am(true, 3073));
+
+    /* no record: Universal-DB's unique_ids give the ID; AM then says installed or not */
+    fs_release_t udb = cia_release("v3.0.1", "2026-01-01T00:00:00Z");
+    udb.has_unique_id = true;
+    udb.unique_id = 0xBAFE0;
+    cia_expect(FS_APP_NOT_INSTALLED, "", NULL, &udb, am(false, 0));
+    cia_expect(FS_APP_UNKNOWN_VERSION, "", NULL, &udb, am(true, 3073)); /* installed by someone else: version unknown */
+    CHECK(fs_cia_status_title(NULL, &udb) == ID);
+    /* no record and no unique id: nothing to ask AM, "Version unknown" */
+    CHECK(fs_cia_status_title(NULL, &latest) == 0);
+    cia_expect(FS_APP_UNKNOWN_VERSION, "", NULL, &latest, am(true, 3073));
+    cia_expect(FS_APP_UNKNOWN_VERSION, "", NULL, &latest, am(false, 0));
+    CHECK(fs_cia_status_title(rec, &latest) == ID); /* a record wins over unique_ids */
+    udb.unique_id = 0x12345;
+    CHECK(fs_cia_status_title(rec, &udb) == ID);
+
+    /* Universal-DB: the date decides, as for a .3dsx, with the version too */
+    strcpy(cfg.apps[0].repo, "https://db.universal-team.net/3ds/anemone3ds");
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, ID, 3073, "https://db.universal-team.net/3ds/anemone3ds", "git", "2026-01-01T00:00:00Z"));
+    rec = fs_state_find_cia(&st, ID);
+    fs_release_t same = cia_release("git", "2026-01-01T00:00:00Z");
+    cia_expect(FS_APP_UP_TO_DATE, "git", rec, &same, am(true, 3073));
+    fs_release_t newer = cia_release("git", "2026-02-01T00:00:00Z");
+    cia_expect(FS_APP_UPDATE, "git", rec, &newer, am(true, 3073));
+    fs_release_t tagged = cia_release("v2", "2026-01-01T00:00:00Z");
+    cia_expect(FS_APP_UPDATE, "git", rec, &tagged, am(true, 3073));
+    fs_release_t nodate = cia_release("git", "");
+    cia_expect(FS_APP_UNKNOWN_VERSION, "git", rec, &nodate, am(true, 3073)); /* an entry without a date says nothing */
+    CHECK(fs_state_set_cia(&st, ID, 3073, "https://db.universal-team.net/3ds/anemone3ds", "git", ""));
+    rec = fs_state_find_cia(&st, ID);
+    cia_expect(FS_APP_UPDATE, "git", rec, &same, am(true, 3073)); /* the record has no date: offered */
+}
+
+static fs_part_status part(bool present, fs_app_status s)
+{
+    fs_part_status p = {present, s};
+    return p;
+}
+
+static void test_combine(void)
+{
+    /* one format only: that one's status */
+    for (int s = 0; s <= FS_APP_UNKNOWN_VERSION; s++) {
+        CHECK_EQ_INT(fs_app_combine_status(part(true, (fs_app_status)s), part(false, FS_APP_UPDATE)), s);
+        CHECK_EQ_INT(fs_app_combine_status(part(false, FS_APP_UPDATE), part(true, (fs_app_status)s)), s);
+    }
+    /* both: UPDATE > UNKNOWN > UP_TO_DATE > NOT_INSTALLED */
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UPDATE), part(true, FS_APP_UP_TO_DATE)), FS_APP_UPDATE);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UP_TO_DATE), part(true, FS_APP_UPDATE)), FS_APP_UPDATE);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UPDATE), part(true, FS_APP_UNKNOWN_VERSION)), FS_APP_UPDATE);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UNKNOWN_VERSION), part(true, FS_APP_UP_TO_DATE)), FS_APP_UNKNOWN_VERSION);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UP_TO_DATE), part(true, FS_APP_UNKNOWN_VERSION)), FS_APP_UNKNOWN_VERSION);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UP_TO_DATE), part(true, FS_APP_UP_TO_DATE)), FS_APP_UP_TO_DATE);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_NOT_INSTALLED), part(true, FS_APP_NOT_INSTALLED)), FS_APP_NOT_INSTALLED);
+    /* a format the user never installed does not make an installed one "not installed" */
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UP_TO_DATE), part(true, FS_APP_NOT_INSTALLED)), FS_APP_UP_TO_DATE);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_NOT_INSTALLED), part(true, FS_APP_UP_TO_DATE)), FS_APP_UP_TO_DATE);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_UPDATE), part(true, FS_APP_NOT_INSTALLED)), FS_APP_UPDATE);
+    CHECK_EQ_INT(fs_app_combine_status(part(true, FS_APP_NOT_INSTALLED), part(true, FS_APP_UNKNOWN_VERSION)), FS_APP_UNKNOWN_VERSION);
+    /* no part at all */
+    CHECK_EQ_INT(fs_app_combine_status(part(false, FS_APP_UPDATE), part(false, FS_APP_UPDATE)), FS_APP_NOT_INSTALLED);
+
+    /* which part an install writes */
+    CHECK(fs_app_part_offered(part(true, FS_APP_UPDATE), part(true, FS_APP_UP_TO_DATE)));
+    CHECK(fs_app_part_offered(part(true, FS_APP_UNKNOWN_VERSION), part(true, FS_APP_UP_TO_DATE)));
+    CHECK(!fs_app_part_offered(part(true, FS_APP_UP_TO_DATE), part(true, FS_APP_UPDATE)));
+    CHECK(!fs_app_part_offered(part(true, FS_APP_UP_TO_DATE), part(false, FS_APP_UPDATE)));
+    CHECK(!fs_app_part_offered(part(false, FS_APP_UPDATE), part(true, FS_APP_UPDATE))); /* the release has no such file */
+    /* a fresh install: both missing, both written */
+    CHECK(fs_app_part_offered(part(true, FS_APP_NOT_INSTALLED), part(true, FS_APP_NOT_INSTALLED)));
+    CHECK(fs_app_part_offered(part(true, FS_APP_NOT_INSTALLED), part(false, FS_APP_NOT_INSTALLED)));
+    /* one installed and current, the other never installed: not added behind the user's back */
+    CHECK(!fs_app_part_offered(part(true, FS_APP_NOT_INSTALLED), part(true, FS_APP_UP_TO_DATE)));
+    /* an update of one installed part does not add the part that was never installed */
+    CHECK(!fs_app_part_offered(part(true, FS_APP_NOT_INSTALLED), part(true, FS_APP_UPDATE)));
+    CHECK(fs_app_part_offered(part(true, FS_APP_UPDATE), part(true, FS_APP_NOT_INSTALLED)));
+}
+
 int main(void)
 {
     test_not_installed();
@@ -240,6 +379,8 @@ int main(void)
     test_record_does_not_apply();
     test_messages();
     test_running_binary();
+    test_cia_status();
+    test_combine();
     test_updated();
     return CHECK_DONE();
 }

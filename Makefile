@@ -97,7 +97,7 @@ CFLAGS	:=	-g -std=c99 -Wall -Wextra -Werror -O2 -mword-relocations \
 ifeq ($(origin CFLAGS_EXTRA),environment)
 $(error CFLAGS_EXTRA comes from the environment; pass it on the make command line instead)
 endif
-CFLAGS	+=	$(INCLUDE) -D__3DS__ -DCJSON_NESTING_LIMIT=64 $(CFLAGS_EXTRA)
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -DCJSON_NESTING_LIMIT=64 -DFS_SELF_UNIQUE_ID=$(APP_UNIQUE_ID) $(CFLAGS_EXTRA)
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
@@ -242,6 +242,8 @@ clean:
 # CIA: same ELF as the 3dsx, packed by makerom with a banner and an icon.
 #---------------------------------------------------------------------------------
 cia: all
+	@case "$(CFLAGS_EXTRA)" in *FIRMSYNC_FAKE_AM_REFUSAL*|*FIRMSYNC_AUTORUN*) \
+		echo "make cia: refusing to package a test build (CFLAGS_EXTRA has FIRMSYNC_FAKE_AM_REFUSAL or FIRMSYNC_AUTORUN)"; rm -f $(TARGET).cia; exit 1;; esac
 	@$(CURDIR)/tools/setup-cia-tools.sh
 	@mkdir -p $(BUILD)/romfs-empty
 	@$(BANNERTOOL) makebanner -i resources/banner.png -a resources/audio.wav -o $(BUILD)/banner.bnr >/dev/null

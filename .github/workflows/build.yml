@@ -32,6 +32,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: No test flags in CI
+        # CFLAGS_EXTRA turns on emulator-only builds (autorun without confirmation, a faked AM refusal). Set at the
+        # workflow or job level it would put them in the artifacts and in release assets: fail instead.
+        env:
+          FROM_WORKFLOW_ENV: ${{ env.CFLAGS_EXTRA }}
+        run: |
+          if [ -n "${FROM_WORKFLOW_ENV}" ] || [ -n "${CFLAGS_EXTRA:-}" ]; then
+            echo "CFLAGS_EXTRA is set in the workflow env: ${FROM_WORKFLOW_ENV:-$CFLAGS_EXTRA}" >&2
+            exit 1
+          fi
+
       - name: Version
         id: version
         env:
