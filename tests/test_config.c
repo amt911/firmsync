@@ -625,12 +625,15 @@ static void test_apps_example(void)
         fprintf(stderr, "  docs/apps.ini: line %d: %s\n", err.line, err.message);
     }
     CHECK(ok);
-    CHECK_EQ_INT(cfg.napps, 3);
+    CHECK_EQ_INT(cfg.napps, 5);
     CHECK_EQ_STR(cfg.apps[0].name, "Anemone3DS");
     CHECK_EQ_STR(cfg.apps[0].repo, "astronautlevel2/Anemone3DS");
     CHECK_EQ_STR(cfg.apps[0].path, "sdmc:/3ds/Anemone3DS.3dsx");
     CHECK_EQ_STR(cfg.apps[1].name, "FBI");
     CHECK_EQ_STR(cfg.apps[2].name, "Checkpoint");
+    CHECK_EQ_INT(cfg.apps[2].source.kind, FS_SRC_UDB); /* one entry per source form */
+    CHECK_EQ_INT(cfg.apps[3].source.kind, FS_SRC_CODEBERG);
+    CHECK_EQ_INT(cfg.apps[4].source.kind, FS_SRC_GITLAB);
     free(text);
 }
 
