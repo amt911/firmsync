@@ -769,7 +769,9 @@ static part_result install_3dsx(fs_app *app, int i, fs_net_progress progress, vo
     rt->present = true;
     memcpy(rt->sha256, digest, sizeof(digest));
     if (*recorded) {
-        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", rt->latest.tag);
+        char newtag[FS_TAG_MAX];
+        snprintf(newtag, sizeof(newtag), "%s", rt->latest.tag);
+        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", newtag);
         rt->part3.status = FS_APP_UP_TO_DATE;
         snprintf(note, notelen, "%s", FS_TR(app->lang, ".3dsx installed", ".3dsx instalada"));
     } else {

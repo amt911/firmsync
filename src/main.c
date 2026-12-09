@@ -432,17 +432,6 @@ static void ui_download_pending(session *s)
 }
 #endif
 
-/* Downloads and writes app `i` (the confirmation, when there is one, came before). */
-static void ui_install(session *s, int i)
-{
-    progress_ctx p = {s, s->app->cfg.apps[i].name, 0};
-    snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
-    begin_busy(s, FS_TR(s->app->lang, "Installing from GitHub. Do not turn off the console.",
-                        "Instalando desde GitHub. No apagues la consola."), 0);
-    fs_app_install_app(s->app, i, on_ui_progress, &p);
-    end_busy(s);
-}
-
 /* Downloads the app's CIA to tmp/ and validates it, so the confirmation can name the title. */
 static void ui_prepare_cia(session *s, int i)
 {

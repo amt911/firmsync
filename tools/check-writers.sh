@@ -24,6 +24,10 @@ fi
 open_fns='fopen|freopen|fdopen|open|openat|creat|tmpfile|mkstemp'
 change_fns='rename|renameat|remove|unlink|unlinkat|rmdir|mkdir|mkdirat|truncate|ftruncate|symlink|link|chmod|utime|utimes'
 ctr_fns='FSFILE_Write|FSFILE_SetSize|FSUSER_(CreateFile|OpenFile|OpenFileDirectly|RenameFile|DeleteFile|CreateDirectory|DeleteDirectory|DeleteDirectoryRecursively|RenameDirectory|ControlArchive|FormatSaveData|CreateSystemSaveData|DeleteSystemSaveData|DeleteExtSaveData|CreateExtSaveData)|archive_write_disk_[a-z_]+|archive_read_extract2?'
+# The system installer (AM): everything that installs, deletes or re-initialises titles, tickets or databases. Reads
+# (AM_GetTitleInfo...) are not listed. Only fsutil.c may call these, and only with MEDIATYPE_SD (its own review).
+am_fns='AM_(Start[A-Za-z]*Install[A-Za-z]*|Finish[A-Za-z]*|Cancel[A-Za-z]*|Delete[A-Za-z]*|Install[A-Za-z]*|InitializeExternalTitleDatabase|InitializeExternalTitleDatabase2|CommitImportTitles|Import[A-Za-z]*|Export[A-Za-z]*|Reset[A-Za-z]*|DeleteAll[A-Za-z]*|SetTicket[A-Za-z]*|AddTicket[A-Za-z]*)'
+ctr_fns="$ctr_fns|$am_fns"
 all_fns="$open_fns|$change_fns|$ctr_fns"
 
 bad=0
