@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/cia.h"
 #include "core/config.h"
 #include "core/github.h"
 #include "core/hash.h"
@@ -28,6 +29,34 @@ fs_app_status fs_app_status_of(const fs_app_entry_t *app, bool present, const ui
 /* The app's file is the FirmSync binary that is running (argv[0], an sdmc:/ path): installing over it
  * would replace the program in use. Case-insensitive; false when `self` is NULL or empty. */
 bool fs_app_is_running_binary(const char *app_path, const char *self);
+
+/* AM's answer for one title on the SD (queried=false: AM could not be asked). */
+typedef struct {
+    bool queried;
+    bool installed;
+    uint16_t version;
+} fs_am_title;
+
+/* The title ID to ask AM about: the CIA record's, else the one Universal-DB's `unique_ids` give; 0 for none. */
+uint64_t fs_cia_status_title(const fs_cia_record_t *rec, const fs_release_t *latest);
+
+/* Status of the app's CIA. `rec` is its record or NULL; `latest` the release's .cia; `am` the answer for
+ * fs_cia_status_title(). `installed_tag` as in fs_app_status_of. */
+fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_release_t *latest,
+                               const fs_am_title *am, const char **installed_tag);
+
+/* One format of an app (.3dsx or .cia): `present` = the app's format wants it and the release has it. */
+typedef struct {
+    bool present;
+    fs_app_status status;
+} fs_part_status;
+
+/* What the Apps page shows for an app with a .3dsx part and a .cia part. */
+fs_app_status fs_app_combine_status(fs_part_status dsx, fs_part_status cia);
+
+/* Does an install or update write this part? Never one the release lacks or that is up to date; a part that is not
+ * installed only when nothing of the app is installed yet. */
+bool fs_app_part_offered(fs_part_status part, fs_part_status other);
 
 const char *fs_app_status_message(fs_app_status s, fs_lang lang);
 
