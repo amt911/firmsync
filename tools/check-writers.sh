@@ -25,7 +25,7 @@ open_fns='fopen|freopen|fdopen|open|openat|creat|tmpfile|mkstemp'
 change_fns='rename|renameat|remove|unlink|unlinkat|rmdir|mkdir|mkdirat|truncate|ftruncate|symlink|link|chmod|utime|utimes'
 ctr_fns='FSFILE_Write|FSFILE_SetSize|FSUSER_(CreateFile|OpenFile|OpenFileDirectly|RenameFile|DeleteFile|CreateDirectory|DeleteDirectory|DeleteDirectoryRecursively|RenameDirectory|ControlArchive|FormatSaveData|CreateSystemSaveData|DeleteSystemSaveData|DeleteExtSaveData|CreateExtSaveData)|archive_write_disk_[a-z_]+|archive_read_extract2?'
 # The system installer (AM): everything that installs, deletes or re-initialises titles, tickets or databases. Reads
-# (AM_GetTitleInfo...) are not listed. Only fsutil.c may call these, and only with MEDIATYPE_SD (its own review).
+# (AM_GetTitleInfo...) are not listed. Only fsutil.c may call these; section 1b also pins the media to SD.
 am_fns='AM_(Start[A-Za-z]*Install[A-Za-z]*|Finish[A-Za-z]*|Cancel[A-Za-z]*|Delete[A-Za-z]*|Install[A-Za-z]*|InitializeExternalTitleDatabase|InitializeExternalTitleDatabase2|CommitImportTitles|Import[A-Za-z]*|Export[A-Za-z]*|Reset[A-Za-z]*|DeleteAll[A-Za-z]*|SetTicket[A-Za-z]*|AddTicket[A-Za-z]*)'
 ctr_fns="$ctr_fns|$am_fns"
 all_fns="$open_fns|$change_fns|$ctr_fns"
@@ -60,6 +60,27 @@ while IFS= read -r hit; do
             ;;
     esac
 done < <(scan "\b($all_fns)[[:space:]]*\(" "${files[@]}")
+
+# --- 1b. AM rules that hold in fsutil.c too ---------------------------------------------------------
+# Media: only the SD card. Never NAND or game card, anywhere in the sources (comments included, on purpose).
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "media other than MEDIATYPE_SD: $hit"
+    bad=1
+done < <(scan 'MEDIATYPE_(NAND|GAME_CARD)|MEDIATYPE_[A-Z_]*[^A-Z_S]' "${files[@]}" | grep -vE 'MEDIATYPE_SD\b' || true)
+# Never firmware, never tickets (FirmSync adds a ticket only as part of a CIA, and never deletes one).
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "forbidden AM call (firmware or ticket): $hit"
+    bad=1
+done < <(scan '\bAM_(InstallFirm[A-Za-z]*|Delete[A-Za-z]*Ticket[A-Za-z]*|DeleteAll[A-Za-z]*|DeletePending[A-Za-z]*|DeleteTemp[A-Za-z]*)[[:space:]]*\(' "${files[@]}")
+# Every call that takes a media argument names MEDIATYPE_SD on the same line.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    grep -q 'MEDIATYPE_SD' <<<"$hit" && continue
+    echo "AM call without MEDIATYPE_SD on its line: $hit"
+    bad=1
+done < <(scan '\bAM_(DeleteTitle|StartCiaInstall|GetTitleInfo|GetTitleCount|GetTitleList)[[:space:]]*\(' "${files[@]}")
 
 # --- 2. Linked symbols -----------------------------------------------------------------------------
 if [[ -n "$objects" ]]; then
