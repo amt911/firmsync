@@ -1,0 +1,84 @@
+# Builds FirmSync.3dsx and FirmSync.cia in the same pinned devkitARM image as tools/dkp.sh.
+# - push to main / pull request / manual run: the two files are uploaded as workflow artifacts.
+# - a GitHub Release is published: the same build, versioned with the release tag, is attached to
+#   that release. Publishing a release stays a human decision (AGENTS.md, CI & releases).
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      # Keep in sync with IMAGE in tools/dkp.sh.
+      image: devkitpro/devkitarm@sha256:15b79ce75822c289538d8153da5fa7aafe5e6adc32ad8a575a197beca0f0761b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$EVENT" = release ]; then
+            version="${TAG#v}"
+          else
+            version="0.0.0-dev+${GITHUB_SHA:0:7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "FirmSync $version"
+        shell: bash
+
+      - name: Build 3dsx
+        run: make VERSION="${{ steps.version.outputs.version }}"
+
+      - name: Build cia
+        run: make cia VERSION="${{ steps.version.outputs.version }}"
+
+      - name: Checksums
+        run: sha256sum FirmSync.3dsx FirmSync.cia | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FirmSync-${{ steps.version.outputs.version }}
+          path: |
+            FirmSync.3dsx
+            FirmSync.cia
+            SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: FirmSync-*
+          merge-multiple: true
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" FirmSync.3dsx FirmSync.cia SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --clobber
