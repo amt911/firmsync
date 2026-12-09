@@ -219,6 +219,13 @@ static void test_actions(void)
     v.comps[0].enabled = false;
     expect_actions((fs_ui_model[]){build(&v)}, true, false, false, false);
     v.comps[0].enabled = true;
+    v.comps[0].status = FS_UV_UP_TO_DATE;
+    v.comps[1].status = FS_UV_UPDATE;
+    v.comps[1].enabled = false;
+    expect_actions((fs_ui_model[]){build(&v)}, true, false, false, false);
+    v.comps[1].enabled = true;
+    v.comps[1].status = FS_UV_ERROR;
+    v.comps[0].status = FS_UV_UPDATE;
 
     /* config or network down: no check */
     v.can_check = false;
