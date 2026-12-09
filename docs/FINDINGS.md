@@ -222,7 +222,7 @@ Found: 2026-12-09 · area: ui
 - GitLab release links carry no size and no digest, and Codeberg none either: only GitHub can be checked by SHA-256; the others by `Content-Length` (curl's `MAXFILESIZE_LARGE` refuses an over-cap download before the transfer) and TLS. The confirmation says which.
 - Universal-DB has 7 entries with `version: null` and 6 without `updated`: the tag becomes "?" and the status falls back to the tag logic when there is no date. FBI is `fbi-nh` there, not `fbi`.
 - Codeberg's rate limit uses the IETF draft header (`ratelimit: "baseline";r=1999;t=600`), GitLab's `ratelimit-remaining` / `ratelimit-reset` (an epoch), GitHub's `x-ratelimit-*`; a limit only stops the apps of that site.
-- The data file is parsed once per Universal-DB app (cJSON, about 3 MB on a 32-bit build) after one download shared by all of them.
+- The data file is downloaded once per check (raw cap 6 MiB) and parsed once per check (`fs_udb_parse`; cJSON, about 3 MB on a 32-bit build); the tree is shared by every Universal-DB app and freed at the end of the check.
 
 ## CI: pkg.devkitpro.org may refuse the runner
 
