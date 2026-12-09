@@ -132,6 +132,7 @@ static void fill_app_rows(fs_ui_model *m, const fs_ui_view *v)
         const char *pill;
         PUT(r->name, a->name);
         r->dimmed = !a->enabled;
+        PUT(r->source, has(a->source) ? a->source : "");
         if (!a->enabled) {
             r->status = FS_UI_UNKNOWN;
             pill = FS_TR(l, "Disabled", "Desactivado");
@@ -207,8 +208,8 @@ static void fill_app_rows(fs_ui_model *m, const fs_ui_view *v)
 }
 
 void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, const char *tag, const char *path,
-                                 bool has_digest, const uint8_t sha256[FS_SHA256_SIZE], char *title, size_t tcap,
-                                 char lines[3][FS_UI_CONFIRM_LINE_MAX])
+                                 const char *site, fs_ui_integrity integrity, const uint8_t *sha256, char *title,
+                                 size_t tcap, char lines[3][FS_UI_CONFIRM_LINE_MAX])
 {
     char tmp[512];
     const char *n = name != NULL ? name : "", *t = tag != NULL ? tag : "";
@@ -218,12 +219,15 @@ void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, co
     fs_ui_sanitize(tmp, lines[0], FS_UI_CONFIRM_LINE_MAX);
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "Path: %s", "Ruta: %s"), path != NULL ? path : "");
     fs_ui_sanitize(tmp, lines[1], FS_UI_CONFIRM_LINE_MAX);
-    if (has_digest && sha256 != NULL) {
-        snprintf(tmp, sizeof(tmp), "SHA-256: %02x%02x%02x%02x…%02x%02x%02x%02x", sha256[0], sha256[1], sha256[2], sha256[3],
-                 sha256[FS_SHA256_SIZE - 4], sha256[FS_SHA256_SIZE - 3], sha256[FS_SHA256_SIZE - 2], sha256[FS_SHA256_SIZE - 1]);
+    const char *st = site != NULL ? site : "";
+    if (integrity == FS_UI_INTEGRITY_SHA256 && sha256 != NULL) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "SHA-256 from %s: %02x%02x%02x%02x…%02x%02x%02x%02x", "SHA-256 de %s: %02x%02x%02x%02x…%02x%02x%02x%02x"), st,
+                 sha256[0], sha256[1], sha256[2], sha256[3], sha256[FS_SHA256_SIZE - 4], sha256[FS_SHA256_SIZE - 3],
+                 sha256[FS_SHA256_SIZE - 2], sha256[FS_SHA256_SIZE - 1]);
+    } else if (integrity == FS_UI_INTEGRITY_TLS) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: no size or checksum, TLS only", "%s: sin tamaño ni suma, solo TLS"), st);
     } else {
-        snprintf(tmp, sizeof(tmp), "%s", FS_TR(lang, "GitHub gives no checksum for this file",
-                                               "GitHub no da suma de comprobación de este archivo"));
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: size only, no checksum", "%s: solo tamaño, sin suma de comprobación"), st);
     }
     fs_ui_sanitize(tmp, lines[2], FS_UI_CONFIRM_LINE_MAX);
 }

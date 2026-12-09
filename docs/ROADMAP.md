@@ -10,7 +10,7 @@ Milestones from the spec ([`superpowers/specs/2026-12-09-firmsync-design.md`](su
 | 3 | Pure logic + host tests (versions, FIRM, `gm9/` policy, config) | done (2026-12-09) | 8 modules in `src/core/`; coverage and mutation gates; plan in `docs/superpowers/plans/` |
 | 4 | Network: latest Luma and GM9 on screen, TLS verified | in review (`feat/network`) | also downloads, verifies and unpacks into `sdmc:/3ds/firmsync/tmp/`; hardware checklist in `docs/TESTING.md` |
 | 4b | Extra homebrew apps from `apps.ini` (Anemone3DS and similar): check, install and update `.3dsx` | in review (`feat/apps`) | user request 2026-12-09; design in `docs/superpowers/specs/2026-12-09-extra-apps-design.md`; Apps page, confirmation, `state.json` records; steps in `docs/TESTING.md` § Apps |
-| 4c | Apps from GitLab, Codeberg and Universal-DB | pending | user request 2026-12-09 |
+| 4c | Apps from GitLab, Codeberg and Universal-DB | in review (`feat/app-sources`) | user request 2026-12-09; design § 1 in `docs/superpowers/specs/2026-12-09-apps-sources-cia-extras-design.md`; research in `docs/RESEARCH.md` § Apps: fuentes; steps in `docs/TESTING.md` § Apps |
 | 4d | Apps as CIA too (`format = 3dsx \| cia \| both`), applications only | pending | user OK 2026-12-09 for AM to write the ticket to NAND `ticket.db` |
 | 4e | Per-app extra files from `sdmc:/3ds/firmsync/extras/<app>/` | pending | user request 2026-12-09 |
 | 5 | Update Luma on the SD through the safe-write function | pending | From the milestone 4 review: remove the old `.bak` only once the new backup exists; clear or mark `tmp/` so a partial download is never installed; ask before installing a tag that does not parse; rotate `log.txt` |

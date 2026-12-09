@@ -34,7 +34,18 @@ fs_app_status fs_app_status_of(const fs_app_entry_t *app, bool present, const ui
     } else if (r != NULL && fs_github_repo_equal(r->repo, app->repo) && memcmp(r->sha256, file_sha256, FS_SHA256_SIZE) == 0) {
         tag = r->tag;
         fs_version_t installed;
-        if (strcmp(r->tag, latest->tag) == 0) {
+        if (app->source.kind == FS_SRC_UDB) {
+            /* Universal-DB: its versions are free text ("git"), the date of the entry is the signal. Up to date
+             * only with a date on both sides, the same date and the same version; an entry with no date
+             * says nothing, whatever its version looks like. */
+            if (latest->updated[0] == '\0') {
+                s = FS_APP_UNKNOWN_VERSION;
+            } else if (r->updated[0] != '\0' && strcmp(r->updated, latest->updated) == 0 && strcmp(r->tag, latest->tag) == 0) {
+                s = FS_APP_UP_TO_DATE;
+            } else {
+                s = FS_APP_UPDATE;
+            }
+        } else if (strcmp(r->tag, latest->tag) == 0) {
             /* Same tag: up to date, unless GitHub's digest says the asset changed since. */
             s = latest->has_digest ? FS_APP_UPDATE : FS_APP_UP_TO_DATE;
         } else if (latest->version_known && fs_version_parse(r->tag, &installed)) {

@@ -120,7 +120,7 @@ static int on_progress(void *ud, curl_off_t total, curl_off_t done, curl_off_t u
     return 0;
 }
 
-bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progress, void *ctx,
+bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
                 fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
 {
     memset(resp, 0, sizeof(*resp));
@@ -133,8 +133,10 @@ bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progr
     sink head = {NULL, 0, 0, MAX_HEADERS, false};
     progress_ctx pc = {progress, ctx};
     struct curl_slist *hdrs = NULL;
-    if (api) {
-        hdrs = curl_slist_append(hdrs, "Accept: application/vnd.github+json");
+    if (accept != NULL) {
+        char line[96];
+        snprintf(line, sizeof(line), "Accept: %s", accept);
+        hdrs = curl_slist_append(hdrs, line);
     }
 
     curl_easy_setopt(c, CURLOPT_URL, url);
@@ -142,6 +144,10 @@ bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progr
     curl_easy_setopt(c, CURLOPT_HTTPHEADER, hdrs);
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+    if (gzip) {
+        curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "gzip"); /* ignored by a curl without zlib */
+    }
+    curl_easy_setopt(c, CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)max_len); /* a Content-Length over the cap fails early */
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(c, CURLOPT_CAINFO, CA_BUNDLE);
@@ -164,7 +170,7 @@ bool fs_net_get(const char *url, bool api, size_t max_len, fs_net_progress progr
     curl_easy_cleanup(c);
 
     if (cc != CURLE_OK) {
-        if (body.too_big) {
+        if (body.too_big || cc == CURLE_FILESIZE_EXCEEDED) {
             snprintf(err, errlen, FS_TR(lang, "The response is over the size limit (%zu bytes).", "La respuesta supera el tamaño máximo (%zu bytes)."), max_len);
         } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
             snprintf(err, errlen, "%s", FS_TR(lang, "Cancelled.", "Cancelado."));

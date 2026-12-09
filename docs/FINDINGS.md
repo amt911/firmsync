@@ -216,6 +216,14 @@ Found: 2026-12-09 · area: ui
 - A state.json that cannot be read, parsed or fits no schema sets `state_ok` false: it is never rewritten (it may hold the Luma and GodMode9 records). An install then still writes the .3dsx but reports that it could not be recorded, and the app shows "Version unknown".
 - Only a 429, or a 403 with `X-RateLimit-Remaining: 0` or `Retry-After`, stops the check as rate limited; any other 403 is an error for that app only.
 
+## Apps from other sources (feat/app-sources)
+
+- Universal-DB's `updated` carries milliseconds in some entries (`2026-11-08T13:42:24.847Z`): a 24-byte field rejected NetPass until the tests ran on the real data; the limit is `FS_UPDATED_MAX` (32).
+- GitLab release links carry no size and no digest, and Codeberg none either: only GitHub can be checked by SHA-256; the others by `Content-Length` (curl's `MAXFILESIZE_LARGE` refuses an over-cap download before the transfer) and TLS. The confirmation says which.
+- Universal-DB has 7 entries with `version: null` and 6 without `updated`: the tag becomes "?" and the status falls back to the tag logic when there is no date. FBI is `fbi-nh` there, not `fbi`.
+- Codeberg's rate limit uses the IETF draft header (`ratelimit: "baseline";r=1999;t=600`), GitLab's `ratelimit-remaining` / `ratelimit-reset` (an epoch), GitHub's `x-ratelimit-*`; a limit only stops the apps of that site.
+- The data file is parsed once per Universal-DB app (cJSON, about 3 MB on a 32-bit build) after one download shared by all of them.
+
 ## CI: pkg.devkitpro.org may refuse the runner
 
 - On 2026-12-09 `dkp-pacman -Sy` in the CI container got `403` from `pkg.devkitpro.org` for both

@@ -614,30 +614,60 @@ static void test_install_confirm(void)
     uint8_t sha[FS_SHA256_SIZE];
     for (int i = 0; i < FS_SHA256_SIZE; i++)
         sha[i] = (uint8_t)(0x10 + i);
-    fs_ui_build_install_confirm(FS_LANG_EN, false, "Anemone3DS", "v3.0.1", "sdmc:/3ds/Anemone3DS.3dsx", true, sha, title,
-                                sizeof(title), lines);
+    fs_ui_build_install_confirm(FS_LANG_EN, false, "Anemone3DS", "v3.0.1", "sdmc:/3ds/Anemone3DS.3dsx", "GitHub",
+                                FS_UI_INTEGRITY_SHA256, sha, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Install Anemone3DS?");
     CHECK_EQ_STR(lines[0], "Anemone3DS v3.0.1");
     CHECK_EQ_STR(lines[1], "Path: sdmc:/3ds/Anemone3DS.3dsx");
-    CHECK_EQ_STR(lines[2], "SHA-256: 10111213…2c2d2e2f");
-    fs_ui_build_install_confirm(FS_LANG_EN, true, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", false, sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "SHA-256 from GitHub: 10111213…2c2d2e2f");
+    fs_ui_build_install_confirm(FS_LANG_EN, true, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", "GitHub", FS_UI_INTEGRITY_SIZE, sha,
+                                title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Update FBI?");
-    CHECK_EQ_STR(lines[2], "GitHub gives no checksum for this file");
-    fs_ui_build_install_confirm(FS_LANG_ES, false, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", true, sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "GitHub: size only, no checksum");
+    fs_ui_build_install_confirm(FS_LANG_EN, false, "NetPass", "v2.1.4", "sdmc:/3ds/NetPass.3dsx", "GitLab", FS_UI_INTEGRITY_TLS,
+                                sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "GitLab: no size or checksum, TLS only");
+    fs_ui_build_install_confirm(FS_LANG_EN, false, "Checkpoint", "v5.3.0", "sdmc:/3ds/Checkpoint.3dsx", "Universal-DB",
+                                FS_UI_INTEGRITY_SIZE, sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "Universal-DB: size only, no checksum");
+    fs_ui_build_install_confirm(FS_LANG_ES, false, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", "GitHub", FS_UI_INTEGRITY_SHA256, sha,
+                                title, sizeof(title), lines);
     CHECK_EQ_STR(title, "¿Instalar FBI?");
     CHECK_EQ_STR(lines[1], "Ruta: sdmc:/3ds/FBI.3dsx");
-    CHECK_EQ_STR(lines[2], "SHA-256: 10111213…2c2d2e2f");
-    fs_ui_build_install_confirm(FS_LANG_ES, true, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", false, sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "SHA-256 de GitHub: 10111213…2c2d2e2f");
+    fs_ui_build_install_confirm(FS_LANG_ES, true, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", "Codeberg", FS_UI_INTEGRITY_SIZE, sha,
+                                title, sizeof(title), lines);
     CHECK_EQ_STR(title, "¿Actualizar FBI?");
-    CHECK_EQ_STR(lines[2], "GitHub no da suma de comprobación de este archivo");
+    CHECK_EQ_STR(lines[2], "Codeberg: solo tamaño, sin suma de comprobación");
+    fs_ui_build_install_confirm(FS_LANG_ES, true, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", "GitLab", FS_UI_INTEGRITY_TLS, sha,
+                                title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[2], "GitLab: sin tamaño ni suma, solo TLS");
     /* long values are cut and NULLs tolerated */
     char longpath[300];
     memset(longpath, 'p', sizeof(longpath) - 1);
     longpath[sizeof(longpath) - 1] = '\0';
-    fs_ui_build_install_confirm(FS_LANG_EN, false, NULL, NULL, longpath, false, NULL, title, 8, lines);
+    fs_ui_build_install_confirm(FS_LANG_EN, false, NULL, NULL, longpath, NULL, FS_UI_INTEGRITY_SHA256, NULL, title, 8, lines);
     CHECK_EQ_INT(strlen(title), 7);
     CHECK_EQ_INT(strlen(lines[1]), FS_UI_CONFIRM_LINE_MAX - 1);
     CHECK_EQ_STR(lines[0], " ");
+}
+
+static void test_app_source_label(void)
+{
+    fs_ui_view v = apps_view(FS_LANG_EN, 3);
+    v.apps[0].source = "GitLab";
+    v.apps[1].source = "Universal-DB";
+    v.apps[2].source = NULL;
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.apps[0].source, "GitLab");
+    CHECK_EQ_STR(m.apps[1].source, "Universal-DB");
+    CHECK_EQ_STR(m.apps[2].source, "");
+    char longname[100];
+    memset(longname, 's', sizeof(longname) - 1);
+    longname[sizeof(longname) - 1] = '\0';
+    v.apps[0].source = longname;
+    m = build(&v);
+    CHECK_EQ_INT(strlen(m.apps[0].source), sizeof(m.apps[0].source) - 1);
 }
 
 int main(void)
@@ -660,5 +690,6 @@ int main(void)
     test_apps_notice();
     test_app_truncation();
     test_install_confirm();
+    test_app_source_label();
     return CHECK_DONE();
 }

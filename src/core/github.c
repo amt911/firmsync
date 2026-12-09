@@ -1,10 +1,11 @@
 #include "core/github.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
 
-#define GITHUB_URL_PREFIX "https://github.com/"
+static const fs_source_t GITHUB_SOURCE = {FS_SRC_GITHUB, ""};
 
 bool fs_glob_match(const char *pattern, const char *name)
 {
@@ -101,25 +102,31 @@ static bool safe_asset_name(const char *name)
     return strstr(name, "..") == NULL;
 }
 
-static fs_github_result read_asset(const cJSON *asset, fs_release_t *out)
+/* How a release object lists its files. */
+typedef enum { SHAPE_GITHUB, SHAPE_GITLAB } shape_t;
+
+static fs_github_result read_asset(const cJSON *asset, const fs_source_t *src, shape_t shape, fs_release_t *out)
 {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(asset, "name");
-    const cJSON *url = cJSON_GetObjectItemCaseSensitive(asset, "browser_download_url");
+    const cJSON *url = cJSON_GetObjectItemCaseSensitive(asset, shape == SHAPE_GITLAB ? "direct_asset_url" : "browser_download_url");
+    if (shape == SHAPE_GITLAB && !cJSON_IsString(url)) {
+        url = cJSON_GetObjectItemCaseSensitive(asset, "url");
+    }
     const cJSON *size = cJSON_GetObjectItemCaseSensitive(asset, "size");
     const cJSON *digest = cJSON_GetObjectItemCaseSensitive(asset, "digest");
 
     if (!cJSON_IsString(name) || !safe_asset_name(name->valuestring)) {
         return FS_GH_BAD_ASSET;
     }
-    if (!cJSON_IsString(url) || strncmp(url->valuestring, GITHUB_URL_PREFIX, strlen(GITHUB_URL_PREFIX)) != 0 ||
-        strlen(url->valuestring) >= FS_URL_MAX) {
+    if (!cJSON_IsString(url) || !fs_source_download_url_ok(src, url->valuestring)) {
         return FS_GH_BAD_ASSET;
     }
-    if (!cJSON_IsNumber(size) || size->valuedouble < 1 || size->valuedouble > (double)FS_ASSET_MAX_SIZE) {
+    out->has_size = shape != SHAPE_GITLAB;
+    if (out->has_size && (!cJSON_IsNumber(size) || size->valuedouble < 1 || size->valuedouble > (double)FS_ASSET_MAX_SIZE)) {
         return FS_GH_BAD_ASSET;
     }
     out->has_digest = false;
-    if (digest != NULL && !cJSON_IsNull(digest)) {
+    if (src->kind == FS_SRC_GITHUB && digest != NULL && !cJSON_IsNull(digest)) {
         if (!cJSON_IsString(digest) || !fs_digest_parse(digest->valuestring, out->asset_sha256)) {
             return FS_GH_BAD_ASSET;
         }
@@ -127,18 +134,22 @@ static fs_github_result read_asset(const cJSON *asset, fs_release_t *out)
     }
     strcpy(out->asset_name, name->valuestring);
     strcpy(out->asset_url, url->valuestring);
-    out->asset_size = (uint32_t)size->valuedouble;
+    out->asset_size = out->has_size ? (uint32_t)size->valuedouble : 0;
     return FS_GH_OK;
 }
 
 /* One release object -> out. Drafts are FS_GH_NO_RELEASE. */
-static fs_github_result read_release(const cJSON *rel, const char *pattern, fs_release_t *out)
+static fs_github_result read_release(const cJSON *rel, const fs_source_t *src, shape_t shape, const char *pattern,
+                                     fs_release_t *out)
 {
     if (!cJSON_IsObject(rel)) {
         return FS_GH_BAD_JSON;
     }
     const cJSON *tag = cJSON_GetObjectItemCaseSensitive(rel, "tag_name");
     const cJSON *assets = cJSON_GetObjectItemCaseSensitive(rel, "assets");
+    if (shape == SHAPE_GITLAB) {
+        assets = cJSON_IsObject(assets) ? cJSON_GetObjectItemCaseSensitive(assets, "links") : NULL;
+    }
     if (!cJSON_IsString(tag) || strlen(tag->valuestring) >= FS_TAG_MAX || !cJSON_IsArray(assets)) {
         return FS_GH_BAD_JSON;
     }
@@ -165,7 +176,7 @@ static fs_github_result read_release(const cJSON *rel, const char *pattern, fs_r
     if (match == NULL) {
         return FS_GH_NO_ASSET;
     }
-    return read_asset(match, out);
+    return read_asset(match, src, shape, out);
 }
 
 fs_github_result fs_github_parse_release(const char *json, const char *asset_pattern, fs_release_t *out)
@@ -174,32 +185,42 @@ fs_github_result fs_github_parse_release(const char *json, const char *asset_pat
     if (root == NULL) {
         return FS_GH_BAD_JSON;
     }
-    fs_github_result r = read_release(root, asset_pattern, out);
+    fs_github_result r = read_release(root, &GITHUB_SOURCE, SHAPE_GITHUB, asset_pattern, out);
     cJSON_Delete(root);
     return r;
 }
 
-fs_github_result fs_github_pick_release(const char *json, const char *asset_pattern, bool include_prereleases,
-                                        fs_release_t *out)
+/* A list of releases: choose by tag first (never list order or dates, which GM9 proves unreliable),
+ * then read only the chosen release's files. GitLab has no draft or prerelease flag, only
+ * `upcoming_release`. */
+static fs_github_result pick(const char *json, const fs_source_t *src, shape_t shape, const char *asset_pattern,
+                             bool include_prereleases, fs_release_t *out)
 {
     cJSON *root = json ? cJSON_Parse(json) : NULL;
     if (!cJSON_IsArray(root)) {
         cJSON_Delete(root);
         return FS_GH_BAD_JSON;
     }
-    /* Choose by tag first, then read only the chosen release's assets. */
     const cJSON *best = NULL, *first = NULL;
     fs_version_t best_v = {0, 0, 0, 0};
     const cJSON *rel;
     cJSON_ArrayForEach(rel, root)
     {
         const cJSON *tag = cJSON_GetObjectItemCaseSensitive(rel, "tag_name");
-        if (!cJSON_IsObject(rel) || !cJSON_IsString(tag) ||
-            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rel, "draft"))) {
+        if (!cJSON_IsObject(rel) || !cJSON_IsString(tag)) {
             continue;
         }
-        if (!include_prereleases && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rel, "prerelease"))) {
-            continue;
+        if (shape == SHAPE_GITLAB) {
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rel, "upcoming_release"))) {
+                continue;
+            }
+        } else {
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rel, "draft"))) {
+                continue;
+            }
+            if (!include_prereleases && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rel, "prerelease"))) {
+                continue;
+            }
         }
         if (first == NULL) {
             first = rel;
@@ -212,9 +233,145 @@ fs_github_result fs_github_pick_release(const char *json, const char *asset_patt
     }
     fs_github_result r = FS_GH_NO_RELEASE;
     if (best != NULL || first != NULL) {
-        r = read_release(best != NULL ? best : first, asset_pattern, out);
+        r = read_release(best != NULL ? best : first, src, shape, asset_pattern, out);
     }
     cJSON_Delete(root);
+    return r;
+}
+
+fs_github_result fs_github_pick_release(const char *json, const char *asset_pattern, bool include_prereleases,
+                                        fs_release_t *out)
+{
+    return pick(json, &GITHUB_SOURCE, SHAPE_GITHUB, asset_pattern, include_prereleases, out);
+}
+
+fs_github_result fs_forge_pick_release(const char *json, const fs_source_t *src, const char *asset_pattern,
+                                       bool include_prereleases, fs_release_t *out)
+{
+    return pick(json, src, SHAPE_GITHUB, asset_pattern, include_prereleases, out);
+}
+
+fs_github_result fs_gitlab_pick_release(const char *json, const fs_source_t *src, const char *asset_pattern,
+                                        fs_release_t *out)
+{
+    return pick(json, src, SHAPE_GITLAB, asset_pattern, false, out);
+}
+
+static bool systems_include_3ds(const cJSON *systems)
+{
+    const cJSON *s;
+    cJSON_ArrayForEach(s, systems)
+    {
+        if (cJSON_IsString(s) && strlen(s->valuestring) == 3 && (s->valuestring[0] == '3') &&
+            (s->valuestring[1] == 'D' || s->valuestring[1] == 'd') && (s->valuestring[2] == 'S' || s->valuestring[2] == 's')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static fs_github_result udb_entry(const cJSON *entry, const fs_source_t *src, const char *pattern, fs_release_t *out)
+{
+    if (!systems_include_3ds(cJSON_GetObjectItemCaseSensitive(entry, "systems"))) {
+        return FS_GH_NOT_3DS;
+    }
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(entry, "version");
+    const cJSON *updated = cJSON_GetObjectItemCaseSensitive(entry, "updated");
+    const cJSON *downloads = cJSON_GetObjectItemCaseSensitive(entry, "downloads");
+    if ((version != NULL && !cJSON_IsNull(version) && (!cJSON_IsString(version) || strlen(version->valuestring) >= FS_TAG_MAX)) ||
+        (updated != NULL && !cJSON_IsNull(updated) && (!cJSON_IsString(updated) || strlen(updated->valuestring) >= FS_UPDATED_MAX))) {
+        return FS_GH_BAD_JSON;
+    }
+    memset(out, 0, sizeof(*out));
+    strcpy(out->tag, cJSON_IsString(version) && version->valuestring[0] != '\0' ? version->valuestring : "?");
+    out->version_known = fs_version_parse(out->tag, &out->version);
+    if (cJSON_IsString(updated)) {
+        strcpy(out->updated, updated->valuestring);
+    }
+    if (!cJSON_IsObject(downloads)) {
+        return FS_GH_NO_ASSET;
+    }
+    const cJSON *match = NULL, *d;
+    cJSON_ArrayForEach(d, downloads)
+    {
+        if (d->string != NULL && fs_glob_match(pattern, d->string)) {
+            if (match != NULL) {
+                return FS_GH_MANY_ASSETS;
+            }
+            match = d;
+        }
+    }
+    if (match == NULL) {
+        return FS_GH_NO_ASSET;
+    }
+    const cJSON *url = cJSON_GetObjectItemCaseSensitive(match, "url");
+    const cJSON *size = cJSON_GetObjectItemCaseSensitive(match, "size");
+    if (!safe_asset_name(match->string) || !cJSON_IsString(url) || !fs_source_download_url_ok(src, url->valuestring) ||
+        !cJSON_IsNumber(size) || size->valuedouble < 1 || size->valuedouble > (double)FS_ASSET_MAX_SIZE) {
+        return FS_GH_BAD_ASSET;
+    }
+    strcpy(out->asset_name, match->string);
+    strcpy(out->asset_url, url->valuestring);
+    out->asset_size = (uint32_t)size->valuedouble;
+    out->has_size = true;
+    out->has_digest = false;
+    return FS_GH_OK;
+}
+
+struct fs_udb {
+    cJSON *root;
+};
+
+fs_udb_t *fs_udb_parse(const char *json)
+{
+    cJSON *root = json ? cJSON_Parse(json) : NULL;
+    if (!cJSON_IsArray(root)) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+    fs_udb_t *db = malloc(sizeof(*db));
+    if (db == NULL) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+    db->root = root;
+    return db;
+}
+
+void fs_udb_free(fs_udb_t *db)
+{
+    if (db != NULL) {
+        cJSON_Delete(db->root);
+        free(db);
+    }
+}
+
+fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const char *asset_pattern, fs_release_t *out)
+{
+    /* the whole list is walked: a slug seen twice is an error, whichever copy comes first */
+    const cJSON *entry = NULL, *e;
+    cJSON_ArrayForEach(e, db->root)
+    {
+        const cJSON *slug = cJSON_GetObjectItemCaseSensitive(e, "slug");
+        if (cJSON_IsString(slug) && strcmp(slug->valuestring, src->path) == 0) {
+            if (entry != NULL) {
+                return FS_GH_DUP_ENTRY;
+            }
+            entry = e;
+        }
+    }
+    return entry == NULL ? FS_GH_NO_ENTRY : udb_entry(entry, src, asset_pattern, out);
+}
+
+fs_github_result fs_udb_find_release(const char *json, const fs_source_t *src, const char *asset_pattern,
+                                     fs_release_t *out)
+{
+    fs_udb_t *db = fs_udb_parse(json);
+    if (db == NULL) {
+        return FS_GH_BAD_JSON;
+    }
+    fs_github_result r = fs_udb_lookup(db, src, asset_pattern, out);
+    fs_udb_free(db);
     return r;
 }
 
@@ -239,6 +396,12 @@ const char *fs_github_result_message(fs_github_result r, fs_lang lang)
     case FS_GH_BAD_ASSET:
         return FS_TR(lang, "The release's file has an invalid name, link, size or hash.",
                      "El archivo de la versión tiene un nombre, enlace, tamaño o hash no válido.");
+    case FS_GH_NO_ENTRY:
+        return FS_TR(lang, "Universal-DB has no entry with that name.", "Universal-DB no tiene ninguna entrada con ese nombre.");
+    case FS_GH_NOT_3DS:
+        return FS_TR(lang, "This Universal-DB entry is not for the 3DS.", "Esta entrada de Universal-DB no es para la 3DS.");
+    case FS_GH_DUP_ENTRY:
+        return FS_TR(lang, "Universal-DB lists that name more than once.", "Universal-DB lista ese nombre más de una vez.");
     }
     return FS_TR(lang, "Unknown error with GitHub.", "Error desconocido con GitHub.");
 }
@@ -259,4 +422,21 @@ bool fs_github_repo_equal(const char *a, const char *b)
         }
     }
     return *a == *b;
+}
+
+const char *fs_source_result_message(fs_github_result r, fs_source_kind kind, fs_lang lang)
+{
+    if (r == FS_GH_BAD_JSON) {
+        switch (kind) {
+        case FS_SRC_CODEBERG:
+            return FS_TR(lang, "Codeberg sent a response that cannot be understood.", "Codeberg ha devuelto una respuesta que no se entiende.");
+        case FS_SRC_GITLAB:
+            return FS_TR(lang, "GitLab sent a response that cannot be understood.", "GitLab ha devuelto una respuesta que no se entiende.");
+        case FS_SRC_UDB:
+            return FS_TR(lang, "Universal-DB sent a response that cannot be understood.", "Universal-DB ha devuelto una respuesta que no se entiende.");
+        case FS_SRC_GITHUB:
+            break;
+        }
+    }
+    return fs_github_result_message(r, lang);
 }

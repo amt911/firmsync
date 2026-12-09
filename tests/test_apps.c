@@ -155,6 +155,71 @@ static void test_messages(void)
     CHECK_EQ_STR(fs_app_status_message(FS_APP_UNKNOWN_VERSION, FS_LANG_ES), "Versión desconocida");
 }
 
+static fs_release_t udb_release(const char *tag, const char *updated)
+{
+    fs_release_t r = release(tag, false, NULL);
+    r.version_known = false; /* Universal-DB versions are free text */
+    strcpy(r.updated, updated);
+    return r;
+}
+
+/* Universal-DB: up to date only when the entry's `updated` and the record's are both there and equal AND the
+ * version is the same; an entry without a date is "Version unknown" (the install is still offered). */
+static void test_updated(void)
+{
+    const char *repo = "https://db.universal-team.net/3ds/anemone3ds";
+    setup();
+    strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    strcpy(cfg.apps[0].source.path, "anemone3ds");
+    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "2026-01-01T00:00:00Z", file_hash));
+    fs_release_t same = udb_release("git", "2026-01-01T00:00:00Z");
+    expect(FS_APP_UP_TO_DATE, "git", &same, true);
+    fs_release_t newer = udb_release("git", "2026-02-01T00:00:00Z"); /* a rolling tag: same name, new build */
+    expect(FS_APP_UPDATE, "git", &newer, true);
+    fs_release_t tagged = udb_release("v2", "2026-01-01T00:00:00Z"); /* same date, other version: not "up to date" */
+    expect(FS_APP_UPDATE, "git", &tagged, true);
+    fs_release_t older = udb_release("git", "2025-12-01T00:00:00Z"); /* equal means up to date; anything else is offered */
+    expect(FS_APP_UPDATE, "git", &older, true);
+    expect(FS_APP_NOT_INSTALLED, "", &same, false);
+    /* a record from before the date was kept: offered, the user decides */
+    setup();
+    strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    record("sdmc:/3ds/Anemone3DS.3dsx", repo, "git", file_hash);
+    expect(FS_APP_UPDATE, "git", &same, true);
+    /* the entry has no `updated` (null or missing): never "up to date", even with the same tag */
+    fs_release_t nodate = udb_release("git", "");
+    expect(FS_APP_UNKNOWN_VERSION, "git", &nodate, true);
+    setup();
+    strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "", file_hash)); /* record without date too */
+    expect(FS_APP_UNKNOWN_VERSION, "git", &nodate, true);
+    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "2026-01-01T00:00:00Z", file_hash));
+    expect(FS_APP_UNKNOWN_VERSION, "git", &nodate, true); /* the record has a date, the entry none */
+    fs_release_t tagq = udb_release("?", ""); /* a null version too */
+    expect(FS_APP_UNKNOWN_VERSION, "git", &tagq, true);
+    /* the file changed since: not what FirmSync wrote */
+    setup();
+    strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", repo, "git", "2026-01-01T00:00:00Z", other_hash));
+    expect(FS_APP_UNKNOWN_VERSION, "", &same, true);
+    /* another repo's record does not apply */
+    setup();
+    strcpy(cfg.apps[0].repo, repo);
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    CHECK(fs_state_set_app_updated(&st, "sdmc:/3ds/Anemone3DS.3dsx", "https://db.universal-team.net/3ds/other", "git",
+                                   "2026-01-01T00:00:00Z", file_hash));
+    expect(FS_APP_UNKNOWN_VERSION, "", &same, true);
+    /* a source without dates keeps the tag logic */
+    setup();
+    fs_release_t gh = release("v3.0.1", false, NULL);
+    record("sdmc:/3ds/Anemone3DS.3dsx", "astronautlevel2/Anemone3DS", "v3.0.1", file_hash);
+    expect(FS_APP_UP_TO_DATE, "v3.0.1", &gh, true);
+}
+
 static void test_running_binary(void)
 {
     CHECK(fs_app_is_running_binary("sdmc:/3ds/FirmSync.3dsx", "sdmc:/3ds/FirmSync.3dsx"));
@@ -175,5 +240,6 @@ int main(void)
     test_record_does_not_apply();
     test_messages();
     test_running_binary();
+    test_updated();
     return CHECK_DONE();
 }
