@@ -9,12 +9,14 @@
 #include <stdint.h>
 
 #include "core/hash.h"
+#include "core/source.h"
 #include "core/version.h"
 
 #define FS_TAG_MAX 32
 #define FS_ASSET_NAME_MAX 128
 #define FS_URL_MAX 512
-#define FS_REPO_MAX 141 /* "owner/name": 39 + 1 + 100 bytes, plus the NUL */
+#define FS_UPDATED_MAX 32 /* "2026-11-08T13:42:24.847Z" is the longest seen, plus the NUL and room */
+#define FS_REPO_MAX 256 /* the longest canonical repo text (a GitLab address), plus the NUL */
 #define FS_ASSET_MAX_SIZE (16u * 1024u * 1024u) /* what a download may weigh */
 
 typedef struct {
@@ -23,8 +25,10 @@ typedef struct {
     bool version_known; /* fs_version_parse(tag) worked; if not, the UI asks before using it */
     fs_version_t version;
     char asset_name[FS_ASSET_NAME_MAX];
-    char asset_url[FS_URL_MAX]; /* always https://github.com/... (GitHub then redirects) */
+    char asset_url[FS_URL_MAX]; /* https, passes fs_source_download_url_ok for the source it came from */
     uint32_t asset_size;
+    bool has_size;   /* asset_size is the source's own figure (GitLab gives none) */
+    char updated[FS_UPDATED_MAX]; /* Universal-DB: the entry's `updated`, "" for the other sources */
     bool has_digest; /* old releases have "digest": null */
     uint8_t asset_sha256[FS_SHA256_SIZE];
 } fs_release_t;
@@ -36,6 +40,8 @@ typedef enum {
     FS_GH_NO_ASSET,    /* no asset matches the pattern */
     FS_GH_MANY_ASSETS, /* more than one asset matches: refuse to guess */
     FS_GH_BAD_ASSET,   /* matching asset with a bad name, URL, size or digest */
+    FS_GH_NO_ENTRY,    /* Universal-DB has no entry with that slug */
+    FS_GH_NOT_3DS,     /* the Universal-DB entry is not for the 3DS */
 } fs_github_result;
 
 /* GET /repos/{owner}/{repo}/releases/latest. `asset_pattern` uses '*' wildcards. */
@@ -46,6 +52,25 @@ fs_github_result fs_github_parse_release(const char *json, const char *asset_pat
  * proves unreliable); if none parses, the first candidate is returned with version_known false. */
 fs_github_result fs_github_pick_release(const char *json, const char *asset_pattern, bool include_prereleases,
                                         fs_release_t *out);
+
+/* The same for the other sources (docs/superpowers/specs/2026-12-09-apps-sources-cia-extras-design.md § 1).
+ * Codeberg's list has GitHub's shape (drafts skipped, prereleases only when asked, digest-less assets whose
+ * link must be the repo's own release download). */
+fs_github_result fs_forge_pick_release(const char *json, const fs_source_t *src, const char *asset_pattern,
+                                       bool include_prereleases, fs_release_t *out);
+
+/* GitLab: `upcoming_release` ones are skipped; the files are assets.links[] (direct_asset_url, else url);
+ * no size, no digest. */
+fs_github_result fs_gitlab_pick_release(const char *json, const fs_source_t *src, const char *asset_pattern,
+                                        fs_release_t *out);
+
+/* Universal-DB data/full.json: the entry whose slug is src->path (FS_GH_NO_ENTRY), for the 3DS (`systems`,
+ * ignoring case; FS_GH_NOT_3DS); version -> tag ("?" when null), `updated`, downloads{name: {url, size}}. */
+fs_github_result fs_udb_find_release(const char *json, const fs_source_t *src, const char *asset_pattern,
+                                     fs_release_t *out);
+
+/* `r` of a check of an app from `kind`, in `lang`. */
+const char *fs_source_result_message(fs_github_result r, fs_source_kind kind, fs_lang lang);
 
 const char *fs_github_result_message(fs_github_result r, fs_lang lang);
 
