@@ -1,5 +1,6 @@
 // FirmSync — milestone 4: check and download updates, shown on the text console.
 // (The citro2d front end on feat/ui-citro2d replaces this screen when both are merged.)
+#ifndef FIRMSYNC_UI_DEMO /* the UI demo (src/ui_demo.c) brings its own main */
 #include <3ds.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -204,3 +205,5 @@ int main(void)
     gfxExit();
     return 0;
 }
+
+#endif /* !FIRMSYNC_UI_DEMO */

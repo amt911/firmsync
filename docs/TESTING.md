@@ -30,7 +30,7 @@ La app sale **en inglés** por defecto; **R** la cambia a español (y vuelta) y 
 1. **Arranque.** Arriba sale `FirmSync v…`, `Running Luma3DS: v13.5.0` (o la que tengas) y, por
    componente, la versión que hay en la SD (o `not found`).
    - PASS: se crea `sdmc:/3ds/firmsync/config.ini` con los valores por defecto (`language = en`) y
-     `log.txt` empieza por `FirmSync starts`.
+     `log.txt` empieza por `FirmSync v…`.
 2. **Comprobar (A).** Sale `Checking...` y después, para Luma3DS y GodMode9, la última versión
    (hoy `v13.5` y `v2.2.3`), el estado (`update available` / `up to date`) y cuántas consultas a
    GitHub quedan.

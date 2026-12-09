@@ -1,0 +1,161 @@
+#include <stddef.h>
+
+#include "core/ui_layout.h"
+
+/* Grid: two columns of 147 px (x = 10, 163), two rows of 72 px (y = 32, 110); 6 px gaps. */
+#define GRID_X0 10
+#define GRID_Y0 32
+#define BTN_W 147
+#define BTN_H 72
+#define COL_STEP 153
+#define ROW_STEP 78
+
+fs_ui_rect fs_ui_action_rect(int index)
+{
+    fs_ui_rect r = {0, 0, 0, 0};
+    if (index < 0 || index >= FS_UI_ACT_COUNT)
+        return r;
+    r.x = GRID_X0 + (index % 2) * COL_STEP;
+    r.y = GRID_Y0 + (index / 2) * ROW_STEP;
+    r.w = BTN_W;
+    r.h = BTN_H;
+    return r;
+}
+
+fs_ui_rect fs_ui_confirm_panel_rect(void)
+{
+    fs_ui_rect r = {8, 8, 304, 224};
+    return r;
+}
+
+fs_ui_rect fs_ui_confirm_button_rect(bool yes)
+{
+    /* Below the action grid (ends at y = 182). These overlap the EN/ES chip rectangle, which the
+     * confirm screen neither draws nor hit-tests (pinned by test_confirm_ignores_chip_and_r). */
+    fs_ui_rect r = {yes ? 18 : 166, 186, 136, 40};
+    return r;
+}
+
+fs_ui_rect fs_ui_lang_chip_rect(void)
+{
+    fs_ui_rect r = {120, 211, 80, 26};
+    return r;
+}
+
+bool fs_ui_rect_contains(fs_ui_rect r, int x, int y)
+{
+    return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+int fs_ui_hit_action(int x, int y)
+{
+    for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
+        if (fs_ui_rect_contains(fs_ui_action_rect(i), x, y))
+            return i;
+    }
+    return -1;
+}
+
+fs_ui_action fs_ui_pick_action(const bool enabled[FS_UI_ACT_COUNT], bool busy, uint32_t keys_down,
+                               bool touched, int touch_x, int touch_y)
+{
+    static const struct {
+        uint32_t key;
+        fs_ui_action action;
+    } keymap[] = {
+        {FS_UI_KEY_A, FS_UI_ACT_CHECK},
+        {FS_UI_KEY_X, FS_UI_ACT_UPDATE_LUMA},
+        {FS_UI_KEY_Y, FS_UI_ACT_SYNC_CTRNAND},
+        {FS_UI_KEY_L, FS_UI_ACT_UPDATE_GM9},
+    };
+
+    if (keys_down & FS_UI_KEY_START)
+        return FS_UI_ACT_EXIT;
+    if (keys_down & FS_UI_KEY_SELECT)
+        return FS_UI_ACT_LOG;
+    if (keys_down & FS_UI_KEY_R)
+        return FS_UI_ACT_TOGGLE_LANG;
+    if (touched && fs_ui_rect_contains(fs_ui_lang_chip_rect(), touch_x, touch_y))
+        return FS_UI_ACT_TOGGLE_LANG;
+    if (busy)
+        return FS_UI_ACT_NONE;
+    for (size_t i = 0; i < sizeof(keymap) / sizeof(keymap[0]); i++) {
+        if ((keys_down & keymap[i].key) && enabled[keymap[i].action])
+            return keymap[i].action;
+    }
+    if (touched) {
+        int hit = fs_ui_hit_action(touch_x, touch_y);
+        if (hit >= 0 && enabled[hit])
+            return (fs_ui_action)hit;
+    }
+    return FS_UI_ACT_NONE;
+}
+
+/* ---- confirm dialog ------------------------------------------------------------------------- */
+
+void fs_ui_confirm_init(fs_ui_confirm_state *s)
+{
+    s->frames = 0;
+    s->released = false;
+    s->was_touched = false;
+    s->begin_region = 0;
+    s->begin_armed = false;
+    s->last_x = 0;
+    s->last_y = 0;
+}
+
+void fs_ui_confirm_resume(fs_ui_confirm_state *s)
+{
+    fs_ui_confirm_init(s);
+}
+
+bool fs_ui_confirm_armed(const fs_ui_confirm_state *s)
+{
+    return s->frames >= FS_UI_CONFIRM_ARM_FRAMES && s->released;
+}
+
+static int region_at(int x, int y)
+{
+    if (fs_ui_rect_contains(fs_ui_confirm_button_rect(true), x, y))
+        return 1;
+    if (fs_ui_rect_contains(fs_ui_confirm_button_rect(false), x, y))
+        return 2;
+    return 0;
+}
+
+fs_ui_confirm_result fs_ui_confirm_step(fs_ui_confirm_state *s, uint32_t keys_down,
+                                        uint32_t keys_held, bool touched, int touch_x, int touch_y)
+{
+    fs_ui_confirm_result result = FS_UI_CONFIRM_NONE;
+    bool first = s->frames == 0;
+
+    if (keys_held == 0 && !touched)
+        s->released = true;
+
+    if (keys_down & FS_UI_KEY_B) {
+        result = FS_UI_CONFIRM_NO;
+    } else if (touched) {
+        if (!s->was_touched) {
+            /* A touch already down when the dialog opened is not a press on a button. */
+            s->begin_region = first ? 0 : region_at(touch_x, touch_y);
+            s->begin_armed = fs_ui_confirm_armed(s);
+        }
+        s->last_x = touch_x;
+        s->last_y = touch_y;
+    } else if (s->was_touched) {
+        int end_region = region_at(s->last_x, s->last_y);
+        if (s->begin_region == 2 && end_region == 2)
+            result = FS_UI_CONFIRM_NO;
+        else if (s->begin_region == 1 && end_region == 1 && s->begin_armed &&
+                 fs_ui_confirm_armed(s))
+            result = FS_UI_CONFIRM_YES;
+        s->begin_region = 0;
+    }
+    if (result == FS_UI_CONFIRM_NONE && (keys_down & FS_UI_KEY_A) && fs_ui_confirm_armed(s))
+        result = FS_UI_CONFIRM_YES;
+
+    s->was_touched = touched;
+    if (s->frames < 1000000)
+        s->frames++;
+    return result;
+}

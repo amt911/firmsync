@@ -6,7 +6,7 @@ folder), and **keeps the CTRNAND `boot.firm` in sync with the SD one** so the co
 without an SD card — the two things Universal-Updater leaves to be done by hand (Luma ≥ 12.0 copies
 itself to CTRNAND on its first boot; FirmSync detects and fixes any remaining mismatch). It writes
 to the console's NAND, so **safety has priority over features**. Public repo (GPLv3) by Andrés;
-interface in English by default, switchable to Spanish.
+interface in English by default, switchable to Spanish; docs for the user in Spanish.
 
 **This file is `AGENTS.md`, read by every agent.** Codex reads it directly; Claude Code reads
 `CLAUDE.md`, which only imports it. Edit rules here (or in their `docs/agents/` document), never in
@@ -128,8 +128,10 @@ A rule is edited in its document, not here and there at once — except for its 
   Rules are edited in `AGENTS.md` (or its `docs/agents/` document), never in `CLAUDE.md`.
 - **Measured build and test speed** → [docs/agents/test-build-speed.md](docs/agents/test-build-speed.md).
 - **Not applicable here — decided, written so it isn't re-litigated:** web/Compose UI workflow
-  (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is a small citro2d screen designed from three
-  mockups the user chose between (*User decisions*), not a web or Android app. E2E with Playwright/Maestro — its place is taken by the hardware checklist.
+  (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is native citro2d on the 3DS (style "A · Noche",
+  `src/ui.c`), not a web UI; its look is fixed by the user's mockup. The interface is English by
+  default and switchable to Spanish (`model.lang`, R or the EN/ES chip); fixed labels live in `src/core/ui_text.c`.
+  E2E with Playwright/Maestro — its place is taken by the hardware checklist.
   Deploy/Docker, endpoint permissions, file attachments, Gradle cache — no server, no Android.
 
 ## 🛡️ Console safety — non-negotiable
@@ -229,8 +231,10 @@ firmsync/
 ├── include/                # headers shared by src/ and tests/
 ├── src/
 │   ├── core/               # PURE logic — no <3ds.h>, compiled by `make test` with host gcc:
-│   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy
-│   └── *.c                 # 3DS side: main/menu, net, github, archive, fsutil (safe write), luma, gm9, log
+│   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy,
+│   │                       #   ui_layout (buttons, hit-testing, input -> action, confirm-dialog guard), ui_text (EN/ES labels)
+│   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
+├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
 ├── tools/                  # dkp.sh + dkp-setup.sh (container build), setup-cia-tools.sh, mutation.sh,
 │                           #   firmcheck.c, gen-resources.py, requirements-dev.txt
@@ -247,6 +251,10 @@ in the milestone that needs them.
 tools/dkp.sh make             # .3dsx in the pinned devkitARM container (+ libctru 2.7.1, tools/dkp-setup.sh)
 tools/dkp.sh make cia         # .cia — the container gets makerom/bannertool from tools/setup-cia-tools.sh
 tools/dkp.sh make clean
+tools/dkp.sh make CFLAGS_EXTRA="-DFIRMSYNC_UI_DEMO -DFIRMSYNC_UI_DEMO_SCREEN=n"   # UI demo (sample data) on
+                              # screen n: 0 main, 1 confirm, 2 log, 3 progress; add -DFIRMSYNC_UI_DEMO_LANG=1
+                              # for Spanish. make clean first when switching flags: objects are not rebuilt
+tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN   # emulator smoke build: checks and downloads once, no input
 make test                     # host tests of src/core/ (system gcc, ASan + UBSan); make test-<name> for one
 make venv                     # tools/.venv with gcovr + universalmutator (needed by the two gates below)
 make coverage                 # gate: >= 80 % lines and branches over src/core/, >= 90 % per critical file
@@ -316,10 +324,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 - **C99, `-Wall -Wextra -Werror`**; no mutable globals except the app state, which lives in one
   struct; every libctru `Result`, curl and libarchive code is checked, shown on screen and logged with
   its code.
-- **Language:** the app's interface is **English by default and switchable to Spanish** from the UI
-  (user, 2026-12-09) — every on-screen string exists in both. Docs for the user (README,
-  `docs/TESTING.md`, `docs/RESEARCH.md`) in Spanish; code, identifiers, comments, commits and this
-  file in English.
+- **Language:** the app's interface is **English by default and switchable to Spanish** (user,
+  2026-12-09) — every on-screen string exists in both: UI labels in `src/core/ui_text.c`, messages
+  through `FS_TR(lang, en, es)` (`include/core/i18n.h`). Docs for the user (README, `docs/TESTING.md`,
+  `docs/RESEARCH.md`) in Spanish; code, identifiers, comments, commits and this file in English.
 - **Keep ROADMAP, FACTS, FINDINGS and RESEARCH current in the same change** — a milestone finished,
   a fact verified, a gotcha paid for. When a *(planned)* command starts existing, move it to the
   runnable list in the same change.
