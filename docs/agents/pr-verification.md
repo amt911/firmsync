@@ -16,8 +16,9 @@ branch** (its own worktree):
 
 1. **Build from clean** in the pinned container: `tools/dkp.sh make clean`, `tools/dkp.sh make`,
    `tools/dkp.sh make cia`. Report the size and SHA-256 of `FirmSync.3dsx` and `FirmSync.cia`.
-2. **Host tests**: `make test` (and `make coverage` once it exists) — the counts, and the coverage of
-   `src/core/` against the gate.
+2. **Host tests**: `make test` and `make coverage` — the counts and the coverage of `src/core/`
+   against the gate; when the PR touches `src/core/`, also `make mutation` (inside the memory
+   cgroup, ~18 min; not run by CI) with its score.
 3. **Sabotage every safety check the PR touched**: disable it, show which test goes red, restore. A
    check that no test catches is a finding.
 4. **Read the diff against `AGENTS.md` § *Console safety***: any write outside the safe-write

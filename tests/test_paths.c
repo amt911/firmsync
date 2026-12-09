@@ -92,6 +92,7 @@ static void test_ctrnand(void)
     NAND("/rw/luma/a\nb", FS_PATH_BAD_CHAR);
     NAND("//rw/luma/x.firm", FS_PATH_TRAVERSAL);
     NAND("//boot.firm", FS_PATH_TRAVERSAL);
+    NAND(".//x", FS_PATH_NOT_CTRNAND_ALLOWED);
 }
 
 static void test_relative(void)
@@ -132,6 +133,7 @@ static void test_suffix_and_messages(void)
     CHECK(!fs_path_has_suffix("sdmc:/xfirm", ".firm")); /* differs only in the first char */
     CHECK(!fs_path_has_suffix("sdmc:/a.firn", ".firm")); /* differs only in the last char, above */
     CHECK(!fs_path_has_suffix("sdmc:/a.firl", ".firm")); /* differs only in the last char, below */
+    CHECK(!fs_path_has_suffix("x@", "`")); /* only A-Z are folded: '@' + 32 is '`' */
 
     /* Every result has its own message, and none is the fallback for unknown values. */
     const char *unknown = fs_path_result_message((fs_path_result)99);

@@ -232,6 +232,8 @@ static void test_find_version(void)
     check_find(short_prefix, sizeof(short_prefix) - 1, "v", true, 2, 2, 3);
     static const char digits_first[] = "13.5 configuration";
     check_find(digits_first, sizeof(digits_first) - 1, "", false, 0, 0, 0);
+    static const char unparsable_first[] = "Luma3DS v1 x Luma3DS v13.5 configuration";
+    check_find(unparsable_first, sizeof(unparsable_first) - 1, "Luma3DS v", true, 13, 5, 0);
     fs_version_t v;
     CHECK(!fs_find_version_after(NULL, 10, "Luma3DS v", &v));
 }

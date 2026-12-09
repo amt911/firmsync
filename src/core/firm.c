@@ -148,7 +148,7 @@ bool fs_find_version_after(const uint8_t *data, size_t size, const char *prefix,
         if (memcmp(data + i, prefix, plen) != 0) {
             continue;
         }
-        char tag[24];
+        char tag[24] = {0};
         size_t n = 0;
         size_t j = i + plen;
         while (j < size && n < sizeof(tag) - 1 &&
