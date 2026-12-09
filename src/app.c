@@ -16,7 +16,7 @@
 
 #define API_BASE "https://api.github.com/repos/"
 #define API_MAX (1024u * 1024u)
-#define UDB_MAX (8u * 1024u * 1024u) /* data/full.json: 2.3 MB raw today */
+#define UDB_MAX (6u * 1024u * 1024u) /* data/full.json: 2.3 MB raw today */
 
 static void say(fs_app *app, bool error, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
@@ -197,9 +197,8 @@ static void log_check_error(const fs_app *app, const char *name, const char *err
 
 static void free_udb(fs_app *app)
 {
-    free(app->udb_json);
-    app->udb_json = NULL;
-    app->udb_len = 0;
+    fs_udb_free(app->udb);
+    app->udb = NULL;
     app->udb_state = 0;
     app->udb_error[0] = '\0';
 }
@@ -221,11 +220,16 @@ static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, cha
                      fs_source_label(FS_SRC_UDB), resp.status);
             fs_net_free(&resp);
         } else {
-            app->udb_json = resp.body; /* ours now */
-            app->udb_len = resp.len;
-            app->udb_state = 1;
-            free(resp.headers);
-            fs_log(FS_TR(app->lang, "Universal-DB: data file downloaded (%zu bytes)", "Universal-DB: archivo de datos descargado (%zu bytes)"), app->udb_len);
+            /* parsed once, here; the raw text is not kept */
+            app->udb = fs_udb_parse((const char *)resp.body);
+            if (app->udb == NULL) {
+                snprintf(app->udb_error, sizeof(app->udb_error), "%s",
+                         fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_UDB, app->lang));
+            } else {
+                app->udb_state = 1;
+                fs_log(FS_TR(app->lang, "Universal-DB: data file downloaded (%zu bytes)", "Universal-DB: archivo de datos descargado (%zu bytes)"), resp.len);
+            }
+            fs_net_free(&resp);
         }
     }
     if (app->udb_state != 1) {
@@ -245,7 +249,7 @@ static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_
         if (!fetch_udb(app, src, name, err, errlen)) {
             return FETCH_FAIL;
         }
-        fs_github_result ur = fs_udb_find_release((const char *)app->udb_json, src, pattern, out);
+        fs_github_result ur = fs_udb_lookup(app->udb, src, pattern, out);
         if (ur != FS_GH_OK) {
             snprintf(err, errlen, "%s", fs_source_result_message(ur, src->kind, app->lang));
             log_check_error(app, name, err);

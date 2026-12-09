@@ -71,8 +71,7 @@ typedef struct {
     bool state_ok;         /* state.json absent or parsed; false = unreadable: never written */
     fs_state_t state;      /* state.json: what FirmSync installed (empty when missing or broken) */
     char apps_error[448];  /* why apps.ini was not loaded, "" = loaded or absent */
-    uint8_t *udb_json;     /* Universal-DB's data file, downloaded once per check (NULL between checks) */
-    size_t udb_len;
+    fs_udb_t *udb;         /* Universal-DB's data file, downloaded and parsed once per check (NULL between checks) */
     int udb_state;         /* 0 not asked this check, 1 downloaded, 2 failed: udb_error says why */
     char udb_error[200];
     fs_app_rt apps[FS_APPS_MAX]; /* parallel to cfg.apps[0..napps-1] */
