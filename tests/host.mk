@@ -14,10 +14,11 @@ TEST_SRCS	:=	$(wildcard tests/test_*.c)
 TEST_SUPPORT	:=	$(filter-out $(TEST_SRCS),$(wildcard tests/*.c))
 TEST_BINS	:=	$(patsubst tests/%.c,$(HOST_BUILD)/%,$(TEST_SRCS))
 
-OWN_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(CORE_SRCS) $(TEST_SUPPORT))
+CORE_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(CORE_SRCS))
+SUPPORT_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(TEST_SUPPORT))
 VENDOR_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(VENDOR_SRCS))
 
-.PHONY: test host-clean
+.PHONY: test firmcheck host-clean
 .SECONDARY:
 
 test: $(TEST_BINS)
@@ -26,7 +27,7 @@ test: $(TEST_BINS)
 test-%: $(HOST_BUILD)/test_%
 	./$<
 
-$(HOST_BUILD)/test_%: $(HOST_BUILD)/obj/tests/test_%.o $(OWN_OBJS) $(VENDOR_OBJS)
+$(HOST_BUILD)/test_%: $(HOST_BUILD)/obj/tests/test_%.o $(CORE_OBJS) $(SUPPORT_OBJS) $(VENDOR_OBJS)
 	$(HOSTCC) $(HOST_FLAGS) $^ -o $@
 
 # Our code: warnings are errors.
@@ -42,6 +43,15 @@ $(HOST_BUILD)/obj/tests/%.o: tests/%.c
 $(HOST_BUILD)/obj/lib/%.o: lib/%.c
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_STD) $(HOST_FLAGS) -MMD -MP -c $< -o $@
+
+firmcheck: $(HOST_BUILD)/firmcheck
+
+$(HOST_BUILD)/firmcheck: $(HOST_BUILD)/obj/tools/firmcheck.o $(CORE_OBJS) $(VENDOR_OBJS)
+	$(HOSTCC) $(HOST_FLAGS) $^ -o $@
+
+$(HOST_BUILD)/obj/tools/%.o: tools/%.c
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_STD) $(HOST_WARN) $(HOST_FLAGS) -MMD -MP -c $< -o $@
 
 host-clean:
 	rm -rf $(HOST_BUILD)
