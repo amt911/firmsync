@@ -67,7 +67,7 @@ void fs_config_defaults(fs_config_t *cfg)
     strcpy(cfg->gm9.sd_payload_path, "sdmc:/luma/payloads/GodMode9.firm");
     cfg->gm9.update_gm9_folder = true;
     strcpy(cfg->gm9.gm9_folder_path, "sdmc:/gm9");
-    cfg->gm9.ctrnand_payload_sync = false;
+    cfg->gm9.ctrnand_payload_sync = true;
     strcpy(cfg->gm9.ctrnand_payload_path, "/rw/luma/payloads/GodMode9.firm");
 }
 
@@ -462,6 +462,8 @@ size_t fs_config_set_language(const char *text, size_t len, fs_lang lang, char *
     /* First pass: where the setting goes. */
     size_t pos = 0;
     ini_line l, header = {NULL, 0, 0, 0}, target = {NULL, 0, 0, 0};
+    const char *value = NULL; /* the target's value inside `text` */
+    size_t value_len = 0;
     bool in_general = false, have_header = false, have_target = false;
     while (!have_target && next_line(text, len, &pos, &l)) {
         int h = section_header(l.s, l.n);
@@ -475,12 +477,19 @@ size_t fs_config_set_language(const char *text, size_t len, fs_lang lang, char *
             }
         } else if (in_general && language_line(l.s, l.n, &v, &vn)) {
             target = l;
+            value = v;
+            value_len = vn;
             have_target = true;
         }
     }
 
     size_t used = 0;
-    if (have_target) { /* replace the line, keep its ending */
+    if (have_target && value_len > 0) { /* only the value changes: spacing and comment stay */
+        size_t at = (size_t)(value - text);
+        put(out, n, &used, text, at);
+        put(out, n, &used, setting + strlen(setting) - 2, 2); /* "en" or "es" */
+        put(out, n, &used, value + value_len, len - (at + value_len));
+    } else if (have_target) { /* no value: rewrite the line, keep its ending */
         put(out, n, &used, text, target.start);
         put(out, n, &used, setting, strlen(setting));
         put(out, n, &used, target.s + target.n, len - (target.start + target.n));
@@ -533,7 +542,7 @@ size_t fs_config_default_text(char *buf, size_t n)
         "sd_payload_path = sdmc:/luma/payloads/GodMode9.firm\n"
         "update_gm9_folder = true\n"
         "gm9_folder_path = sdmc:/gm9\n"
-        "ctrnand_payload_sync = false\n"
+        "ctrnand_payload_sync = true   ; also keep a copy in CTRNAND (used when booting without SD)\n"
         "ctrnand_payload_path = /rw/luma/payloads/GodMode9.firm\n";
     if (n > 0) {
         snprintf(buf, n, "%s", TEXT);

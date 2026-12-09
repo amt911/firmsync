@@ -62,7 +62,7 @@ static void test_defaults(void)
     CHECK_EQ_STR(c.gm9.sd_payload_path, "sdmc:/luma/payloads/GodMode9.firm");
     CHECK_EQ_INT(c.gm9.update_gm9_folder, true);
     CHECK_EQ_STR(c.gm9.gm9_folder_path, "sdmc:/gm9");
-    CHECK_EQ_INT(c.gm9.ctrnand_payload_sync, false);
+    CHECK_EQ_INT(c.gm9.ctrnand_payload_sync, true); /* user, 2026-12-09: like Luma */
     CHECK_EQ_STR(c.gm9.ctrnand_payload_path, "/rw/luma/payloads/GodMode9.firm");
 }
 
@@ -101,7 +101,12 @@ static void test_spec_example_and_line_endings(void)
     fs_config_error_t err;
     fs_config_defaults(&defaults);
     CHECK(parse(SPEC_EXAMPLE, &a, &err));
-    CHECK_EQ_MEM(&a, &defaults, sizeof(defaults)); /* the example spells out the defaults */
+    /* The example spells out the defaults, except one the user changed later (2026-12-09): the
+     * GodMode9 payload is kept in sync on CTRNAND like Luma's boot.firm. */
+    fs_config_t spec = a;
+    CHECK_EQ_INT(spec.gm9.ctrnand_payload_sync, false);
+    spec.gm9.ctrnand_payload_sync = true;
+    CHECK_EQ_MEM(&spec, &defaults, sizeof(defaults));
 
     /* Windows: CRLF line endings and a UTF-8 BOM. */
     char crlf[2048] = "\xEF\xBB\xBF";
@@ -294,7 +299,12 @@ static void test_set_language(void)
 {
     /* An existing line is replaced, everything else is kept byte for byte. */
     check_set("; mine\n[general]\ndry_run = true\nlanguage = en   ; x\n\n[luma]\nenabled = false\n", FS_LANG_ES,
-              "; mine\n[general]\ndry_run = true\nlanguage = es\n\n[luma]\nenabled = false\n");
+              "; mine\n[general]\ndry_run = true\nlanguage = es   ; x\n\n[luma]\nenabled = false\n");
+    /* Only the value changes: indentation, spacing and the comment stay. */
+    check_set("[general]\n  language=en ;c\n", FS_LANG_ES, "[general]\n  language=es ;c\n");
+    check_set("[general]\nlanguage = english ; typo\n", FS_LANG_ES, "[general]\nlanguage = es ; typo\n");
+    /* No value at all: the whole line is rewritten. */
+    check_set("[general]\nlanguage =\n", FS_LANG_ES, "[general]\nlanguage = es\n");
     check_set("[general]\r\nlanguage = es\r\n", FS_LANG_EN, "[general]\r\nlanguage = en\r\n");
     /* No line yet: added right after [general]. */
     check_set("[general]\ndry_run = true\n[luma]\n", FS_LANG_ES,
@@ -316,6 +326,7 @@ static void test_set_language(void)
     fs_config_error_t err;
     CHECK(fs_config_parse(out, need, FS_LANG_EN, &cfg, &err));
     CHECK_EQ_INT(cfg.language, FS_LANG_ES);
+    CHECK(strstr(out, "language = es                 ; en = English, es = Español\n") != NULL);
 
     /* Too small, or no buffer at all: nothing written, the needed size is still returned. */
     CHECK_EQ_INT((int)fs_config_set_language("[general]\n", 10, FS_LANG_ES, NULL, 0), 24);
