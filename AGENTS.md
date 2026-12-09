@@ -385,6 +385,15 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Milestone 4 and UI PRs: push, open and merge authorized** (user, 2026-12-09: "te autorizo a
     lo demás, sigue") — covers `feat/network`, `feat/ui-citro2d` and the PR that wires the two
     together. It does not reach milestones 6/7, which still need their own explicit go.
+  - **Homebrew apps from a list** (user, 2026-12-09: "que yo le pase el archivo con los repos que
+    quiero, y los instale"): `sdmc:/3ds/firmsync/apps.ini`, install + update; design in
+    `docs/superpowers/specs/2026-12-09-extra-apps-design.md`. Follow-ups the user asked for, in
+    this order: sources GitLab, Codeberg and Universal-DB ("dominios de universal-db, aparte de …
+    github o gitlab o similar"); **CIA installs** ("me gustaría el .cia, ambos" — the explicit OK
+    for AM to write the ticket to NAND `ticket.db`; applications only, never system/firmware
+    titles); per-app extra files from `sdmc:/3ds/firmsync/extras/<app>/` ("vaya con su config";
+    `3ds/` and `gm9/` allowed as destinations). **Push, open and merge authorized** for these
+    apps PRs ("sí, mérgealos tú").
 
 ## Git & GitHub
 
