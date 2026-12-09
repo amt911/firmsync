@@ -219,9 +219,12 @@ Found: 2026-12-09 · area: ui
 ## CI: pkg.devkitpro.org may refuse the runner
 
 - On 2026-12-09 `dkp-pacman -Sy` in the CI container got `403` from `pkg.devkitpro.org` for both
-  databases, on several retries, while the same request from a workstation answered 200 (plain
-  `curl` without a pacman User-Agent also gets 403 there). CI now keeps the pinned libctru package in
-  `actions/cache` (`.dkp-pkg-cache`, key = hash of `tools/dkp-setup.sh`) and `tools/dkp-setup.sh`
-  uses it when `DKP_PKG_CACHE` is set, after the same SHA-256 check. A cache entry is only saved by a
-  successful run, so the first run after a pin change still needs the server. A corrupted cached file
-  fails closed (SHA-256 mismatch); delete the entry with `gh cache delete` to refetch.
+  databases on several retries, while the same request from a workstation answered 200 (plain `curl`
+  without a pacman User-Agent also gets 403 there). An hour later it answered again, then refused
+  again: it is intermittent. `tools/dkp-setup.sh` now tries three times, 30 s apart, and CI keeps the
+  pinned libctru package in `actions/cache` (`.dkp-pkg-cache`, key `libctru-<version>-<sha256>` read
+  from the script), which the script uses when `DKP_PKG_CACHE` is set, after the same SHA-256 check.
+- A cache entry is only saved by a successful run, so the first run after a pin change still needs
+  the server; a twice-weekly scheduled run keeps the entry from being evicted (7 days unused).
+- A cached copy that fails the check is dropped and downloaded again. An entry that was hit is never
+  re-saved, so delete a bad one with `gh cache delete` to let the next good run store a clean copy.
