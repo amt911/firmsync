@@ -278,7 +278,8 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool select
     rrect(382 - (tw + 14), y + 9, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
     text(ui, r->status_text, 382 - 7, y + 17, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
     text(ui, r->name, 20, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - (tw + 14));
-    text(ui, r->versions, 20, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 360);
+    text(ui, r->versions, 20, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 260);
+    text(ui, r->source, 380, y + 25, 8, C_MUTED, ALIGN_RIGHT, false, 100); /* where its releases come from */
 }
 
 static void draw_top_apps(fs_ui *ui, const fs_ui_model *m)

@@ -16,6 +16,7 @@
 
 #define API_BASE "https://api.github.com/repos/"
 #define API_MAX (1024u * 1024u)
+#define UDB_MAX (8u * 1024u * 1024u) /* data/full.json: 2.3 MB raw today */
 
 static void say(fs_app *app, bool error, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
@@ -162,72 +163,136 @@ void fs_app_init(fs_app *app)
     }
 }
 
+static void free_udb(fs_app *app);
+
 void fs_app_exit(fs_app *app)
 {
+    free_udb(app);
     if (app->net_ready) {
         fs_net_exit();
     }
     fs_log("%s", FS_TR(app->lang, "FirmSync exits", "FirmSync sale"));
 }
 
-/* 403/429 from the API: explain the rate limit if that is what it is. */
-static void explain_http_error(fs_lang lang, char *out, size_t outlen, const fs_net_response *resp)
+/* A limit answer: say when it resets (the console's own clock added to the server's countdown). */
+static void explain_http_error(fs_lang lang, fs_source_kind kind, long status, const fs_rate_info *info, bool limited,
+                               char *out, size_t outlen)
 {
-    char remaining[16], reset[24], date[48];
-    if ((resp->status == 403 || resp->status == 429) && resp->headers != NULL &&
-        fs_http_header(resp->headers, "x-ratelimit-remaining", remaining, sizeof(remaining)) &&
-        strcmp(remaining, "0") == 0 && fs_http_header(resp->headers, "x-ratelimit-reset", reset, sizeof(reset)) &&
-        fs_http_header(resp->headers, "date", date, sizeof(date))) {
-        int64_t server = 0;
-        if (fs_http_parse_date(date, &server)) {
-            time_t now = time(NULL);
-            const struct tm *tmv = gmtime(&now); /* the 3DS RTC holds local time */
-            int h = tmv ? tmv->tm_hour : -1, m = tmv ? tmv->tm_min : -1;
-            fs_rate_limit_message(fs_rate_limit_wait(strtoll(reset, NULL, 10), server), h, m, lang, out, outlen);
-            return;
-        }
+    if (limited && info->wait_s >= 0) {
+        time_t now = time(NULL);
+        const struct tm *tmv = gmtime(&now); /* the 3DS RTC holds local time */
+        int h = tmv ? tmv->tm_hour : -1, m = tmv ? tmv->tm_min : -1;
+        fs_rate_limit_message_for(fs_source_label(kind), info->wait_s, h, m, lang, out, outlen);
+        return;
     }
-    snprintf(out, outlen, FS_TR(lang, "GitHub answered HTTP %ld.", "GitHub respondió HTTP %ld."), resp->status);
+    snprintf(out, outlen, FS_TR(lang, "%s answered HTTP %ld.", "%s respondió HTTP %ld."), fs_source_label(kind), status);
 }
 
 typedef enum { FETCH_OK, FETCH_FAIL, FETCH_RATE_LIMITED } fetch_result;
 
-/* The one GitHub request of a check, for Luma, GodMode9 and every app: `list` asks for the last five
+static void log_check_error(const fs_app *app, const char *name, const char *err)
+{
+    fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, err);
+}
+
+static void free_udb(fs_app *app)
+{
+    free(app->udb_json);
+    app->udb_json = NULL;
+    app->udb_len = 0;
+    app->udb_state = 0;
+    app->udb_error[0] = '\0';
+}
+
+/* Universal-DB is one static file for all its apps: downloaded once per check (gzip when curl has it),
+ * kept for the apps that follow and freed when the check ends. */
+static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, char *err, size_t errlen)
+{
+    if (app->udb_state == 0) {
+        char url[128], neterr[200] = "";
+        fs_net_response resp;
+        app->udb_state = 2;
+        if (!fs_source_api_url(src, url, sizeof(url))) {
+            snprintf(app->udb_error, sizeof(app->udb_error), "%s", FS_TR(app->lang, "Address too long.", "Dirección demasiado larga."));
+        } else if (!fs_net_get(url, "application/json", true, UDB_MAX, NULL, NULL, &resp, app->lang, neterr, sizeof(neterr))) {
+            snprintf(app->udb_error, sizeof(app->udb_error), "%s", neterr);
+        } else if (resp.status != 200) {
+            snprintf(app->udb_error, sizeof(app->udb_error), FS_TR(app->lang, "%s answered HTTP %ld.", "%s respondió HTTP %ld."),
+                     fs_source_label(FS_SRC_UDB), resp.status);
+            fs_net_free(&resp);
+        } else {
+            app->udb_json = resp.body; /* ours now */
+            app->udb_len = resp.len;
+            app->udb_state = 1;
+            free(resp.headers);
+            fs_log(FS_TR(app->lang, "Universal-DB: data file downloaded (%zu bytes)", "Universal-DB: archivo de datos descargado (%zu bytes)"), app->udb_len);
+        }
+    }
+    if (app->udb_state != 1) {
+        snprintf(err, errlen, "%s", app->udb_error);
+        log_check_error(app, name, err);
+        return false;
+    }
+    return true;
+}
+
+/* The one request of a check, for Luma, GodMode9 and every app. GitHub: `list` asks for the last five
  * releases (prereleases, apps), otherwise only /releases/latest. On failure `err` says why. */
-static fetch_result fetch_latest(fs_app *app, const char *name, const char *repo, const char *pattern, bool list,
+static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_t *src, const char *pattern, bool list,
                                  fs_release_t *out, char *err, size_t errlen)
 {
-    char url[256], neterr[200] = "";
-    if (list) {
-        snprintf(url, sizeof(url), API_BASE "%s/releases?per_page=5", repo);
-    } else {
-        snprintf(url, sizeof(url), API_BASE "%s/releases/latest", repo);
+    if (src->kind == FS_SRC_UDB) {
+        if (!fetch_udb(app, src, name, err, errlen)) {
+            return FETCH_FAIL;
+        }
+        fs_github_result ur = fs_udb_find_release((const char *)app->udb_json, src, pattern, out);
+        if (ur != FS_GH_OK) {
+            snprintf(err, errlen, "%s", fs_source_result_message(ur, src->kind, app->lang));
+            log_check_error(app, name, err);
+            return FETCH_FAIL;
+        }
+        return FETCH_OK;
     }
-    fs_net_response resp;
-    if (!fs_net_get(url, true, API_MAX, NULL, NULL, &resp, app->lang, neterr, sizeof(neterr))) {
-        snprintf(err, errlen, "%s", neterr);
-        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, neterr);
+    char url[300], neterr[200] = "";
+    if (src->kind == FS_SRC_GITHUB && !list) {
+        snprintf(url, sizeof(url), API_BASE "%s/releases/latest", src->path);
+    } else if (!fs_source_api_url(src, url, sizeof(url))) {
+        snprintf(err, errlen, "%s", FS_TR(app->lang, "Address too long.", "Dirección demasiado larga."));
         return FETCH_FAIL;
     }
-    char remaining[16];
-    if (resp.headers != NULL && fs_http_header(resp.headers, "x-ratelimit-remaining", remaining, sizeof(remaining))) {
-        app->rate_remaining = atoi(remaining);
+    fs_net_response resp;
+    if (!fs_net_get(url, src->kind == FS_SRC_GITHUB ? "application/vnd.github+json" : "application/json", false, API_MAX, NULL,
+                    NULL, &resp, app->lang, neterr, sizeof(neterr))) {
+        snprintf(err, errlen, "%s", neterr);
+        log_check_error(app, name, neterr);
+        return FETCH_FAIL;
+    }
+    fs_rate_info info;
+    fs_rate_limit_read(resp.headers, src->kind, &info);
+    if (src->kind == FS_SRC_GITHUB && info.remaining >= 0) {
+        app->rate_remaining = (int)info.remaining; /* the footer counts GitHub's requests only */
     }
     if (resp.status != 200) {
-        char retry[16];
-        bool limited = fs_rate_limit_hit(resp.status, resp.headers != NULL && fs_http_header(resp.headers, "x-ratelimit-remaining", remaining, sizeof(remaining)) ? remaining : NULL,
-                                         resp.headers != NULL && fs_http_header(resp.headers, "retry-after", retry, sizeof(retry)));
-        explain_http_error(app->lang, err, errlen, &resp);
-        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, err);
+        bool limited = fs_rate_info_limited(resp.status, &info);
+        explain_http_error(app->lang, src->kind, resp.status, &info, limited, err, errlen);
+        log_check_error(app, name, err);
         fs_net_free(&resp);
         return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
     }
-    fs_github_result gr = list ? fs_github_pick_release((const char *)resp.body, pattern, app->cfg.include_prereleases, out)
-                               : fs_github_parse_release((const char *)resp.body, pattern, out);
+    fs_github_result gr;
+    const char *body = (const char *)resp.body;
+    if (src->kind == FS_SRC_GITLAB) {
+        gr = fs_gitlab_pick_release(body, src, pattern, out);
+    } else if (src->kind == FS_SRC_CODEBERG) {
+        gr = fs_forge_pick_release(body, src, pattern, app->cfg.include_prereleases, out);
+    } else {
+        gr = list ? fs_github_pick_release(body, pattern, app->cfg.include_prereleases, out)
+                  : fs_github_parse_release(body, pattern, out);
+    }
     fs_net_free(&resp);
     if (gr != FS_GH_OK) {
-        snprintf(err, errlen, "%s", fs_github_result_message(gr, app->lang));
-        fs_log(FS_TR(app->lang, "ERROR checking %s: %s", "ERROR comprobando %s: %s"), name, err);
+        snprintf(err, errlen, "%s", fs_source_result_message(gr, src->kind, app->lang));
+        log_check_error(app, name, err);
         return FETCH_FAIL;
     }
     return FETCH_OK;
@@ -237,7 +302,9 @@ static fetch_result check_one(fs_app *app, fs_comp *c)
 {
     c->checked = false;
     c->status = FS_CS_ERROR;
-    fetch_result r = fetch_latest(app, c->name, c->repo, c->pattern, app->cfg.include_prereleases, &c->latest, c->error,
+    fs_source_t gh = {FS_SRC_GITHUB, ""};
+    snprintf(gh.path, sizeof(gh.path), "%s", c->repo);
+    fetch_result r = fetch_latest(app, c->name, &gh, c->pattern, app->cfg.include_prereleases, &c->latest, c->error,
                                   sizeof(c->error));
     if (r != FETCH_OK) {
         return r;
@@ -281,7 +348,7 @@ static fetch_result check_app(fs_app *app, int i)
     }
     rt->checked = false;
     rt->failed = true;
-    fetch_result r = fetch_latest(app, e->name, e->repo, e->asset, true, &rt->latest, rt->error, sizeof(rt->error));
+    fetch_result r = fetch_latest(app, e->name, &e->source, e->asset, true, &rt->latest, rt->error, sizeof(rt->error));
     if (r != FETCH_OK) {
         return r;
     }
@@ -313,17 +380,32 @@ void fs_app_check(fs_app *app)
         say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available.", "La red no está disponible.") : app->cfg_error);
         return;
     }
-    bool limited = false; /* once GitHub says "rate limited", the rest would only fail the same way */
-    for (int i = 0; i < 2 && !limited; i++) {
-        if (app->comps[i].enabled) {
-            limited = check_one(app, &app->comps[i]) == FETCH_RATE_LIMITED;
+    /* Once a site says "rate limited", its other requests would only fail the same way; the other sites go on. */
+    bool limited[4] = {false, false, false, false};
+    char limit_msg[4][200] = {"", "", "", ""};
+    free_udb(app);
+    for (int i = 0; i < 2 && !limited[FS_SRC_GITHUB]; i++) {
+        if (app->comps[i].enabled && check_one(app, &app->comps[i]) == FETCH_RATE_LIMITED) {
+            limited[FS_SRC_GITHUB] = true;
+            snprintf(limit_msg[FS_SRC_GITHUB], sizeof(limit_msg[0]), "%s", app->comps[i].error);
         }
     }
-    for (size_t i = 0; i < app->cfg.napps && !limited; i++) {
-        if (app->cfg.apps[i].enabled) {
-            limited = check_app(app, (int)i) == FETCH_RATE_LIMITED;
+    for (size_t i = 0; i < app->cfg.napps; i++) {
+        if (!app->cfg.apps[i].enabled) {
+            continue;
+        }
+        fs_source_kind kind = app->cfg.apps[i].source.kind;
+        fs_app_rt *rt = &app->apps[i];
+        if (limited[kind]) {
+            rt->checked = false;
+            rt->failed = true;
+            snprintf(rt->error, sizeof(rt->error), "%s", limit_msg[kind]);
+        } else if (check_app(app, (int)i) == FETCH_RATE_LIMITED) {
+            limited[kind] = true;
+            snprintf(limit_msg[kind], sizeof(limit_msg[0]), "%s", rt->error);
         }
     }
+    free_udb(app);
     bool answered = false;
     int updates = 0, errors = 0;
     for (int i = 0; i < 2; i++) {
@@ -391,7 +473,7 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
 
     /* 1. Download and check size and GitHub's digest. */
     fs_net_response resp;
-    if (!fs_net_get(c->latest.asset_url, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
+    if (!fs_net_get(c->latest.asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
         return fail(app, c, err);
     }
     if (resp.status != 200) {
@@ -526,9 +608,13 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return app_fail(app, e, derr.message);
     }
 
+    if (!fs_source_download_url_ok(&e->source, rt->latest.asset_url)) { /* the parser checked it; once more before the network */
+        return app_fail(app, e, FS_TR(app->lang, "the download address is not allowed for this source.", "la dirección de descarga no está permitida para esta fuente."));
+    }
+
     /* 1. The asset itself (not the API), into memory: size and GitHub's digest must match. */
     fs_net_response resp;
-    if (!fs_net_get(rt->latest.asset_url, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
+    if (!fs_net_get(rt->latest.asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
         return app_fail(app, e, err);
     }
     if (resp.status != 200) {
@@ -536,7 +622,7 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
         fs_net_free(&resp);
         return app_fail(app, e, err);
     }
-    if (resp.len != rt->latest.asset_size) {
+    if (rt->latest.has_size && resp.len != rt->latest.asset_size) {
         fs_net_free(&resp);
         return app_fail(app, e, FS_TR(app->lang, "the downloaded size does not match GitHub's.", "el tamaño descargado no coincide con el de GitHub."));
     }
@@ -547,8 +633,9 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return app_fail(app, e, FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub."));
     }
     if (!rt->latest.has_digest) {
-        fs_log(FS_TR(app->lang, "%s %s: GitHub gives no SHA-256 for %s; checked by size and TLS only", "%s %s: GitHub no da SHA-256 de %s; solo se comprueba el tamaño y TLS"), e->name, rt->latest.tag,
-               rt->latest.asset_name);
+        fs_log(FS_TR(app->lang, "%s %s: %s gives no SHA-256 for %s; checked by %s", "%s %s: %s no da SHA-256 de %s; se comprueba por %s"), e->name,
+               rt->latest.tag, fs_source_label(e->source.kind), rt->latest.asset_name,
+               rt->latest.has_size ? FS_TR(app->lang, "size and TLS only", "tamaño y TLS solamente") : FS_TR(app->lang, "TLS only", "TLS solamente"));
     }
 
     /* 2. Through the safe-write function (it validates the .3dsx and keeps a .bak). */
@@ -574,7 +661,7 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
         snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "state.json is unreadable and was left alone.", "state.json no se puede leer y no se tocó."));
     } else {
         fs_state_prune_apps(&app->state, &app->cfg);
-        if (!fs_state_set_app(&app->state, e->path, e->repo, rt->latest.tag, digest)) {
+        if (!fs_state_set_app_updated(&app->state, e->path, e->repo, rt->latest.tag, rt->latest.updated, digest)) {
             snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "no room for the record in state.json.", "no hay sitio para el registro en state.json."));
         } else {
             char *json = fs_state_serialize(&app->state);
