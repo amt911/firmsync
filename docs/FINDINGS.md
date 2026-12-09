@@ -122,3 +122,47 @@ the container's process sits in `.../user.slice/libpod-<id>.scope`, outside it.
 **Why it isn't obvious.** The wrapper succeeds and prints nothing wrong.
 
 Found: 2026-12-09 · area: env
+
+### `C2D_FontLoadSystem()` fails in Azahar; the default font works
+
+**Symptom.** `fs_ui_init` returned NULL under Azahar (the app fell back to the text console).
+**Cause.** `C2D_FontLoadSystem(CFG_REGION_USA)` needs the console's shared-font archive, which an
+emulator without dumped system files does not have; `C2D_TextFontParse(..., NULL, ...)` (the default
+font) renders fine there and on hardware.
+**Fix / workaround.** `src/ui.c` keeps `font = NULL` (system font, Latin set with all Spanish accents).
+**Why it isn't obvious.** Both calls are documented as "the system font".
+
+Found: 2026-12-09 · area: ui
+
+### tex3ds `.t3s` files take no comments; `C2D_Color32` is not a constant
+
+**Symptom.** A `#` comment line in `gfx/icon.t3s` -> `Magick: UnableToOpenBlob '/src/gfx/#'` (it is read
+as an image path). Separately, `static const` tables initialised with `C2D_Color32(...)` failed with
+"initializer element is not constant"-style errors / `-Werror=missing-field-initializers`.
+**Fix / workaround.** Document the t3s in the Makefile header instead; `src/ui.c` builds colours with its
+own constant `COL(r,g,b)` macro (same bit layout). Also: `-lcitro2d -lcitro3d` must precede `-lctru` in `LIBS`.
+**Why it isn't obvious.** `C2D_Color32` is `static inline`, and the t3s format has no comment syntax.
+
+Found: 2026-12-09 · area: ui
+
+### Confirm dialogs must ignore input that predates them
+
+**Symptom (review).** A held A, or a touch already down, when `fs_ui_confirm` opened could accept the
+write at once; the Yes/No buttons also overlapped the Y/L action buttons.
+**Fix.** `fs_ui_confirm_step` (src/core/ui_layout.c, host-tested): armed only after 30 frames with all
+keys released once; touch acts on release if it began inside Yes; the guard restarts after HOME/sleep
+(`aptHook`). Circle-pad tilt is excluded from "all keys released" so a drifting stick cannot block it.
+**Why it isn't obvious.** `hidKeysDown()` alone looks safe, but KEY_TOUCH and held keys carry over.
+
+Found: 2026-12-09 · area: ui
+
+### "All keys released" must ignore sticks, C-stick and ZL/ZR
+
+**Symptom (review).** `hidKeysHeld()` reports analog-stick tilt as key bits (`KEY_CPAD_*`, and on the
+New 3DS `KEY_CSTICK_*`, `KEY_ZL`, `KEY_ZR`). A drifting stick would keep the confirm dialog's guard from
+ever arming.
+**Fix.** `fs_ui_confirm` masks those bits (`CONFIRM_IGNORED_KEYS` in `src/ui.c`); none can confirm.
+Related: `fs_ui_sanitize` now validates UTF-8 continuation bytes, so a lead byte can no longer smuggle a
+control character (e.g. `"\xC3\n"`) past the "control characters become spaces" rule.
+
+Found: 2026-12-09 · area: ui

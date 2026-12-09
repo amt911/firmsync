@@ -2,6 +2,7 @@
 # FirmSync — based on the devkitPro 3DS application template
 # (/opt/devkitpro/examples/3ds/templates/application/Makefile, 3ds-examples 20240917).
 # Changes: project settings, -std=c99 -Wextra -Werror, version define, optional romfs,
+# CFLAGS_EXTRA (e.g. -DFIRMSYNC_UI_DEMO_SCREEN=1 for UI screenshots), gfx/*.t3s textures (tex3ds),
 # and the `cia` target (makerom + bannertool from tools/setup-cia-tools.sh).
 # Host goals (tests, coverage, mutation, tools) live in tests/host.mk and need no devkitPro.
 #---------------------------------------------------------------------------------
@@ -91,14 +92,14 @@ CFLAGS	:=	-g -std=c99 -Wall -Wextra -Werror -O2 -mword-relocations \
 			-ffunction-sections \
 			$(ARCH)
 
-CFLAGS	+=	$(INCLUDE) -D__3DS__ -DFIRMSYNC_VERSION=\"$(VERSION)\"
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -DFIRMSYNC_VERSION=\"$(VERSION)\" $(CFLAGS_EXTRA)
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lctru -lm
+LIBS	:= -lcitro2d -lcitro3d -lctru -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
