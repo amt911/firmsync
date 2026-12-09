@@ -383,13 +383,18 @@ static void test_udb_parse_once(void)
 /* cJSON is built with a nesting limit of 64: a hostile body cannot run the stack down. */
 static void test_nesting_limit(void)
 {
-    static char deep[400], deepo[1200];
+    static char deep[400], deepo[1600];
     fs_release_t r;
-    memset(deep, '[', 100);
-    deep[100] = '\0';
+    memset(deep, '[', 100); /* complete, valid JSON: only its depth is wrong */
+    memset(deep + 100, ']', 100);
+    deep[200] = '\0';
     deepo[0] = '\0';
     for (int i = 0; i < 100; i++) {
         strcat(deepo, "{\"a\":");
+    }
+    strcat(deepo, "1");
+    for (int i = 0; i < 100; i++) {
+        strcat(deepo, "}");
     }
     fs_source_t cb = src(FS_SRC_CODEBERG, "a/b"), gl = src(FS_SRC_GITLAB, "a/b"), db = src(FS_SRC_UDB, "x");
     CHECK_EQ_INT(fs_github_pick_release(deep, "*", true, &r), FS_GH_BAD_JSON);
