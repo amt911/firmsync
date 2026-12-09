@@ -155,43 +155,83 @@ static bool number(const char *s, long *out)
     return true;
 }
 
-/* `ratelimit: "baseline";r=1999;t=600` -> r and t (t optional). */
-static bool read_ietf(const char *value, fs_rate_info *out)
+static bool param(const char *item, size_t len, const char *key, long *out)
 {
-    const char *r = strstr(value, ";r=");
-    if (r == NULL) {
+    char pat[8], num[24];
+    snprintf(pat, sizeof(pat), ";%s=", key);
+    const char *p = strstr(item, pat);
+    if (p == NULL || (size_t)(p - item) >= len) {
         return false;
     }
-    char num[24];
-    size_t n = strcspn(r + 3, ";");
+    p += strlen(pat);
+    size_t n = strcspn(p, ";,");
     if (n == 0 || n >= sizeof(num)) {
         return false;
     }
-    memcpy(num, r + 3, n);
+    memcpy(num, p, n);
     num[n] = '\0';
-    long left, t;
-    if (!number(num, &left)) {
+    return number(num, out);
+}
+
+/* Is the quoted name that starts item in `policy` (the ratelimit-policy header)? */
+static bool name_in(const char *item, const char *policy)
+{
+    if (policy == NULL || item[0] != '"') {
         return false;
     }
-    out->remaining = left;
-    out->wait_s = -1;
-    const char *tp = strstr(value, ";t=");
-    if (tp != NULL) {
-        n = strcspn(tp + 3, ";");
-        if (n > 0 && n < sizeof(num)) {
-            memcpy(num, tp + 3, n);
-            num[n] = '\0';
-            if (number(num, &t)) {
-                out->wait_s = t;
-            }
-        }
+    const char *end = strchr(item + 1, '"');
+    if (end == NULL) {
+        return false;
     }
-    return true;
+    char quoted[64];
+    size_t n = (size_t)(end - item) + 1;
+    if (n >= sizeof(quoted)) {
+        return false;
+    }
+    memcpy(quoted, item, n);
+    quoted[n] = '\0';
+    return strstr(policy, quoted) != NULL;
+}
+
+/* `ratelimit: "baseline";r=1999;t=600` (several policies may be listed, comma-separated) -> r and t (t
+ * optional) of the policy whose name `ratelimit-policy` also lists; else of the one with the fewest left. */
+static bool read_ietf(const char *value, const char *policy, fs_rate_info *out)
+{
+    bool found = false, found_named = false;
+    long best_r = 0, best_t = -1;
+    const char *item = value;
+    while (item != NULL && *item != '\0') {
+        while (*item == ' ') {
+            item++;
+        }
+        const char *next = strchr(item, ',');
+        size_t len = next ? (size_t)(next - item) : strlen(item);
+        long r, t;
+        if (param(item, len, "r", &r)) {
+            if (!param(item, len, "t", &t)) {
+                t = -1;
+            }
+            bool named = name_in(item, policy);
+            bool better = !found || (named && !found_named) || (named == found_named && r < best_r);
+            if (better) {
+                best_r = r;
+                best_t = t;
+                found_named = named;
+            }
+            found = true;
+        }
+        item = next ? next + 1 : NULL;
+    }
+    if (found) {
+        out->remaining = best_r;
+        out->wait_s = best_t;
+    }
+    return found;
 }
 
 bool fs_rate_limit_read(const char *headers, fs_source_kind kind, fs_rate_info *out)
 {
-    char left[24], reset[24], date[48], retry[16], ietf[96];
+    char left[24], reset[24], date[48], retry[16], ietf[256], policy[128];
     long remaining = 0;
     out->remaining = -1; /* unknown */
     out->wait_s = -1;
@@ -200,21 +240,30 @@ bool fs_rate_limit_read(const char *headers, fs_source_kind kind, fs_rate_info *
         return false;
     }
     out->retry_after = fs_http_header(headers, "retry-after", retry, sizeof(retry));
+    long secs = 0;
+    bool retry_secs = out->retry_after && number(retry, &secs); /* seconds; an HTTP date is not read */
+    bool ok = false;
     if (kind == FS_SRC_CODEBERG) {
-        return fs_http_header(headers, "ratelimit", ietf, sizeof(ietf)) && read_ietf(ietf, out);
+        ok = fs_http_header(headers, "ratelimit", ietf, sizeof(ietf)) &&
+             read_ietf(ietf, fs_http_header(headers, "ratelimit-policy", policy, sizeof(policy)) ? policy : NULL, out);
+    } else {
+        bool github = kind == FS_SRC_GITHUB;
+        if (fs_http_header(headers, github ? "x-ratelimit-remaining" : "ratelimit-remaining", left, sizeof(left)) &&
+            number(left, &remaining)) {
+            ok = true;
+            out->remaining = remaining;
+            int64_t server = 0;
+            if (fs_http_header(headers, github ? "x-ratelimit-reset" : "ratelimit-reset", reset, sizeof(reset)) &&
+                fs_http_header(headers, "date", date, sizeof(date)) && fs_http_parse_date(date, &server)) {
+                out->wait_s = fs_rate_limit_wait(strtoll(reset, NULL, 10), server);
+            }
+        }
     }
-    bool github = kind == FS_SRC_GITHUB;
-    if (!fs_http_header(headers, github ? "x-ratelimit-remaining" : "ratelimit-remaining", left, sizeof(left)) ||
-        !number(left, &remaining)) {
-        return false;
+    if (retry_secs) {
+        out->wait_s = secs; /* the server's own word on when to come back */
+        ok = true;
     }
-    out->remaining = remaining;
-    int64_t server = 0;
-    if (fs_http_header(headers, github ? "x-ratelimit-reset" : "ratelimit-reset", reset, sizeof(reset)) &&
-        fs_http_header(headers, "date", date, sizeof(date)) && fs_http_parse_date(date, &server)) {
-        out->wait_s = fs_rate_limit_wait(strtoll(reset, NULL, 10), server);
-    }
-    return true;
+    return ok;
 }
 
 bool fs_rate_info_limited(long status, const fs_rate_info *info)

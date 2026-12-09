@@ -159,6 +159,51 @@ static void test_per_source_headers(void)
     CHECK(fs_rate_info_limited(403, &i));
 }
 
+static void test_retry_after_and_policies(void)
+{
+    fs_rate_info i;
+    /* a 429 with only Retry-After: its seconds are the wait, for every site */
+    CHECK(fs_rate_limit_read("HTTP/2 429\r\nretry-after: 42\r\n", FS_SRC_GITLAB, &i));
+    CHECK_EQ_INT(i.wait_s, 42);
+    CHECK_EQ_INT(i.remaining, -1);
+    CHECK(fs_rate_info_limited(429, &i));
+    CHECK(fs_rate_limit_read("HTTP/2 429\r\nretry-after: 7\r\n", FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.wait_s, 7);
+    CHECK(fs_rate_limit_read("HTTP/2 429\r\nretry-after: 90\r\n", FS_SRC_GITHUB, &i));
+    CHECK_EQ_INT(i.wait_s, 90);
+    /* Retry-After beats the reset header (GitHub's secondary limits) */
+    CHECK(fs_rate_limit_read("HTTP/2 403\r\ndate: Wed, 09 Dec 2026 20:09:17 GMT\r\nx-ratelimit-remaining: 5\r\n"
+                             "x-ratelimit-reset: 1796847000\r\nretry-after: 60\r\n", FS_SRC_GITHUB, &i));
+    CHECK_EQ_INT(i.wait_s, 60);
+    /* not seconds (an HTTP date), or no site: nothing to read */
+    CHECK(!fs_rate_limit_read("HTTP/2 429\r\nretry-after: Wed, 09 Dec 2026 20:09:17 GMT\r\n", FS_SRC_GITLAB, &i));
+    CHECK_EQ_INT(i.wait_s, -1);
+    CHECK(!fs_rate_limit_read("HTTP/2 429\r\nretry-after: 5\r\n", FS_SRC_UDB, &i));
+    /* several policies: the one named by ratelimit-policy... */
+    const char *two = "HTTP/2 200\r\nratelimit-policy: \"baseline\";q=2000;w=600\r\n"
+                      "ratelimit: \"burst\";r=3;t=10, \"baseline\";r=1999;t=600\r\n";
+    CHECK(fs_rate_limit_read(two, FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.remaining, 1999);
+    CHECK_EQ_INT(i.wait_s, 600);
+    /* ...the other order gives the same answer */
+    const char *rev = "HTTP/2 200\r\nratelimit-policy: \"baseline\";q=2000;w=600\r\n"
+                      "ratelimit: \"baseline\";r=1999;t=600, \"burst\";r=3;t=10\r\n";
+    CHECK(fs_rate_limit_read(rev, FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.remaining, 1999);
+    CHECK_EQ_INT(i.wait_s, 600);
+    /* no policy header, or none matching: the fewest left */
+    CHECK(fs_rate_limit_read("HTTP/2 200\r\nratelimit: \"baseline\";r=1999;t=600, \"burst\";r=3;t=10\r\n", FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.remaining, 3);
+    CHECK_EQ_INT(i.wait_s, 10);
+    CHECK(fs_rate_limit_read("HTTP/2 200\r\nratelimit-policy: \"other\";q=1\r\n"
+                             "ratelimit: \"a\";r=50;t=5, \"b\";r=20;t=9\r\n", FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.remaining, 20);
+    CHECK_EQ_INT(i.wait_s, 9);
+    /* a policy that lists no r= is skipped */
+    CHECK(fs_rate_limit_read("HTTP/2 200\r\nratelimit: \"x\";t=5, \"b\";r=20;t=9\r\n", FS_SRC_CODEBERG, &i));
+    CHECK_EQ_INT(i.remaining, 20);
+}
+
 static void test_message_site(void)
 {
     char m[200];
@@ -176,5 +221,6 @@ int main(void)
     test_is_rate_limited();
     test_per_source_headers();
     test_message_site();
+    test_retry_after_and_policies();
     return CHECK_DONE();
 }
