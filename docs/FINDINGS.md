@@ -187,3 +187,14 @@ Related: `fs_ui_sanitize` now validates UTF-8 continuation bytes, so a lead byte
 control character (e.g. `"\xC3\n"`) past the "control characters become spaces" rule.
 
 Found: 2026-12-09 · area: ui
+
+### Long status messages end up tiny on the bottom line
+
+**Symptom.** After a download the bottom message ("GodMode9 v2.2.3: 28 files downloaded and verified in
+sdmc:/3ds/firmsync/tmp/gm9-v2.2.3") is drawn at the 60 % shrink floor and still ellipsized (Azahar capture).
+**Cause.** `fs_app_download` puts the full tmp path in `app->message`; the UI's single message line is 296 px.
+**Fix / workaround.** None yet: the card note already says "Downloaded and verified in tmp/", so nothing is
+lost; shortening that message in `src/app.c` is a follow-up.
+**Why it isn't obvious.** The text-console version had room for it.
+
+Found: 2026-12-09 · area: ui
