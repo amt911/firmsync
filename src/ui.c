@@ -418,8 +418,8 @@ static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const ch
          (float)p.w - 50);
     if (lines == NULL || nlines < 0)
         nlines = 0;
-    if (nlines > 6)
-        nlines = 6;
+    if (nlines > 7)
+        nlines = 7;
     for (int i = 0; i < nlines; i++)
         text(ui, lines[i], (float)p.x + 16, (float)p.y + 46 + 17.0f * i, 11, i == 0 ? C_TEXT : C_MUTED,
              ALIGN_LEFT, false, (float)p.w - 32);

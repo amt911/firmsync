@@ -282,6 +282,16 @@ int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *titl
         snprintf(tmp, sizeof(tmp), "CIA: %s", a);
         fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     }
+    if (c->extras == FS_UI_EXTRAS_PLAN && c->extras_files > 0) {
+        unsigned f = c->extras_files, m = c->extras_conflicts;
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Extras: %u %s (%u %s)", "Extras: %u %s (%u %s)"), f,
+                 f == 1 ? FS_TR(lang, "file", "archivo") : FS_TR(lang, "files", "archivos"), m,
+                 m == 1 ? FS_TR(lang, "conflict", "conflicto") : FS_TR(lang, "conflicts", "conflictos"));
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    } else if (c->extras == FS_UI_EXTRAS_REFUSED) {
+        snprintf(tmp, sizeof(tmp), "%s", c->extras_error != NULL ? c->extras_error : FS_TR(lang, "Extras: not copied", "Extras: no se copian"));
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
     return k;
 }
 

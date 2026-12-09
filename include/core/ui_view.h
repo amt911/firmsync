@@ -92,7 +92,8 @@ void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, co
 /* The confirmation for an app that has a CIA (alone, or with its .3dsx): up to FS_UI_CONFIRM_MAX_LINES lines.
  * Returns how many are filled. `path` NULL = no .3dsx is written. The CIA lines show the title ID, the version
  * (6/6/4 bits), the size and which checks it passed. */
-#define FS_UI_CONFIRM_MAX_LINES 6
+#define FS_UI_CONFIRM_MAX_LINES 7
+typedef enum { FS_UI_EXTRAS_NONE = 0, FS_UI_EXTRAS_PLAN, FS_UI_EXTRAS_REFUSED } fs_ui_extras;
 typedef struct {
     bool update;
     const char *name, *tag;
@@ -106,6 +107,10 @@ typedef struct {
     uint64_t cia_size;
     fs_ui_integrity cia_integrity;
     const uint8_t *cia_sha256;
+    fs_ui_extras extras;       /* the app's extra files: none, a plan, or refused */
+    unsigned extras_files;     /* to be written (conflicts included) */
+    unsigned extras_conflicts; /* different files in the way: the extra goes to <file>.new */
+    const char *extras_error;  /* why they were refused (already a full line), NULL = a generic one */
 } fs_ui_app_confirm;
 int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *title, size_t tcap,
                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
