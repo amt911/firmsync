@@ -46,6 +46,9 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
   2.7.0 by `tools/dkp-setup.sh` (local image `localhost/firmsync-dkp:<hash>` via `tools/dkp.sh`; a
   CI step in the `build` job). A wrong hash or a repo that moved past 2.7.1-1 stops the build.
   *(verified: ran it and both sabotages, 2026-12-09)*
+- cJSON — `lib/cJSON/` = `cJSON.c`, `cJSON.h`, `LICENSE` (MIT) from tag `v1.7.19`, tarball SHA-256
+  `7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562` (`lib/cJSON/VERSION`); compiles
+  clean under the 3DS `-Werror` flags. *(verified: sha256sum, tools/dkp.sh make, 2026-12-09)*
 - libctru headers compile under `-std=c99 -Wall -Wextra -Werror`. *(verified: `tools/dkp.sh make`,
   2026-12-09)*
 - `LICENSE` — canonical GPLv3 text from <https://www.gnu.org/licenses/gpl-3.0.txt>, SHA-256

@@ -54,9 +54,9 @@ include $(DEVKITARM)/3ds_rules
 TARGET		:=	FirmSync
 BUILD		:=	build
 # Basenames must be unique across these directories (the template flattens objects into build/).
-SOURCES		:=	src src/core
+SOURCES		:=	src src/core lib/cJSON
 DATA		:=	data
-INCLUDES	:=	include
+INCLUDES	:=	include lib/cJSON
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 ifneq ($(wildcard $(CURDIR)/romfs),)
