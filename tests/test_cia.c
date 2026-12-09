@@ -8,6 +8,15 @@
 #define CAP (1u << 20)
 #define APP 0x000400000F800100ull /* FBI-NH */
 
+static uint32_t le24(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16; }
+static uint64_t hdr_content(const uint8_t *h) { return le24(h + 0x18); }
+/* the file length the header's section sizes add up to, without the content */
+static uint64_t sections_total(const uint8_t *h)
+{
+    return 0x2040 + ((le24(h + 8) + 63u) & ~63u) + ((le24(h + 0xC) + 63u) & ~63u) + ((le24(h + 0x10) + 63u) & ~63u) +
+           ((le24(h + 0x14) + 63u) & ~63u);
+}
+
 static uint8_t *buf;
 static size_t len;
 
@@ -142,6 +151,37 @@ static void test_each_parse_check(void)
         tmd[0x140 + 0x9E] = 1;
         tmd[0x140 + 0x9F] = 0;
         CHECK_EQ_INT(fs_cia_verify_buffer(buf, len, &info), FS_CIA_TOO_MANY_CONTENTS); /* 256 */
+    }
+    {
+        /* A TMD section too small for its own header and info records, in a file whose length still adds up
+         * (parse_head takes the length separately, so the sections need not be re-laid out). Header: u32 at
+         * 8 cert, 0xC ticket, 0x10 TMD, 0x14 meta, u64 at 0x18 content. */
+        s = good();
+        len = cia_build(&s, buf, CAP);
+        buf[0x10] = (uint8_t)(0x190 & 0xFF);
+        buf[0x11] = (uint8_t)(0x190 >> 8);
+        buf[0x12] = buf[0x13] = 0;
+        /* the head is exactly as long as the TMD section: a parser that read the content count first would
+         * read past it (the sanitizer build fails on that) */
+        size_t exact = 0x2D00 + 0x190;
+        uint8_t *tight = malloc(exact);
+        memcpy(tight, buf, exact);
+        CHECK_EQ_INT(fs_cia_parse_head(tight, exact, sections_total(buf) + hdr_content(buf), &info), FS_CIA_TMD_TOO_SMALL);
+        free(tight);
+    }
+    {
+        /* two contents of 2^63 bytes: their sizes add up to 0 modulo 2^64, as the header's content size says */
+        s = good();
+        s.ncontents = 2;
+        s.content_size[0] = 16;
+        s.content_size[1] = 16;
+        len = cia_build(&s, buf, CAP);
+        uint8_t *rec = buf + 0x2D00 + 0x140 + 0xC4 + 0x900;
+        memset(rec + 8, 0, 8);
+        memset(rec + 0x30 + 8, 0, 8);
+        rec[8] = rec[0x30 + 8] = 0x80;
+        memset(buf + 0x18, 0, 8);
+        CHECK_EQ_INT(fs_cia_parse_head(buf, 0x4000, sections_total(buf), &info), FS_CIA_CONTENT_SIZE);
     }
     s = good();
     s.tmd_title_id = APP + 0x100;
