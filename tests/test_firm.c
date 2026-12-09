@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/i18n.h"
 #include "core/firm.h"
 #include "firm_builder.h"
 
@@ -161,17 +162,24 @@ static void test_no_sections_and_entrypoints(void)
 
 static void test_messages(void)
 {
-    /* Every result has its own message, and none is the fallback for unknown values. */
-    const char *unknown = fs_firm_result_message((fs_firm_result)99);
-    CHECK(unknown != NULL && unknown[0] != '\0');
-    for (int r = FS_FIRM_OK; r <= FS_FIRM_ERR_BOOT9STRAP; r++) {
-        const char *m = fs_firm_result_message((fs_firm_result)r);
-        CHECK(m != NULL && m[0] != '\0');
-        CHECK(strcmp(m, unknown) != 0);
-        for (int q = FS_FIRM_OK; q < r; q++) {
-            CHECK(strcmp(m, fs_firm_result_message((fs_firm_result)q)) != 0);
+    /* Every result has its own message in each language, and none is the fallback. */
+    for (int l = FS_LANG_EN; l <= FS_LANG_ES; l++) {
+        const char *unknown = fs_firm_result_message((fs_firm_result)99, (fs_lang)l);
+        CHECK(unknown != NULL && unknown[0] != '\0');
+        for (int r = FS_FIRM_OK; r <= FS_FIRM_ERR_BOOT9STRAP; r++) {
+            const char *m = fs_firm_result_message((fs_firm_result)r, (fs_lang)l);
+            CHECK(m != NULL && m[0] != '\0');
+            CHECK(strcmp(m, unknown) != 0);
+            CHECK(strcmp(m, fs_firm_result_message((fs_firm_result)r, (fs_lang)(1 - l))) != 0); /* really translated */
+            for (int q = FS_FIRM_OK; q < r; q++) {
+                CHECK(strcmp(m, fs_firm_result_message((fs_firm_result)q, (fs_lang)l)) != 0);
+            }
         }
     }
+    CHECK_EQ_STR(fs_firm_result_message(FS_FIRM_ERR_SECTION_HASH, FS_LANG_EN),
+                 "A FIRM section's SHA-256 does not match: corrupt file.");
+    CHECK_EQ_STR(fs_firm_result_message(FS_FIRM_ERR_SECTION_HASH, FS_LANG_ES),
+                 "El SHA-256 de una sección del FIRM no coincide: archivo corrupto.");
 }
 
 static void check_find(const char *text, size_t len, const char *prefix, bool ok, unsigned major,

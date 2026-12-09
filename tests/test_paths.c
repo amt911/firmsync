@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/i18n.h"
 #include "core/paths.h"
 
 #define SD(p, want) check_one("sd", fs_path_check_sd(p), want, p)
@@ -154,17 +155,22 @@ static void test_suffix_and_messages(void)
     CHECK(!fs_path_has_suffix("sdmc:/a.firl", ".firm")); /* differs only in the last char, below */
     CHECK(!fs_path_has_suffix("x@", "`")); /* only A-Z are folded: '@' + 32 is '`' */
 
-    /* Every result has its own message, and none is the fallback for unknown values. */
-    const char *unknown = fs_path_result_message((fs_path_result)99);
-    CHECK(unknown != NULL && unknown[0] != '\0');
-    for (int r = FS_PATH_OK; r <= FS_PATH_NOT_FILE; r++) {
-        const char *m = fs_path_result_message((fs_path_result)r);
-        CHECK(m != NULL && m[0] != '\0');
-        CHECK(strcmp(m, unknown) != 0);
-        for (int q = FS_PATH_OK; q < r; q++) {
-            CHECK(strcmp(m, fs_path_result_message((fs_path_result)q)) != 0);
+    /* Every result has its own message in each language, and none is the fallback. */
+    for (int l = FS_LANG_EN; l <= FS_LANG_ES; l++) {
+        const char *unknown = fs_path_result_message((fs_path_result)99, (fs_lang)l);
+        CHECK(unknown != NULL && unknown[0] != '\0');
+        for (int r = FS_PATH_OK; r <= FS_PATH_NOT_FILE; r++) {
+            const char *m = fs_path_result_message((fs_path_result)r, (fs_lang)l);
+            CHECK(m != NULL && m[0] != '\0');
+            CHECK(strcmp(m, unknown) != 0);
+            CHECK(strcmp(m, fs_path_result_message((fs_path_result)r, (fs_lang)(1 - l))) != 0); /* really translated */
+            for (int q = FS_PATH_OK; q < r; q++) {
+                CHECK(strcmp(m, fs_path_result_message((fs_path_result)q, (fs_lang)l)) != 0);
+            }
         }
     }
+    CHECK_EQ_STR(fs_path_result_message(FS_PATH_NOT_SD, FS_LANG_EN), "SD paths must start with sdmc:/");
+    CHECK_EQ_STR(fs_path_result_message(FS_PATH_NOT_SD, FS_LANG_ES), "Las rutas de la SD tienen que empezar por sdmc:/");
 }
 
 int main(void)

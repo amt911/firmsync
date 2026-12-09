@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/i18n.h"
+
 /* Value of header `name` (case-insensitive) in a raw header block ("Name: value\r\n" lines),
  * trimmed. False if absent or longer than n - 1. */
 bool fs_http_header(const char *headers, const char *name, char *out, size_t n);
@@ -17,8 +19,8 @@ bool fs_http_parse_date(const char *s, int64_t *epoch);
 /* Seconds until X-RateLimit-Reset, measured with the server's Date; never negative. */
 int64_t fs_rate_limit_wait(int64_t reset_epoch, int64_t server_epoch);
 
-/* Spanish message for a 403/429 rate limit. local_hour/local_min = the console's clock now, or -1
+/* Message for a 403/429 rate limit, in `lang`. local_hour/local_min = the console's clock now, or -1
  * to leave out the "hacia las HH:MM" part. */
-void fs_rate_limit_message(int64_t wait_s, int local_hour, int local_min, char *buf, size_t n);
+void fs_rate_limit_message(int64_t wait_s, int local_hour, int local_min, fs_lang lang, char *buf, size_t n);
 
 #endif

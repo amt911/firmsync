@@ -142,25 +142,33 @@ bool fs_path_has_suffix(const char *path, const char *suffix)
     return true;
 }
 
-const char *fs_path_result_message(fs_path_result r)
+const char *fs_path_result_message(fs_path_result r, fs_lang lang)
 {
     switch (r) {
     case FS_PATH_OK:
-        return "Ruta válida.";
+        return FS_TR(lang, "Valid path.",
+                     "Ruta válida.");
     case FS_PATH_EMPTY:
-        return "La ruta está vacía.";
+        return FS_TR(lang, "The path is empty.",
+                     "La ruta está vacía.");
     case FS_PATH_TOO_LONG:
-        return "La ruta es demasiado larga (máximo 255 caracteres).";
+        return FS_TR(lang, "The path is too long (255 characters at most).",
+                     "La ruta es demasiado larga (máximo 255 caracteres).");
     case FS_PATH_BAD_CHAR:
-        return "La ruta tiene un carácter no permitido (control, \\ : \" * < > ? |) o un nombre que acaba en punto o espacio.";
+        return FS_TR(lang, "The path has a forbidden character (control, \\ : \" * < > ? |) or a name ending in a dot or space.",
+                     "La ruta tiene un carácter no permitido (control, \\ : \" * < > ? |) o un nombre que acaba en punto o espacio.");
     case FS_PATH_NOT_SD:
-        return "Las rutas de la SD tienen que empezar por sdmc:/";
+        return FS_TR(lang, "SD paths must start with sdmc:/",
+                     "Las rutas de la SD tienen que empezar por sdmc:/");
     case FS_PATH_NOT_CTRNAND_ALLOWED:
-        return "En CTRNAND solo se permite /boot.firm o una ruta dentro de /rw/luma/.";
+        return FS_TR(lang, "On CTRNAND only /boot.firm or a path inside /rw/luma/ is allowed.",
+                     "En CTRNAND solo se permite /boot.firm o una ruta dentro de /rw/luma/.");
     case FS_PATH_TRAVERSAL:
-        return "La ruta tiene '..', '.', '//' o es absoluta donde no debe.";
+        return FS_TR(lang, "The path has '..', '.', '//' or is absolute where it must not be.",
+                     "La ruta tiene '..', '.', '//' o es absoluta donde no debe.");
     case FS_PATH_NOT_FILE:
-        return "La ruta termina en '/': tiene que nombrar un archivo.";
+        return FS_TR(lang, "The path ends in '/': it must name a file.",
+                     "La ruta termina en '/': tiene que nombrar un archivo.");
     }
-    return "Ruta no válida.";
+    return FS_TR(lang, "Invalid path.", "Ruta no válida.");
 }

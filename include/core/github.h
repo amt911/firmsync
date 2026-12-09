@@ -3,6 +3,8 @@
 #define FIRMSYNC_CORE_GITHUB_H
 
 #include <stdbool.h>
+
+#include "core/i18n.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -44,7 +46,7 @@ fs_github_result fs_github_parse_release(const char *json, const char *asset_pat
 fs_github_result fs_github_pick_release(const char *json, const char *asset_pattern, bool include_prereleases,
                                         fs_release_t *out);
 
-const char *fs_github_result_message(fs_github_result r);
+const char *fs_github_result_message(fs_github_result r, fs_lang lang);
 
 /* '*' matches any run of characters (also empty); everything else matches itself. */
 bool fs_glob_match(const char *pattern, const char *name);

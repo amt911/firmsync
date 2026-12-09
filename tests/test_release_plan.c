@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/i18n.h"
 #include "core/release_plan.h"
 
 /* Entries of the real Luma3DSv13.5.zip, in archive order (listed with Python's zipfile). */
@@ -195,14 +196,21 @@ static void test_refusals(void)
 
 static void test_messages(void)
 {
-    const char *unknown = fs_plan_result_message((fs_plan_result)99);
-    for (int a = FS_PLAN_OK; a <= FS_PLAN_MISSING; a++) {
-        const char *m = fs_plan_result_message((fs_plan_result)a);
-        CHECK(m != NULL && m[0] != '\0' && strcmp(m, unknown) != 0);
-        for (int b = FS_PLAN_OK; b < a; b++) {
-            CHECK(strcmp(m, fs_plan_result_message((fs_plan_result)b)) != 0);
+    for (int l = FS_LANG_EN; l <= FS_LANG_ES; l++) {
+        const char *unknown = fs_plan_result_message((fs_plan_result)99, (fs_lang)l);
+        CHECK(unknown != NULL && unknown[0] != '\0');
+        for (int r = FS_PLAN_OK; r <= FS_PLAN_MISSING; r++) {
+            const char *m = fs_plan_result_message((fs_plan_result)r, (fs_lang)l);
+            CHECK(m != NULL && m[0] != '\0');
+            CHECK(strcmp(m, unknown) != 0);
+            CHECK(strcmp(m, fs_plan_result_message((fs_plan_result)r, (fs_lang)(1 - l))) != 0); /* really translated */
+            for (int q = FS_PLAN_OK; q < r; q++) {
+                CHECK(strcmp(m, fs_plan_result_message((fs_plan_result)q, (fs_lang)l)) != 0);
+            }
         }
     }
+    CHECK_EQ_STR(fs_plan_result_message(FS_PLAN_UNSAFE_ENTRY, FS_LANG_EN),
+                 "The downloaded archive contains a dangerous path: it is discarded entirely.");
 }
 
 int main(void)

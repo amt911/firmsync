@@ -105,11 +105,12 @@ int64_t fs_rate_limit_wait(int64_t reset_epoch, int64_t server_epoch)
     return reset_epoch > server_epoch ? reset_epoch - server_epoch : 0;
 }
 
-void fs_rate_limit_message(int64_t wait_s, int local_hour, int local_min, char *buf, size_t n)
+void fs_rate_limit_message(int64_t wait_s, int local_hour, int local_min, fs_lang lang, char *buf, size_t n)
 {
-    static const char head[] = "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en";
+    const char *head = FS_TR(lang, "GitHub request limit reached. Try again in",
+                             "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en");
     if (wait_s < 60) {
-        snprintf(buf, n, "%s menos de un minuto.", head);
+        snprintf(buf, n, "%s %s", head, FS_TR(lang, "less than a minute.", "menos de un minuto."));
         return;
     }
     long minutes = (long)((wait_s + 59) / 60);
@@ -118,5 +119,6 @@ void fs_rate_limit_message(int64_t wait_s, int local_hour, int local_min, char *
         return;
     }
     long at = ((long)local_hour * 60 + local_min + minutes) % (24 * 60);
-    snprintf(buf, n, "%s %ld min (hacia las %02ld:%02ld).", head, minutes, at / 60, at % 60);
+    snprintf(buf, n, "%s %ld min (%s %02ld:%02ld).", head, minutes, FS_TR(lang, "around", "hacia las"), at / 60,
+             at % 60);
 }

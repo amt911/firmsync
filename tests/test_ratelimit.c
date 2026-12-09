@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/i18n.h"
 #include "core/ratelimit.h"
 
 static void check_date(const char *s, bool ok, int64_t expected)
@@ -69,16 +70,22 @@ static void test_wait_and_message(void)
     CHECK_EQ_INT(fs_rate_limit_wait(100, 200), 0);
 
     char m[160];
-    fs_rate_limit_message(1405, 11, 50, m, sizeof(m)); /* 1405 s -> 24 min (rounded up) */
+    fs_rate_limit_message(1405, 11, 50, FS_LANG_ES, m, sizeof(m)); /* 1405 s -> 24 min (rounded up) */
     CHECK_EQ_STR(m, "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en 24 min (hacia las 12:14).");
-    fs_rate_limit_message(1405, -1, -1, m, sizeof(m));
+    fs_rate_limit_message(1405, -1, -1, FS_LANG_ES, m, sizeof(m));
     CHECK_EQ_STR(m, "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en 24 min.");
-    fs_rate_limit_message(30, 11, 50, m, sizeof(m));
+    fs_rate_limit_message(30, 11, 50, FS_LANG_ES, m, sizeof(m));
     CHECK_EQ_STR(m, "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en menos de un minuto.");
-    fs_rate_limit_message(60, 23, 59, m, sizeof(m)); /* exactly one minute, crossing midnight */
+    fs_rate_limit_message(60, 23, 59, FS_LANG_ES, m, sizeof(m)); /* exactly one minute, crossing midnight */
     CHECK_EQ_STR(m, "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en 1 min (hacia las 00:00).");
-    fs_rate_limit_message(3600, 9, 5, m, sizeof(m));
+    fs_rate_limit_message(3600, 9, 5, FS_LANG_ES, m, sizeof(m));
     CHECK_EQ_STR(m, "Límite de consultas a GitHub alcanzado. Vuelve a intentarlo en 60 min (hacia las 10:05).");
+    fs_rate_limit_message(1405, 11, 50, FS_LANG_EN, m, sizeof(m));
+    CHECK_EQ_STR(m, "GitHub request limit reached. Try again in 24 min (around 12:14).");
+    fs_rate_limit_message(1405, -1, -1, FS_LANG_EN, m, sizeof(m));
+    CHECK_EQ_STR(m, "GitHub request limit reached. Try again in 24 min.");
+    fs_rate_limit_message(30, 11, 50, FS_LANG_EN, m, sizeof(m));
+    CHECK_EQ_STR(m, "GitHub request limit reached. Try again in less than a minute.");
 }
 
 int main(void)

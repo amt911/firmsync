@@ -47,7 +47,7 @@ static int check_file(const char *path)
     if (r == FS_FIRM_OK) {
         printf("%s: OK%s%s\n", path, ver[0] ? ", version " : "", ver);
     } else {
-        printf("%s: %s (section %d)\n", path, fs_firm_result_message(r), section);
+        printf("%s: %s (section %d)\n", path, fs_firm_result_message(r, FS_LANG_EN), section);
     }
     free(data);
     return r == FS_FIRM_OK ? 0 : 1;

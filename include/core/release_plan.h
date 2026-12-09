@@ -4,6 +4,8 @@
 #define FIRMSYNC_CORE_RELEASE_PLAN_H
 
 #include <stdbool.h>
+
+#include "core/i18n.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -57,6 +59,6 @@ fs_plan_result fs_release_plan_build(fs_component c, const fs_archive_entry *ent
                                      const fs_plan_options *opt, fs_release_plan *out, char *detail,
                                      size_t detail_len);
 
-const char *fs_plan_result_message(fs_plan_result r);
+const char *fs_plan_result_message(fs_plan_result r, fs_lang lang);
 
 #endif

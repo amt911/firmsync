@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/i18n.h"
 #include "core/github.h"
 #include "fixture.h"
 
@@ -177,14 +178,20 @@ static void test_glob_and_digest(void)
 
 static void test_messages(void)
 {
-    const char *unknown = fs_github_result_message((fs_github_result)99);
-    for (int a = FS_GH_OK; a <= FS_GH_BAD_ASSET; a++) {
-        const char *m = fs_github_result_message((fs_github_result)a);
-        CHECK(m != NULL && m[0] != '\0' && strcmp(m, unknown) != 0);
-        for (int b = FS_GH_OK; b < a; b++) {
-            CHECK(strcmp(m, fs_github_result_message((fs_github_result)b)) != 0);
+    for (int l = FS_LANG_EN; l <= FS_LANG_ES; l++) {
+        const char *unknown = fs_github_result_message((fs_github_result)99, (fs_lang)l);
+        CHECK(unknown != NULL && unknown[0] != '\0');
+        for (int r = FS_GH_OK; r <= FS_GH_BAD_ASSET; r++) {
+            const char *m = fs_github_result_message((fs_github_result)r, (fs_lang)l);
+            CHECK(m != NULL && m[0] != '\0');
+            CHECK(strcmp(m, unknown) != 0);
+            CHECK(strcmp(m, fs_github_result_message((fs_github_result)r, (fs_lang)(1 - l))) != 0); /* really translated */
+            for (int q = FS_GH_OK; q < r; q++) {
+                CHECK(strcmp(m, fs_github_result_message((fs_github_result)q, (fs_lang)l)) != 0);
+            }
         }
     }
+    CHECK_EQ_STR(fs_github_result_message(FS_GH_NO_ASSET, FS_LANG_EN), "The release does not have the expected file.");
 }
 
 int main(void)

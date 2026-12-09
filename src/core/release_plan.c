@@ -148,21 +148,27 @@ fs_plan_result fs_release_plan_build(fs_component c, const fs_archive_entry *ent
     return FS_PLAN_OK;
 }
 
-const char *fs_plan_result_message(fs_plan_result r)
+const char *fs_plan_result_message(fs_plan_result r, fs_lang lang)
 {
     switch (r) {
     case FS_PLAN_OK:
-        return "El archivo descargado es correcto.";
+        return FS_TR(lang, "The downloaded archive is fine.",
+                     "El archivo descargado es correcto.");
     case FS_PLAN_UNSAFE_ENTRY:
-        return "El archivo descargado contiene una ruta peligrosa: se descarta entero.";
+        return FS_TR(lang, "The downloaded archive contains a dangerous path: it is discarded entirely.",
+                     "El archivo descargado contiene una ruta peligrosa: se descarta entero.");
     case FS_PLAN_DUPLICATE:
-        return "El archivo descargado contiene dos entradas con el mismo nombre: se descarta.";
+        return FS_TR(lang, "The downloaded archive contains two entries with the same name: it is discarded.",
+                     "El archivo descargado contiene dos entradas con el mismo nombre: se descarta.");
     case FS_PLAN_TOO_MANY:
-        return "El archivo descargado tiene demasiadas entradas.";
+        return FS_TR(lang, "The downloaded archive has too many entries.",
+                     "El archivo descargado tiene demasiadas entradas.");
     case FS_PLAN_TOO_BIG:
-        return "El archivo descargado ocupa demasiado al descomprimirlo.";
+        return FS_TR(lang, "The downloaded archive is too big once unpacked.",
+                     "El archivo descargado ocupa demasiado al descomprimirlo.");
     case FS_PLAN_MISSING:
-        return "Al archivo descargado le falta un fichero necesario.";
+        return FS_TR(lang, "The downloaded archive lacks a required file.",
+                     "Al archivo descargado le falta un fichero necesario.");
     }
-    return "Error desconocido al revisar el archivo descargado.";
+    return FS_TR(lang, "Unknown error while checking the downloaded archive.", "Error desconocido al revisar el archivo descargado.");
 }

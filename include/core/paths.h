@@ -4,6 +4,8 @@
 
 #include <stdbool.h>
 
+#include "core/i18n.h"
+
 #define FS_PATH_MAX 256 /* bytes including the NUL */
 
 typedef enum {
@@ -26,6 +28,6 @@ fs_path_result fs_path_check_relative(const char *rel);
 /* Case-insensitive (ASCII) suffix test, e.g. fs_path_has_suffix(p, ".firm"). */
 bool fs_path_has_suffix(const char *path, const char *suffix);
 
-const char *fs_path_result_message(fs_path_result r);
+const char *fs_path_result_message(fs_path_result r, fs_lang lang);
 
 #endif

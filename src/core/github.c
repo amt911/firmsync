@@ -168,21 +168,27 @@ fs_github_result fs_github_pick_release(const char *json, const char *asset_patt
     return r;
 }
 
-const char *fs_github_result_message(fs_github_result r)
+const char *fs_github_result_message(fs_github_result r, fs_lang lang)
 {
     switch (r) {
     case FS_GH_OK:
-        return "Respuesta de GitHub correcta.";
+        return FS_TR(lang, "GitHub answered correctly.",
+                     "Respuesta de GitHub correcta.");
     case FS_GH_BAD_JSON:
-        return "GitHub ha devuelto una respuesta que no se entiende.";
+        return FS_TR(lang, "GitHub sent a response that cannot be understood.",
+                     "GitHub ha devuelto una respuesta que no se entiende.");
     case FS_GH_NO_RELEASE:
-        return "No hay ninguna versión publicada que se pueda usar.";
+        return FS_TR(lang, "There is no usable published release.",
+                     "No hay ninguna versión publicada que se pueda usar.");
     case FS_GH_NO_ASSET:
-        return "La versión no trae el archivo esperado.";
+        return FS_TR(lang, "The release does not have the expected file.",
+                     "La versión no trae el archivo esperado.");
     case FS_GH_MANY_ASSETS:
-        return "La versión trae varios archivos posibles: no se elige ninguno.";
+        return FS_TR(lang, "The release has several possible files: none is chosen.",
+                     "La versión trae varios archivos posibles: no se elige ninguno.");
     case FS_GH_BAD_ASSET:
-        return "El archivo de la versión tiene un nombre, enlace, tamaño o hash no válido.";
+        return FS_TR(lang, "The release's file has an invalid name, link, size or hash.",
+                     "El archivo de la versión tiene un nombre, enlace, tamaño o hash no válido.");
     }
-    return "Error desconocido con GitHub.";
+    return FS_TR(lang, "Unknown error with GitHub.", "Error desconocido con GitHub.");
 }

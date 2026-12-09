@@ -5,9 +5,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "core/i18n.h"
 #include "core/paths.h"
 
 typedef struct {
+    fs_lang language; /* [general] language = en | es; English by default */
     bool include_prereleases;
     int min_battery_percent;
     bool dry_run;
@@ -38,12 +40,23 @@ typedef struct {
 
 void fs_config_defaults(fs_config_t *cfg);
 
-/* Parses `len` bytes of config.ini over the defaults. On false, `err` says where and why (the
- * message names the section and key), and `cfg` is zeroed: every component disabled and every
+/* Parses `len` bytes of config.ini over the defaults. On false, `err` says where and why in `lang`
+ * (the message names the section and key), and `cfg` is zeroed: every component disabled and every
  * path empty, so acting on it by mistake does nothing. */
-bool fs_config_parse(const char *text, size_t len, fs_config_t *cfg, fs_config_error_t *err);
+bool fs_config_parse(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err);
 
-/* Writes the default config.ini (Spanish comments) into `buf` when it fits, always
+/* The language a config.ini asks for, read leniently (the rest of the file may be broken): Spanish
+ * only for a `language = es` line in [general], English otherwise. Lets a load error be shown in
+ * the user's language. */
+fs_lang fs_config_peek_language(const char *text, size_t len);
+
+/* Copies config.ini into `out` with [general] language set to `lang`: an existing `language` line
+ * in [general] is replaced, otherwise one is added right after [general] (and [general] at the top
+ * when there is none). Every other byte is kept. Returns the length the result needs (without the
+ * NUL); `out` holds it, NUL-terminated, only when that length is < n. */
+size_t fs_config_set_language(const char *text, size_t len, fs_lang lang, char *out, size_t n);
+
+/* Writes the default config.ini (English comments) into `buf` when it fits, always
  * NUL-terminated if n > 0. Returns the length the full text needs (without the NUL). */
 size_t fs_config_default_text(char *buf, size_t n);
 
