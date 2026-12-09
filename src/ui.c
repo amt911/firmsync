@@ -272,9 +272,9 @@ static const struct {
     u32 color;
 } ACTIONS[FS_UI_ACT_COUNT] = {
     {FS_STR_BTN_CHECK_1, FS_STR_BTN_CHECK_2, "A", C_OK},
-    {FS_STR_BTN_LUMA_1, FS_STR_BTN_LUMA_2, "X", C_BTN_X},
+    {FS_STR_BTN_DL_LUMA_1, FS_STR_BTN_DL_LUMA_2, "X", C_BTN_X},
     {FS_STR_BTN_SYNC_1, FS_STR_BTN_SYNC_2, "Y", C_WARN},
-    {FS_STR_BTN_GM9_1, FS_STR_BTN_GM9_2, "L", C_BTN_L},
+    {FS_STR_BTN_DL_GM9_1, FS_STR_BTN_DL_GM9_2, "L", C_BTN_L},
 };
 
 /* Bottom bar: SELECT / language chip (also R) / START. `left` replaces the SELECT text; right == NULL hides the chip. */

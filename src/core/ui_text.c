@@ -24,6 +24,10 @@ static const char *const TABLE[FS_STR_COUNT][2] = {
     [FS_STR_LOG_BAR_BACK] = {"B  Back", "B  Volver"},
     [FS_STR_LOG_RANGE] = {"Lines %d–%d of %d", "Líneas %d–%d de %d"},
     [FS_STR_CHARGING] = {"Charging %d %%", "Cargando %d %%"},
+    [FS_STR_BTN_DL_LUMA_1] = {"Download", "Descargar"},
+    [FS_STR_BTN_DL_LUMA_2] = {"Luma3DS", "Luma3DS"},
+    [FS_STR_BTN_DL_GM9_1] = {"Download", "Descargar"},
+    [FS_STR_BTN_DL_GM9_2] = {"GodMode9", "GodMode9"},
 };
 
 const char *fs_ui_text(int lang, int id)

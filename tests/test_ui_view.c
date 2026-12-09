@@ -1,0 +1,392 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "check.h"
+#include "core/ui_view.h"
+
+static fs_ui_view base(fs_lang lang)
+{
+    fs_ui_view v;
+    memset(&v, 0, sizeof(v));
+    v.lang = lang;
+    v.version = "0.2.0";
+    v.battery_percent = 80;
+    v.wifi_bars = 2;
+    v.comps[0] = (fs_uv_comp){.enabled = true, .title = "Luma3DS", .folder_files = -1};
+    v.comps[1] = (fs_uv_comp){.enabled = true, .title = "GodMode9", .folder_files = -1};
+    v.rate_remaining = -1;
+    v.minutes_since_check = -1;
+    v.can_check = true;
+    v.progress_permille = -1;
+    return v;
+}
+
+static fs_ui_model build(const fs_ui_view *v)
+{
+    fs_ui_model m;
+    memset(&m, 0xAB, sizeof(m)); /* every field must be set by the builder */
+    fs_ui_build_model(v, &m);
+    return m;
+}
+
+static void test_pills_english(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(m.cards[0].status, FS_UI_UNKNOWN);
+    CHECK_EQ_STR(m.cards[0].status_text, "Not checked");
+
+    v.comps[0].status = FS_UV_UP_TO_DATE;
+    v.comps[1].status = FS_UV_UPDATE;
+    v.comps[1].latest_version_known = true;
+    m = build(&v);
+    CHECK_EQ_INT(m.cards[0].status, FS_UI_UP_TO_DATE);
+    CHECK_EQ_STR(m.cards[0].status_text, "Up to date");
+    CHECK_EQ_INT(m.cards[1].status, FS_UI_UPDATE_AVAILABLE);
+    CHECK_EQ_STR(m.cards[1].status_text, "Update available");
+
+    v.comps[1].latest_version_known = false;
+    m = build(&v);
+    CHECK_EQ_INT(m.cards[1].status, FS_UI_UPDATE_AVAILABLE);
+    CHECK_EQ_STR(m.cards[1].status_text, "Unknown version");
+
+    v.comps[0].status = FS_UV_DOWNLOADED;
+    v.comps[1].status = FS_UV_ERROR;
+    m = build(&v);
+    CHECK_EQ_INT(m.cards[0].status, FS_UI_DOWNLOADED);
+    CHECK_EQ_STR(m.cards[0].status_text, "Downloaded");
+    CHECK_EQ_INT(m.cards[1].status, FS_UI_ERROR);
+    CHECK_EQ_STR(m.cards[1].status_text, "Error");
+
+    v.comps[0].enabled = false;
+    v.comps[0].status = FS_UV_UPDATE; /* stale status of a disabled component must not show */
+    m = build(&v);
+    CHECK_EQ_INT(m.cards[0].status, FS_UI_UNKNOWN);
+    CHECK_EQ_STR(m.cards[0].status_text, "Disabled");
+}
+
+static void test_pills_spanish(void)
+{
+    fs_ui_view v = base(FS_LANG_ES);
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.cards[0].status_text, "Sin comprobar");
+    v.comps[0].status = FS_UV_UP_TO_DATE;
+    v.comps[1].status = FS_UV_UPDATE;
+    v.comps[1].latest_version_known = true;
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].status_text, "Al día");
+    CHECK_EQ_STR(m.cards[1].status_text, "Actualización disponible");
+    v.comps[1].latest_version_known = false;
+    CHECK_EQ_STR(build(&v).cards[1].status_text, "Versión desconocida");
+    v.comps[0].status = FS_UV_DOWNLOADED;
+    v.comps[1].status = FS_UV_ERROR;
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].status_text, "Descargada");
+    CHECK_EQ_STR(m.cards[1].status_text, "Error");
+    v.comps[0].enabled = false;
+    CHECK_EQ_STR(build(&v).cards[0].status_text, "Desactivado");
+}
+
+static void test_fields(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.cards[0].title, "Luma3DS");
+    CHECK_EQ_STR(m.cards[0].fields[0].label, "Running");
+    CHECK_EQ_STR(m.cards[0].fields[0].value, "—");
+    CHECK_EQ_STR(m.cards[0].fields[1].label, "On the SD");
+    CHECK_EQ_STR(m.cards[0].fields[1].value, "—");
+    CHECK_EQ_STR(m.cards[0].fields[2].label, "Latest");
+    CHECK_EQ_STR(m.cards[0].fields[2].value, "—");
+    CHECK_EQ_STR(m.cards[1].title, "GodMode9");
+    CHECK_EQ_STR(m.cards[1].fields[0].label, "On the SD");
+    CHECK_EQ_STR(m.cards[1].fields[1].label, "Latest");
+    CHECK_EQ_STR(m.cards[1].fields[2].label, "Folder gm9/");
+    CHECK_EQ_STR(m.cards[1].fields[2].value, "—");
+
+    v.luma_running = "v13.4";
+    v.comps[0].have_sd = true;
+    v.comps[0].sd_version = "v13.5";
+    v.comps[0].checked = true;
+    v.comps[0].latest_tag = "v13.6";
+    v.comps[1].have_sd = true;
+    v.comps[1].sd_version = "v2.2.2";
+    v.comps[1].checked = true;
+    v.comps[1].latest_tag = "v2.2.3";
+    v.comps[1].folder_files = 21;
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].fields[0].value, "v13.4");
+    CHECK_EQ_STR(m.cards[0].fields[1].value, "v13.5");
+    CHECK_EQ_STR(m.cards[0].fields[2].value, "v13.6");
+    CHECK_EQ_STR(m.cards[1].fields[0].value, "v2.2.2");
+    CHECK_EQ_STR(m.cards[1].fields[1].value, "v2.2.3");
+    CHECK_EQ_STR(m.cards[1].fields[2].value, "21 files");
+
+    /* have_sd false wins over a stale string; checked false wins over a stale tag */
+    v.comps[0].have_sd = false;
+    v.comps[0].checked = false;
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].fields[1].value, "—");
+    CHECK_EQ_STR(m.cards[0].fields[2].value, "—");
+
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].fields[0].label, "En ejecución");
+    CHECK_EQ_STR(m.cards[0].fields[1].label, "En la SD");
+    CHECK_EQ_STR(m.cards[0].fields[2].label, "Última");
+    CHECK_EQ_STR(m.cards[1].fields[2].label, "Carpeta gm9/");
+    CHECK_EQ_STR(m.cards[1].fields[2].value, "21 archivos");
+}
+
+static void test_disabled_component_fields(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    v.comps[1].enabled = false;
+    v.comps[1].have_sd = true;
+    v.comps[1].sd_version = "v2.2.2";
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.cards[1].fields[0].value, "—");
+    CHECK_EQ_STR(m.cards[1].fields[1].value, "—");
+    CHECK_EQ_STR(m.cards[1].note, "");
+}
+
+static void test_notes(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.cards[0].note, ""); /* no placeholder until milestone 6 */
+    CHECK_EQ_STR(m.cards[1].note, "");
+
+    v.comps[0].status = FS_UV_UP_TO_DATE;
+    v.comps[1].status = FS_UV_UPDATE;
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].note, "");
+    CHECK_EQ_STR(m.cards[1].note, "");
+
+    v.comps[0].status = FS_UV_DOWNLOADED;
+    v.comps[1].status = FS_UV_ERROR;
+    v.comps[1].error = "GitHub answered HTTP 403.";
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].note, "Downloaded and verified in tmp/");
+    CHECK(m.cards[0].note_ok);
+    CHECK_EQ_STR(m.cards[1].note, "GitHub answered HTTP 403.");
+    CHECK(!m.cards[1].note_ok);
+
+    v.comps[1].error = NULL;
+    CHECK_EQ_STR(build(&v).cards[1].note, "Error");
+    v.comps[1].error = "";
+    CHECK_EQ_STR(build(&v).cards[1].note, "Error");
+
+    v.lang = FS_LANG_ES;
+    v.comps[1].error = "GitHub respondió HTTP 403.";
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].note, "Descargado y verificado en tmp/");
+    CHECK_EQ_STR(m.cards[1].note, "GitHub respondió HTTP 403.");
+}
+
+static void expect_actions(const fs_ui_model *m, bool a, bool x, bool y, bool l)
+{
+    CHECK_EQ_INT(m->action_enabled[FS_UI_ACT_CHECK], a);
+    CHECK_EQ_INT(m->action_enabled[FS_UI_ACT_UPDATE_LUMA], x);
+    CHECK_EQ_INT(m->action_enabled[FS_UI_ACT_SYNC_CTRNAND], y);
+    CHECK_EQ_INT(m->action_enabled[FS_UI_ACT_UPDATE_GM9], l);
+}
+
+static void test_actions(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    expect_actions((fs_ui_model[]){build(&v)}, true, false, false, false);
+
+    v.comps[0].status = FS_UV_UPDATE;
+    expect_actions((fs_ui_model[]){build(&v)}, true, true, false, false);
+    v.comps[1].status = FS_UV_UPDATE;
+    expect_actions((fs_ui_model[]){build(&v)}, true, true, false, true);
+
+    v.comps[0].status = FS_UV_UP_TO_DATE;
+    expect_actions((fs_ui_model[]){build(&v)}, true, false, false, true);
+    v.comps[1].status = FS_UV_DOWNLOADED; /* already downloaded: not offered again */
+    expect_actions((fs_ui_model[]){build(&v)}, true, false, false, false);
+    v.comps[1].status = FS_UV_ERROR;
+    expect_actions((fs_ui_model[]){build(&v)}, true, false, false, false);
+
+    /* a disabled component never offers its download */
+    v.comps[0].status = FS_UV_UPDATE;
+    v.comps[0].enabled = false;
+    expect_actions((fs_ui_model[]){build(&v)}, true, false, false, false);
+    v.comps[0].enabled = true;
+
+    /* config or network down: no check */
+    v.can_check = false;
+    expect_actions((fs_ui_model[]){build(&v)}, false, true, false, false);
+    v.can_check = true;
+
+    /* busy: nothing at all, even with updates pending */
+    v.comps[1].status = FS_UV_UPDATE;
+    v.busy = true;
+    expect_actions((fs_ui_model[]){build(&v)}, false, false, false, false);
+    v.busy = false;
+
+    /* Y (sync SD to CTRNAND) stays off until milestone 6, whatever the state */
+    v.comps[0].status = FS_UV_DOWNLOADED;
+    v.comps[0].have_sd = true;
+    v.comps[0].sd_version = "v13.5";
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_SYNC_CTRNAND], 0);
+}
+
+static void test_footer(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    CHECK_EQ_STR(build(&v).footer, "Not checked yet");
+    v.rate_remaining = 58;
+    CHECK_EQ_STR(build(&v).footer, "Not checked yet  —  GitHub: 58 requests left");
+    v.minutes_since_check = 1;
+    CHECK_EQ_STR(build(&v).footer, "Checked 1 min ago  —  GitHub: 58 requests left");
+    v.minutes_since_check = 0;
+    CHECK_EQ_STR(build(&v).footer, "Checked just now  —  GitHub: 58 requests left");
+    v.minutes_since_check = 59;
+    CHECK_EQ_STR(build(&v).footer, "Checked 59 min ago  —  GitHub: 58 requests left");
+    v.minutes_since_check = 125;
+    CHECK_EQ_STR(build(&v).footer, "Checked 2 h ago  —  GitHub: 58 requests left");
+    v.rate_remaining = -1;
+    CHECK_EQ_STR(build(&v).footer, "Checked 2 h ago");
+    v.rate_remaining = 0;
+    CHECK_EQ_STR(build(&v).footer, "Checked 2 h ago  —  GitHub: 0 requests left");
+
+    v = base(FS_LANG_ES);
+    CHECK_EQ_STR(build(&v).footer, "Aún sin comprobar");
+    v.rate_remaining = 58;
+    v.minutes_since_check = 1;
+    CHECK_EQ_STR(build(&v).footer, "Comprobado hace 1 min  —  GitHub: 58 consultas libres");
+    v.minutes_since_check = 0;
+    CHECK_EQ_STR(build(&v).footer, "Comprobado ahora mismo  —  GitHub: 58 consultas libres");
+    v.minutes_since_check = 180;
+    CHECK_EQ_STR(build(&v).footer, "Comprobado hace 3 h  —  GitHub: 58 consultas libres");
+}
+
+static void test_header_and_passthrough(void)
+{
+    fs_ui_view v = base(FS_LANG_ES);
+    v.charging = true;
+    v.message = "Hola";
+    v.message_is_error = true;
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(m.lang, 1);
+    CHECK_EQ_STR(m.version, "v0.2.0");
+    CHECK_EQ_INT(m.battery_percent, 80);
+    CHECK(m.charging);
+    CHECK_EQ_INT(m.wifi_bars, 2);
+    CHECK_EQ_STR(m.message, "Hola");
+    CHECK(m.message_is_error);
+    CHECK_EQ_INT(m.progress_permille, -1);
+    CHECK_EQ_STR(m.progress_label, "");
+
+    v = base(FS_LANG_EN);
+    v.version = "d8b149f-dirty"; /* a git describe: no "v" invented in front of it */
+    CHECK_EQ_STR(build(&v).version, "d8b149f-dirty");
+    v.version = "v0.3.0";
+    CHECK_EQ_STR(build(&v).version, "v0.3.0");
+    v.version = NULL;
+    CHECK_EQ_STR(build(&v).version, "");
+
+    v.battery_percent = -1;
+    v.wifi_bars = -1;
+    m = build(&v);
+    CHECK_EQ_INT(m.battery_percent, -1);
+    CHECK_EQ_INT(m.wifi_bars, -1);
+    v.battery_percent = 250;
+    v.wifi_bars = 9;
+    m = build(&v);
+    CHECK_EQ_INT(m.battery_percent, 100);
+    CHECK_EQ_INT(m.wifi_bars, 3);
+    v.battery_percent = -7;
+    v.wifi_bars = -7;
+    m = build(&v);
+    CHECK_EQ_INT(m.battery_percent, -1);
+    CHECK_EQ_INT(m.wifi_bars, -1);
+    CHECK_EQ_INT(build(&(fs_ui_view){.lang = (fs_lang)7, .version = "1"}).lang, 0); /* only 0 / 1 */
+}
+
+static void test_progress(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    v.busy = true;
+    v.progress_permille = 360;
+    v.progress_label = "Downloading GodMode9… 1.2 / 3.4 MB";
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(m.progress_permille, 360);
+    CHECK_EQ_STR(m.progress_label, "Downloading GodMode9… 1.2 / 3.4 MB");
+    v.progress_permille = 5000;
+    CHECK_EQ_INT(build(&v).progress_permille, 1000);
+    v.progress_permille = -50;
+    CHECK_EQ_INT(build(&v).progress_permille, -1);
+    v.progress_permille = 0;
+    CHECK_EQ_INT(build(&v).progress_permille, 0);
+}
+
+static void test_truncation(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    char longtag[200], longerr[400];
+    memset(longtag, 'v', sizeof(longtag) - 1);
+    longtag[sizeof(longtag) - 1] = '\0';
+    /* "é" is 2 bytes: an odd cut point would split it */
+    for (size_t i = 0; i + 1 < sizeof(longerr) - 1; i += 2)
+        memcpy(longerr + i, "é", 2);
+    longerr[sizeof(longerr) - 1] = '\0';
+    v.comps[0].checked = true;
+    v.comps[0].latest_tag = longtag;
+    v.comps[0].have_sd = true;
+    v.comps[0].sd_version = longtag;
+    v.luma_running = longtag;
+    v.comps[1].status = FS_UV_ERROR;
+    v.comps[1].error = longerr;
+    v.message = longerr;
+    v.progress_permille = 10;
+    v.progress_label = longerr;
+    v.comps[0].title = longtag;
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(strlen(m.cards[0].fields[2].value), sizeof(m.cards[0].fields[2].value) - 1);
+    CHECK_EQ_INT(strlen(m.cards[0].fields[0].value), sizeof(m.cards[0].fields[0].value) - 1);
+    CHECK_EQ_INT(strlen(m.cards[0].title), sizeof(m.cards[0].title) - 1);
+    /* UTF-8 cuts: never half of an "é" (0xC3 0xA9) */
+    const char *texts[] = {m.cards[1].note, m.message, m.progress_label};
+    size_t caps[] = {sizeof(m.cards[1].note), sizeof(m.message), sizeof(m.progress_label)};
+    for (int t = 0; t < 3; t++) {
+        size_t n = strlen(texts[t]);
+        CHECK(n > 0 && n < caps[t]);
+        CHECK(n % 2 == 0);
+        for (size_t i = 0; i + 1 < n; i += 2)
+            CHECK((unsigned char)texts[t][i] == 0xC3 && (unsigned char)texts[t][i + 1] == 0xA9);
+    }
+    /* footer made of a long thing is cut too */
+    v.rate_remaining = 2147483647;
+    v.minutes_since_check = 2147483647;
+    CHECK(strlen(build(&v).footer) < sizeof(m.footer));
+}
+
+static void test_control_characters_become_spaces(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    v.message = "line one\nline two\t!";
+    v.comps[1].status = FS_UV_ERROR;
+    v.comps[1].error = "bad\r\nthing";
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.message, "line one line two !");
+    CHECK_EQ_STR(m.cards[1].note, "bad  thing");
+}
+
+int main(void)
+{
+    test_pills_english();
+    test_pills_spanish();
+    test_fields();
+    test_disabled_component_fields();
+    test_notes();
+    test_actions();
+    test_footer();
+    test_header_and_passthrough();
+    test_progress();
+    test_truncation();
+    test_control_characters_become_spaces();
+    return CHECK_DONE();
+}
