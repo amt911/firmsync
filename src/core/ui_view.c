@@ -293,7 +293,7 @@ void fs_ui_build_reinstall_confirm(fs_lang lang, const char *name, uint64_t titl
     fs_ui_sanitize(tmp, title, tcap);
     fs_cia_title_hex(title_id, hex);
     fs_cia_version_text(title_version, ver, sizeof(ver));
-    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Version %s (or a newer one) is already installed.", "La versión %s (o una más nueva) ya está instalada."), ver);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Version %s or newer is already installed.", "La versión %s o una más nueva ya está instalada."), ver);
     fs_ui_sanitize(tmp, lines[0], FS_UI_CONFIRM_LINE_MAX);
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "Title ID %s.", "ID del título %s."), hex);
     fs_ui_sanitize(tmp, lines[1], FS_UI_CONFIRM_LINE_MAX);

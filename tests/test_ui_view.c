@@ -731,14 +731,14 @@ static void test_reinstall_confirm(void)
     char title[48], lines[5][FS_UI_CONFIRM_LINE_MAX];
     fs_ui_build_reinstall_confirm(FS_LANG_EN, "Checkpoint", 0x000400000BCFFF00ull, 5168, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Reinstall Checkpoint?");
-    CHECK_EQ_STR(lines[0], "Version 5.3.0 (or a newer one) is already installed.");
+    CHECK_EQ_STR(lines[0], "Version 5.3.0 or newer is already installed.");
     CHECK_EQ_STR(lines[1], "Title ID 000400000bcfff00.");
     CHECK_EQ_STR(lines[2], "To reinstall it, the installed copy is removed first.");
     CHECK_EQ_STR(lines[3], "Data the app keeps in its system save would be lost.");
     CHECK_EQ_STR(lines[4], "FirmSync does not delete tickets.");
     fs_ui_build_reinstall_confirm(FS_LANG_ES, "Checkpoint", 0x000400000BCFFF00ull, 5168, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "¿Reinstalar Checkpoint?");
-    CHECK_EQ_STR(lines[0], "La versión 5.3.0 (o una más nueva) ya está instalada.");
+    CHECK_EQ_STR(lines[0], "La versión 5.3.0 o una más nueva ya está instalada.");
     CHECK_EQ_STR(lines[1], "ID del título 000400000bcfff00.");
     CHECK_EQ_STR(lines[2], "Para reinstalarlo se quita antes la copia instalada.");
     CHECK_EQ_STR(lines[3], "Los datos que la app guarda en su guardado de sistema se perderían.");
