@@ -27,13 +27,31 @@ Three PRs, in this order: sources, CIA, extras. Each one keeps the earlier behav
   `https://codeberg.org/<o>/<n>/releases/download/`; GitLab `https://gitlab.com/`; Universal-DB any
   `https://` URL (the DB is curated; 95 % are github.com, the rest codeberg/gitlab/a few sites).
   TLS verification always on, redirects only to `https://`.
+- Path rules, for every source (review of d171f60): a download URL with `\` or `#` anywhere, with `..`
+  as a path segment (only the part before `?` counts, GitLab raw links end in `?inline=false`), or with a
+  percent-encoded `.`, `/` or `\` (`%2e`, `%2f`, `%5c`, any case) anywhere is refused, so a release link
+  cannot walk out of its folder. Also refused: spaces, control or non-ASCII bytes, a port of more than
+  5 digits or with junk after it, and URLs of 512 bytes or more.
+- **Decision: GitHub and GitLab download URLs are bound to the host only** (`https://github.com/`,
+  `https://gitlab.com/`), not to `owner/name`. The maintainer of a repo controls what its release links
+  to anyway (they can attach any file), and GitHub renames and transfers would break an owner/name
+  binding for apps that still work. Codeberg is bound to the repo path because its releases live under
+  `/<o>/<n>/releases/download/`, which is stable.
+- **Decision: Universal-DB download hosts stay "any https host"**, but not an address: a host made only of
+  digits and dots, or containing `[` (an IP literal), and a host without a dot (`localhost`, `nas`) are
+  refused, so a DB entry cannot point FirmSync at the user's own network. Ports stay allowed (a real entry
+  uses `:7777`).
+- Universal-DB `full.json` is parsed once per check, and a slug that appears twice in it, even once as a
+  non-3DS entry, is an error for that app (no silent first-wins). cJSON is built with
+  `-DCJSON_NESTING_LIMIT=64` (a compile flag; `lib/` is untouched); the raw file is capped at 6 MiB.
 - Integrity: GitHub has a SHA-256 digest per asset; Codeberg and Universal-DB give only a size;
   GitLab gives nothing (size from `Content-Length`, the size cap still applies). The confirmation
   screen says which checks the file passed ("SHA-256 from GitHub" / "size only" / "TLS only"), and
   every file is still validated (`fs_check_3dsx`, the CIA checks below).
 - Versions: tags compare as today. Universal-DB `version` is free text (`git`, `nightly-2.1`), so a
-  Universal-DB app is up to date when its record's `updated` equals the entry's `updated` (that is
-  how Universal-Updater decides); the record keeps `updated` next to the tag.
+  Universal-DB app is up to date only when the entry's `updated` and the record's `updated` are both
+  non-empty and equal AND the version is the same; an entry without `updated` is "Version unknown" (the
+  install is still offered). The record keeps `updated` next to the tag.
 - Rate limits: GitHub 60/h (unchanged), GitLab 500 per window, Codeberg 2000/600 s, Universal-DB is
   a static file. Still one request per app per check (one in total for Universal-DB).
 
