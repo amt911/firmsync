@@ -6,7 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/config.h"
 #include "core/hash.h"
+#include "core/i18n.h"
 #include "core/paths.h"
 
 #define FS_STATE_SCHEMA 1
@@ -24,22 +26,45 @@ typedef struct {
     fs_file_hash_t files[FS_STATE_MAX_FILES]; /* absolute: "sdmc:/..." or a CTRNAND path */
 } fs_component_state_t;
 
+/* What FirmSync last wrote for an extra app: a .3dsx carries no version, so this is how the
+ * installed one is known (only while the file still has this hash). */
+typedef struct {
+    char path[FS_PATH_MAX]; /* sdmc:/....3dsx */
+    char repo[FS_REPO_MAX];
+    char tag[FS_STATE_TAG_MAX];
+    uint8_t sha256[FS_SHA256_SIZE];
+} fs_app_record_t;
+
 typedef struct {
     fs_component_state_t luma, gm9;
     size_t ngm9_release;
     fs_file_hash_t gm9_release[FS_STATE_MAX_FILES]; /* relative to gm9/, as in the release */
+    size_t napps;
+    fs_app_record_t apps[FS_APPS_MAX];
 } fs_state_t;
 
 void fs_state_init(fs_state_t *st);
 
 /* On false `err` explains why and `st` is left exactly as fs_state_init: the caller then treats
  * it as "no previous state", which makes the gm9/ policy write .new files, never overwrite. */
-bool fs_state_parse(const char *json, fs_state_t *st, char *err, size_t errlen);
+bool fs_state_parse(const char *json, fs_lang lang, fs_state_t *st, char *err, size_t errlen);
 
 /* JSON text, malloc'd (free it with free()); NULL if out of memory. */
 char *fs_state_serialize(const fs_state_t *st);
 
 /* Hash of `relpath` in the previous gm9/ release, or NULL if unknown. */
 const uint8_t *fs_state_gm9_release_hash(const fs_state_t *st, const char *relpath);
+
+/* The record for the file at `path` (compared without case, as FAT does), or NULL. */
+const fs_app_record_t *fs_state_find_app(const fs_state_t *st, const char *path);
+
+/* Records that FirmSync wrote `path` from `repo` at `tag` with this hash, replacing the record
+ * of the same file. False, and `st` unchanged, when a value would not load back (path not an SD
+ * .3dsx, bad repo, tag too long) or when FS_APPS_MAX other files are recorded already. */
+bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const char *tag,
+                      const uint8_t sha256[FS_SHA256_SIZE]);
+
+/* Drops the records of files no app in `cfg` names any more (order kept, freed slots zeroed). */
+void fs_state_prune_apps(fs_state_t *st, const fs_config_t *cfg);
 
 #endif

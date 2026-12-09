@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,13 +25,18 @@ static void sample(fs_state_t *st)
     add(st->gm9.files, &st->gm9.nfiles, "sdmc:/luma/payloads/GodMode9.firm", 0x21);
     add(st->gm9_release, &st->ngm9_release, "scripts/GM9Megascript.gm9", 0x31);
     add(st->gm9_release, &st->ngm9_release, "languages/es.trf", 0x32);
+    uint8_t h[FS_SHA256_SIZE];
+    memset(h, 0x41, sizeof(h));
+    CHECK(fs_state_set_app(st, "sdmc:/3ds/Anemone3DS.3dsx", "astronautlevel2/Anemone3DS", "v3.0.1", h));
+    memset(h, 0x42, sizeof(h));
+    CHECK(fs_state_set_app(st, "sdmc:/3ds/FBI/FBI.3dsx", "Steveice10/FBI", "2.6.1", h));
 }
 
 static bool parse(const char *json, fs_state_t *st)
 {
     char err[160];
     err[0] = '\0';
-    bool ok = fs_state_parse(json, st, err, sizeof(err));
+    bool ok = fs_state_parse(json, FS_LANG_EN, st, err, sizeof(err));
     if (!ok) {
         CHECK(err[0] != '\0'); /* a failure always says why */
     }
@@ -151,6 +157,148 @@ static void test_lookup(void)
     CHECK(fs_state_gm9_release_hash(&empty, "scripts/GM9Megascript.gm9") == NULL);
 }
 
+#define HX "\"4141414141414141414141414141414141414141414141414141414141414141\""
+
+/* {"schema": 1, "apps": {<entries>}} */
+static const char *apps_json(const char *entries)
+{
+    static char buf[4096];
+    snprintf(buf, sizeof(buf), "{\"schema\": 1, \"apps\": {%s}}", entries);
+    return buf;
+}
+
+static void test_apps(void)
+{
+    sample(&a);
+    CHECK_EQ_INT(a.napps, 2);
+    CHECK_EQ_STR(a.apps[0].path, "sdmc:/3ds/Anemone3DS.3dsx");
+    CHECK_EQ_STR(a.apps[0].repo, "astronautlevel2/Anemone3DS");
+    CHECK_EQ_STR(a.apps[0].tag, "v3.0.1");
+    CHECK_EQ_INT(a.apps[1].sha256[31], 0x42);
+    char *json = fs_state_serialize(&a);
+    CHECK(json != NULL);
+    if (json) {
+        CHECK(strstr(json, "\"apps\"") != NULL);
+        CHECK(strstr(json, "\"astronautlevel2/Anemone3DS\"") != NULL);
+        CHECK(parse(json, &b));
+        CHECK_EQ_MEM(&a, &b, sizeof(a));
+        free(json);
+    }
+
+    CHECK(parse(apps_json("\"sdmc:/3ds/A.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1.0\", \"sha256\": " HX "}"), &b));
+    CHECK_EQ_INT(b.napps, 1);
+    CHECK_EQ_STR(b.apps[0].path, "sdmc:/3ds/A.3dsx");
+    CHECK_EQ_STR(b.apps[0].repo, "a/b");
+    CHECK_EQ_STR(b.apps[0].tag, "v1.0");
+    CHECK_EQ_INT(b.apps[0].sha256[0], 0x41);
+    CHECK(parse("{\"schema\": 1, \"apps\": {}}", &b));
+    CHECK_EQ_INT(b.napps, 0);
+
+    /* find: FAT paths are case-insensitive */
+    const fs_app_record_t *r = fs_state_find_app(&a, "SDMC:/3DS/fbi/fbi.3DSX");
+    CHECK(r != NULL && strcmp(r->repo, "Steveice10/FBI") == 0);
+    CHECK(fs_state_find_app(&a, "sdmc:/3ds/Other.3dsx") == NULL);
+    CHECK(fs_state_find_app(&empty, "sdmc:/3ds/Anemone3DS.3dsx") == NULL);
+
+    /* set replaces the record of the same file, in place */
+    uint8_t h[FS_SHA256_SIZE];
+    memset(h, 0x43, sizeof(h));
+    CHECK(fs_state_set_app(&a, "sdmc:/3ds/anemone3ds.3dsx", "astronautlevel2/Anemone3DS", "v3.1", h));
+    CHECK_EQ_INT(a.napps, 2);
+    CHECK_EQ_STR(a.apps[0].tag, "v3.1");
+    CHECK_EQ_STR(a.apps[0].path, "sdmc:/3ds/anemone3ds.3dsx");
+    CHECK_EQ_INT(a.apps[0].sha256[0], 0x43);
+    CHECK_EQ_STR(a.apps[1].tag, "2.6.1");
+
+    /* set refuses what parse would refuse, and leaves the state as it was */
+    memcpy(&b, &a, sizeof(a));
+    CHECK(!fs_state_set_app(&a, "/3ds/a.3dsx", "a/b", "v1", h));
+    CHECK(!fs_state_set_app(&a, "sdmc:/3ds/a.cia", "a/b", "v1", h));
+    CHECK(!fs_state_set_app(&a, "sdmc:/3ds/a.3dsx", "a", "v1", h));
+    CHECK(!fs_state_set_app(&a, "sdmc:/3ds/a.3dsx", "a/b", "v1234567890123456789012345678901", h));
+    CHECK_EQ_MEM(&a, &b, sizeof(a));
+
+    /* full: no 17th record */
+    fs_state_init(&b);
+    for (int i = 0; i < FS_APPS_MAX; i++) {
+        char p[64];
+        snprintf(p, sizeof(p), "sdmc:/3ds/a%d.3dsx", i);
+        CHECK(fs_state_set_app(&b, p, "a/b", "v1", h));
+    }
+    CHECK_EQ_INT(b.napps, FS_APPS_MAX);
+    CHECK(!fs_state_set_app(&b, "sdmc:/3ds/extra.3dsx", "a/b", "v1", h));
+    CHECK(fs_state_set_app(&b, "sdmc:/3ds/a7.3dsx", "a/b", "v2", h)); /* replacing still works */
+    CHECK_EQ_INT(b.napps, FS_APPS_MAX);
+}
+
+static void test_prune_apps(void)
+{
+    static fs_config_t cfg;
+    fs_config_defaults(&cfg);
+    cfg.napps = 1;
+    strcpy(cfg.apps[0].path, "SDMC:/3ds/fbi/FBI.3dsx");
+    sample(&a);
+    fs_state_prune_apps(&a, &cfg);
+    CHECK_EQ_INT(a.napps, 1);
+    CHECK_EQ_STR(a.apps[0].path, "sdmc:/3ds/FBI/FBI.3dsx");
+    CHECK_EQ_STR(a.apps[0].tag, "2.6.1");
+    /* the freed slot is cleared, so the struct compares equal to a fresh parse */
+    static fs_app_record_t zero;
+    CHECK_EQ_MEM(&a.apps[1], &zero, sizeof(zero));
+    cfg.napps = 0;
+    fs_state_prune_apps(&a, &cfg);
+    CHECK_EQ_INT(a.napps, 0);
+    CHECK_EQ_MEM(&a.apps[0], &zero, sizeof(zero));
+}
+
+static void test_app_rejects(void)
+{
+    expect_reject("{\"schema\": 1, \"apps\": []}", "apps not an object");
+    expect_reject("{\"schema\": 1, \"apps\": {}, \"apps\": {}}", "apps twice");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": 1"), "entry not an object");
+    expect_reject(apps_json("\"/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX "}"), "not an SD path");
+    expect_reject(apps_json("\"sdmc:/3ds/a.cia\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX "}"), "not a .3dsx");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX "}, "
+                            "\"sdmc:/3ds/A.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX "}"),
+                  "same file twice");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"tag\": \"v1\", \"sha256\": " HX "}"), "no repo");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"sha256\": " HX "}"), "no tag");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\"}"), "no sha256");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a\", \"tag\": \"v1\", \"sha256\": " HX "}"), "bad repo");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": 5, \"tag\": \"v1\", \"sha256\": " HX "}"), "repo not text");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": 1, \"sha256\": " HX "}"), "tag not text");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1234567890123456789012345678901\", "
+                            "\"sha256\": " HX "}"),
+                  "tag too long");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": \"41\"}"), "bad hash");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX ", \"x\": 1}"),
+                  "unknown key");
+    expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"tag\": \"v2\", \"sha256\": " HX "}"),
+                  "tag twice");
+    static char many[4096];
+    size_t n = 0;
+    for (int i = 0; i <= FS_APPS_MAX; i++) {
+        n += (size_t)snprintf(many + n, sizeof(many) - n, "%s\"sdmc:/a%d.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX "}",
+                              i ? ", " : "", i);
+    }
+    expect_reject(apps_json(many), "17 apps");
+}
+
+static void test_messages(void)
+{
+    char err[160];
+    CHECK(!fs_state_parse("{}", FS_LANG_EN, &b, err, sizeof(err)));
+    CHECK_EQ_STR(err, "state.json does not say its version (schema)");
+    CHECK(!fs_state_parse("{}", FS_LANG_ES, &b, err, sizeof(err)));
+    CHECK_EQ_STR(err, "state.json no dice su versión (schema)");
+    CHECK(!fs_state_parse(apps_json("\"sdmc:/3ds/a.3dsx\": {\"tag\": \"v1\", \"sha256\": " HX "}"), FS_LANG_EN, &b, err,
+                          sizeof(err)));
+    CHECK_EQ_STR(err, "apps: sdmc:/3ds/a.3dsx: repo is missing");
+    CHECK(!fs_state_parse(apps_json("\"sdmc:/3ds/a.3dsx\": {\"tag\": \"v1\", \"sha256\": " HX "}"), FS_LANG_ES, &b, err,
+                          sizeof(err)));
+    CHECK_EQ_STR(err, "apps: sdmc:/3ds/a.3dsx: falta repo");
+}
+
 int main(void)
 {
     fs_state_init(&empty);
@@ -158,5 +306,9 @@ int main(void)
     test_optional_parts();
     test_rejects();
     test_lookup();
+    test_apps();
+    test_prune_apps();
+    test_app_rejects();
+    test_messages();
     return CHECK_DONE();
 }

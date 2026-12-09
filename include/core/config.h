@@ -5,8 +5,22 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "core/github.h"
 #include "core/i18n.h"
 #include "core/paths.h"
+
+#define FS_APPS_MAX 16     /* sections of apps.ini */
+#define FS_APP_NAME_MAX 25 /* bytes including the NUL */
+
+/* A homebrew app from apps.ini: FirmSync installs its .3dsx on the SD from a repo's latest
+ * release and keeps it up to date (docs/superpowers/specs/2026-12-09-extra-apps-design.md). */
+typedef struct {
+    char name[FS_APP_NAME_MAX];     /* the section name; shown on screen */
+    bool enabled;
+    char repo[FS_REPO_MAX];         /* "owner/name" */
+    char asset[FS_ASSET_NAME_MAX];  /* asset name pattern, ends in .3dsx; default "*.3dsx" */
+    char path[FS_PATH_MAX];         /* sdmc:/....3dsx; default sdmc:/3ds/<name>.3dsx */
+} fs_app_entry_t;
 
 typedef struct {
     fs_lang language; /* [general] language = en | es; English by default */
@@ -31,6 +45,8 @@ typedef struct {
         bool ctrnand_payload_sync;
         char ctrnand_payload_path[FS_PATH_MAX];
     } gm9;
+    size_t napps; /* from apps.ini (fs_config_parse_apps), file order; 0 after fs_config_parse */
+    fs_app_entry_t apps[FS_APPS_MAX];
 } fs_config_t;
 
 typedef struct {
@@ -44,6 +60,17 @@ void fs_config_defaults(fs_config_t *cfg);
  * (the message names the section and key), and `cfg` is zeroed: every component disabled and every
  * path empty, so acting on it by mistake does nothing. */
 bool fs_config_parse(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err);
+
+/* Parses apps.ini — one [<name>] section per app with `repo` (required), `asset`, `path` and
+ * `enabled` — into cfg->apps, replacing any apps there. `cfg` must hold the loaded config.ini:
+ * an app's path may not be a file Luma or GodMode9 own (nor another app's, nor inside gm9/ or
+ * sdmc:/3ds/firmsync/). On false, `err` says where and why and `cfg` has no apps; the config.ini
+ * settings are left as they were. */
+/* The destination rules of apps.ini for app `a` alone (not a file Luma/GodMode9 or an earlier app owns, not
+ * inside gm9_folder_path or sdmc:/3ds/firmsync/): used on load and again right before an install. */
+bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang lang, fs_config_error_t *err);
+
+bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err);
 
 /* The language a config.ini asks for, read leniently (the rest of the file may be broken): Spanish
  * only for a `language = es` line in [general], English otherwise. Lets a load error be shown in

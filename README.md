@@ -18,6 +18,17 @@ Cada [release](../../releases) publicada lleva `FirmSync.3dsx` (para el Homebrew
 ([`.github/workflows/build.yml`](.github/workflows/build.yml)). Cada push a `main` y cada pull request
 dejan también los dos archivos como *artifacts* del workflow.
 
+## Más apps (`apps.ini`)
+
+FirmSync también puede instalar y mantener al día otras apps homebrew (Anemone3DS, FBI, Checkpoint…)
+a partir de una lista tuya. Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y
+deja las apps que quieras: una sección `[Nombre]` por app, con `repo = propietario/nombre` del
+repositorio de GitHub (lo demás es opcional: `asset`, `path`, `enabled`). En la app, pasa a la página
+**Apps** con la cruceta (izquierda/derecha) o tocando su pestaña, pulsa **A** para comprobar y **X**
+para instalar o actualizar la app marcada; antes te pregunta con el archivo, la ruta y el SHA-256.
+Solo se instalan archivos `.3dsx` (los de la carpeta `3ds/` del Homebrew Launcher). Si `apps.ini`
+tiene un error, la página Apps lo dice y Luma3DS/GodMode9 siguen funcionando.
+
 ## Compilar
 
 ### Opción A — contenedor (recomendada, no instala nada en el sistema)

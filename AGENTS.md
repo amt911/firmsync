@@ -234,7 +234,8 @@ firmsync/
 │   ├── core/               # PURE logic — no <3ds.h>, compiled by `make test` with host gcc:
 │   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy,
 │   │                       #   ui_layout (buttons, hit-testing, input -> action, confirm-dialog guard), ui_text (EN/ES labels),
-│   │                       #   ui_view (app data -> screen model: pills, fields, actions, footer)
+│   │                       #   ui_view (app data -> screen model: pills, fields, actions, footer, Apps page, install confirmation),
+│   │                       #   apps (installed-version status of extra apps; apps.ini lives in config)
 │   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
 ├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
@@ -256,7 +257,8 @@ tools/dkp.sh make clean
 tools/dkp.sh make CFLAGS_EXTRA="-DFIRMSYNC_UI_DEMO -DFIRMSYNC_UI_DEMO_SCREEN=n"   # UI demo (sample data) on
                               # screen n: 0 main, 1 confirm, 2 log, 3 progress; add -DFIRMSYNC_UI_DEMO_LANG=1
                               # for Spanish. make clean first when switching flags: objects are not rebuilt
-tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN   # emulator smoke build: checks and downloads once, no input
+tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN   # emulator smoke build: checks, downloads and INSTALLS an app once, no input and NO confirmation dialog
+                              # (never ship it; CI builds without it). -DFIRMSYNC_AUTORUN_CONFIRM stops at the install dialog; -DFIRMSYNC_START_PAGE=1 opens the Apps page
 make test                     # host tests of src/core/ (system gcc, ASan + UBSan); make test-<name> for one
 make venv                     # tools/.venv with gcovr + universalmutator (needed by the two gates below)
 make coverage                 # gate: >= 80 % lines and branches over src/core/, >= 90 % per critical file
@@ -383,6 +385,15 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Milestone 4 and UI PRs: push, open and merge authorized** (user, 2026-12-09: "te autorizo a
     lo demás, sigue") — covers `feat/network`, `feat/ui-citro2d` and the PR that wires the two
     together. It does not reach milestones 6/7, which still need their own explicit go.
+  - **Homebrew apps from a list** (user, 2026-12-09: "que yo le pase el archivo con los repos que
+    quiero, y los instale"): `sdmc:/3ds/firmsync/apps.ini`, install + update; design in
+    `docs/superpowers/specs/2026-12-09-extra-apps-design.md`. Follow-ups the user asked for, in
+    this order: sources GitLab, Codeberg and Universal-DB ("dominios de universal-db, aparte de …
+    github o gitlab o similar"); **CIA installs** ("me gustaría el .cia, ambos" — the explicit OK
+    for AM to write the ticket to NAND `ticket.db`; applications only, never system/firmware
+    titles); per-app extra files from `sdmc:/3ds/firmsync/extras/<app>/` ("vaya con su config";
+    `3ds/` and `gm9/` allowed as destinations). **Push, open and merge authorized** for these
+    apps PRs ("sí, mérgealos tú").
 
 ## Git & GitHub
 

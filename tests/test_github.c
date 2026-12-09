@@ -194,6 +194,79 @@ static void test_messages(void)
     CHECK_EQ_STR(fs_github_result_message(FS_GH_NO_ASSET, FS_LANG_EN), "The release does not have the expected file.");
 }
 
+static void test_repo_and_pattern(void)
+{
+    CHECK(fs_github_repo_valid("astronautlevel2/Anemone3DS"));
+    CHECK(fs_github_repo_valid("Universal-Team/Universal-Updater"));
+    CHECK(fs_github_repo_valid("a/b"));
+    CHECK(fs_github_repo_valid("a/.github"));
+    CHECK(fs_github_repo_valid("a-1/b_c.d-e"));
+    char owner39[64], owner40[64], name100[128], name101[128];
+    memset(owner39, 'o', 39);
+    strcpy(owner39 + 39, "/x");
+    memset(owner40, 'o', 40);
+    strcpy(owner40 + 40, "/x");
+    strcpy(name100, "x/");
+    memset(name100 + 2, 'n', 100);
+    name100[102] = '\0';
+    strcpy(name101, "x/");
+    memset(name101 + 2, 'n', 101);
+    name101[103] = '\0';
+    CHECK(fs_github_repo_valid(owner39));
+    CHECK(!fs_github_repo_valid(owner40));
+    CHECK(fs_github_repo_valid(name100));
+    CHECK(!fs_github_repo_valid(name101));
+    CHECK(!fs_github_repo_valid(NULL));
+    CHECK(!fs_github_repo_valid(""));
+    CHECK(!fs_github_repo_valid("Anemone3DS"));
+    CHECK(!fs_github_repo_valid("/x"));
+    CHECK(!fs_github_repo_valid("x/"));
+    CHECK(!fs_github_repo_valid("a/b/c"));
+    CHECK(!fs_github_repo_valid("a/."));
+    CHECK(!fs_github_repo_valid("a/.."));
+    CHECK(!fs_github_repo_valid("../b"));
+    CHECK(!fs_github_repo_valid("a_b/c")); /* owners have no '_' or '.' */
+    CHECK(!fs_github_repo_valid("a.b/c"));
+    CHECK(!fs_github_repo_valid("a/b?x=1"));
+    CHECK(!fs_github_repo_valid("a/b#"));
+    CHECK(!fs_github_repo_valid("a/b c"));
+    CHECK(!fs_github_repo_valid("a/b%2e"));
+    CHECK(!fs_github_repo_valid("a/b\n"));
+    CHECK(!fs_github_repo_valid("a/\xc3\xa9"));
+
+    CHECK(fs_github_asset_pattern_valid("Anemone3DS.3dsx"));
+    CHECK(fs_github_asset_pattern_valid("*.3dsx"));
+    CHECK(fs_github_asset_pattern_valid("ftpd-classic_v*.3dsx"));
+    char p127[160], p128[160];
+    memset(p127, 'a', 127);
+    p127[127] = '\0';
+    memset(p128, 'a', 128);
+    p128[128] = '\0';
+    CHECK(fs_github_asset_pattern_valid(p127));
+    CHECK(!fs_github_asset_pattern_valid(p128));
+    CHECK(!fs_github_asset_pattern_valid(NULL));
+    CHECK(!fs_github_asset_pattern_valid(""));
+    CHECK(!fs_github_asset_pattern_valid(".hidden.3dsx"));
+    CHECK(!fs_github_asset_pattern_valid("a/b.3dsx"));
+    CHECK(!fs_github_asset_pattern_valid("a\\b.3dsx"));
+    CHECK(!fs_github_asset_pattern_valid("a b.3dsx"));
+    CHECK(!fs_github_asset_pattern_valid("a?.3dsx"));
+    CHECK(!fs_github_asset_pattern_valid("a:b.3dsx"));
+    CHECK(!fs_github_asset_pattern_valid("a..b.3dsx"));
+    CHECK(!fs_github_asset_pattern_valid("\xc3\xa9.3dsx"));
+}
+
+static void test_repo_equal(void)
+{
+    CHECK(fs_github_repo_equal("astronautlevel2/Anemone3DS", "astronautlevel2/Anemone3DS"));
+    CHECK(fs_github_repo_equal("AstronautLevel2/anemone3ds", "astronautlevel2/Anemone3DS"));
+    CHECK(!fs_github_repo_equal("astronautlevel2/Anemone3DS", "astronautlevel2/Anemone3D"));
+    CHECK(!fs_github_repo_equal("astronautlevel2/Anemone3D", "astronautlevel2/Anemone3DS"));
+    CHECK(!fs_github_repo_equal("a/b", "a/c"));
+    CHECK(!fs_github_repo_equal(NULL, "a/b"));
+    CHECK(!fs_github_repo_equal("a/b", NULL));
+}
+
 int main(void)
 {
     test_real_latest();
@@ -202,5 +275,7 @@ int main(void)
     test_pick();
     test_glob_and_digest();
     test_messages();
+    test_repo_and_pattern();
+    test_repo_equal();
     return CHECK_DONE();
 }

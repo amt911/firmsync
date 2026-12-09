@@ -5,7 +5,10 @@
 #define FIRMSYNC_CORE_UI_VIEW_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
+#include "core/hash.h"
 #include "core/i18n.h"
 #include "ui/model.h"
 
@@ -30,6 +33,26 @@ typedef struct {
     int folder_files;          /* GodMode9 gm9/ folder: files on the SD, -1 unknown */
 } fs_uv_comp;
 
+typedef enum {
+    FS_UV_APP_UNCHECKED = 0, /* GitHub not asked yet */
+    FS_UV_APP_NOT_INSTALLED,
+    FS_UV_APP_UP_TO_DATE,
+    FS_UV_APP_UPDATE,
+    FS_UV_APP_UNKNOWN_VERSION,
+    FS_UV_APP_ERROR,
+} fs_uv_app_status;
+
+/* One app of apps.ini. */
+typedef struct {
+    bool enabled;
+    const char *name;
+    bool present;              /* a file exists at its path */
+    fs_uv_app_status status;
+    const char *installed_tag; /* "" = unknown */
+    const char *latest_tag;    /* for a checked app */
+    const char *error;         /* for FS_UV_APP_ERROR */
+} fs_uv_app;
+
 typedef struct {
     fs_lang lang;
     const char *version;         /* app version without the "v": "0.2.0" */
@@ -46,9 +69,21 @@ typedef struct {
     bool message_is_error;
     int progress_permille;       /* -1 = no progress bar */
     const char *progress_label;
+    int page;                    /* 0 = Firmware, 1 = Apps */
+    int napps;
+    fs_uv_app apps[FS_UI_MAX_APPS];
+    int app_selected;            /* clamped by the builder */
+    int app_scroll;
+    const char *apps_error;      /* why apps.ini was not loaded, NULL = fine or absent */
 } fs_ui_view;
 
 /* Fills every field of *m. */
 void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m);
+
+/* The confirmation shown before an install or update: title (`tcap` bytes) and three lines. */
+#define FS_UI_CONFIRM_LINE_MAX 96
+void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, const char *tag, const char *path,
+                                 bool has_digest, const uint8_t sha256[FS_SHA256_SIZE], char *title, size_t tcap,
+                                 char lines[3][FS_UI_CONFIRM_LINE_MAX]);
 
 #endif

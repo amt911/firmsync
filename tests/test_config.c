@@ -1,8 +1,10 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "check.h"
 #include "core/config.h"
+#include "fixture.h"
 
 static bool parse(const char *text, fs_config_t *cfg, fs_config_error_t *err)
 {
@@ -334,6 +336,265 @@ static void test_set_language(void)
     CHECK_EQ_INT((int)fs_config_set_language("[general]\n", 10, FS_LANG_ES, tiny, sizeof(tiny)), 24);
 }
 
+static const char ANEMONE[] = "[Anemone3DS]\n"
+                              "repo = astronautlevel2/Anemone3DS\n";
+
+/* apps.ini over the default config.ini. */
+static bool parse_apps(const char *text, fs_config_t *cfg, fs_config_error_t *err)
+{
+    fs_config_defaults(cfg);
+    memset(err, 0, sizeof(*err));
+    return fs_config_parse_apps(text, strlen(text), FS_LANG_EN, cfg, err);
+}
+
+static void expect_apps_error(const char *text, int line, const char *needle)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    bool ok = parse_apps(text, &cfg, &err);
+    CHECK(!ok);
+    CHECK_EQ_INT(err.line, line);
+    if (strstr(err.message, needle) == NULL) {
+        fprintf(stderr, "  message \"%s\" does not mention \"%s\"\n", err.message, needle);
+        CHECK(false);
+    }
+    /* No app survives a broken apps.ini; Luma and GodMode9 keep their settings. */
+    static fs_config_t defaults;
+    fs_config_defaults(&defaults);
+    CHECK_EQ_MEM(&cfg, &defaults, sizeof(cfg));
+}
+
+/* ANEMONE with more lines appended to its section. */
+static const char *anemone_plus(const char *lines)
+{
+    static char buf[1024];
+    snprintf(buf, sizeof(buf), "%s%s", ANEMONE, lines);
+    return buf;
+}
+
+/* The same rules, asked of one app at install time (after apps.ini has loaded). */
+static void test_app_destination_recheck(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse_apps(ANEMONE, &cfg, &err));
+    CHECK(fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    strcpy(cfg.apps[0].path, cfg.luma.sd_path);
+    CHECK(!fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    CHECK(strstr(err.message, "name the same file") != NULL);
+    strcpy(cfg.apps[0].path, "sdmc:/3ds/firmsync/state.json");
+    CHECK(!fs_config_check_app_destination(&cfg, 0, FS_LANG_ES, &err));
+    CHECK(strstr(err.message, "carpeta de FirmSync") != NULL);
+    strcpy(cfg.apps[0].path, "sdmc:/gm9/scripts/x.3dsx");
+    CHECK(!fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    CHECK(strstr(err.message, "gm9_folder_path") != NULL);
+    cfg.napps = 2;
+    cfg.apps[1] = cfg.apps[0];
+    strcpy(cfg.apps[0].path, "sdmc:/3ds/A.3dsx");
+    strcpy(cfg.apps[1].path, "sdmc:/3ds/a.3dsx");
+    CHECK(fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    CHECK(!fs_config_check_app_destination(&cfg, 1, FS_LANG_EN, &err));
+    CHECK(!fs_config_check_app_destination(&cfg, 2, FS_LANG_EN, &err)); /* out of range */
+}
+
+static void test_apps(void)
+{
+    static fs_config_t cfg, defaults;
+    fs_config_error_t err;
+    fs_config_defaults(&defaults);
+    CHECK_EQ_INT(defaults.napps, 0);
+
+    /* The least an app needs: a name and its repo. */
+    CHECK(parse_apps(ANEMONE, &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, 1);
+    CHECK_EQ_STR(cfg.apps[0].name, "Anemone3DS");
+    CHECK_EQ_INT(cfg.apps[0].enabled, true);
+    CHECK_EQ_STR(cfg.apps[0].repo, "astronautlevel2/Anemone3DS");
+    CHECK_EQ_STR(cfg.apps[0].asset, "*.3dsx");                     /* the release's one .3dsx */
+    CHECK_EQ_STR(cfg.apps[0].path, "sdmc:/3ds/Anemone3DS.3dsx");   /* where the Homebrew Launcher looks */
+    /* Luma and GodMode9 untouched. */
+    cfg.napps = 0;
+    memset(cfg.apps, 0, sizeof(cfg.apps));
+    CHECK_EQ_MEM(&cfg, &defaults, sizeof(cfg));
+
+    /* The config.ini settings stay as loaded: apps.ini does not reset them. */
+    const char *ini = "[general]\nlanguage = es\n[luma]\nenabled = false\n";
+    CHECK(fs_config_parse(ini, strlen(ini), FS_LANG_EN, &cfg, &err));
+    CHECK(fs_config_parse_apps(ANEMONE, strlen(ANEMONE), FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_INT(cfg.language, FS_LANG_ES);
+    CHECK_EQ_INT(cfg.luma.enabled, false);
+    CHECK_EQ_INT(cfg.napps, 1);
+    /* ...and a second apps.ini replaces the first one's apps. */
+    const char *fbi = "[FBI]\nrepo = Steveice10/FBI\n";
+    CHECK(fs_config_parse_apps(fbi, strlen(fbi), FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, 1);
+    CHECK_EQ_STR(cfg.apps[0].name, "FBI");
+    CHECK_EQ_STR(cfg.apps[0].path, "sdmc:/3ds/FBI.3dsx");
+
+    const char *text = "; my apps\n\n"
+                       "[ FBI ]\nenabled = false\npath = sdmc:/3ds/FBI/FBI.3dsx\nasset = FBI.3dsx   ; one file\n"
+                       "repo = Steveice10/FBI\n\n"
+                       "[Checkpoint]\nrepo = BernardoGiordano/Checkpoint\nasset = Checkpoint*.3dsx\nenabled = true\n"
+                       "[ftpd classic]\nrepo = mtheall/ftpd\nasset = ftpd-classic.3dsx\n";
+    CHECK(parse_apps(text, &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, 3);
+    CHECK_EQ_STR(cfg.apps[0].name, "FBI"); /* file order kept, spaces around the name trimmed */
+    CHECK_EQ_INT(cfg.apps[0].enabled, false);
+    CHECK_EQ_STR(cfg.apps[0].asset, "FBI.3dsx");
+    CHECK_EQ_STR(cfg.apps[0].path, "sdmc:/3ds/FBI/FBI.3dsx");
+    CHECK_EQ_STR(cfg.apps[1].name, "Checkpoint");
+    CHECK_EQ_INT(cfg.apps[1].enabled, true);
+    CHECK_EQ_STR(cfg.apps[1].asset, "Checkpoint*.3dsx");
+    CHECK_EQ_STR(cfg.apps[1].path, "sdmc:/3ds/Checkpoint.3dsx");
+    CHECK_EQ_STR(cfg.apps[2].path, "sdmc:/3ds/ftpd classic.3dsx");
+
+    /* An empty apps.ini (or only comments): no apps. */
+    CHECK(parse_apps("; nothing yet\n", &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, 0);
+
+    /* Names: 24 bytes of letters, digits, space . _ + - */
+    CHECK(parse_apps("[Abcdefghijklmnopqrstuvw_]\nrepo = a/b\n", &cfg, &err));
+    CHECK_EQ_STR(cfg.apps[0].name, "Abcdefghijklmnopqrstuvw_");
+    CHECK(parse_apps("[My app_2+ -x]\nrepo = a/b\n", &cfg, &err));
+    CHECK_EQ_STR(cfg.apps[0].name, "My app_2+ -x");
+
+    /* The most apps there can be. */
+    static char many[FS_APPS_MAX * 64 + 64];
+    size_t n = 0;
+    for (int i = 0; i < FS_APPS_MAX; i++) {
+        n += (size_t)snprintf(many + n, sizeof(many) - n, "[A%d]\nrepo = a/b\n", i);
+    }
+    CHECK(parse_apps(many, &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, FS_APPS_MAX);
+    CHECK_EQ_STR(cfg.apps[FS_APPS_MAX - 1].path, "sdmc:/3ds/A15.3dsx");
+    snprintf(many + n, sizeof(many) - n, "[Extra]\n");
+    expect_apps_error(many, 2 * FS_APPS_MAX + 1, "16");
+}
+
+static void test_app_errors(void)
+{
+    expect_apps_error("[]\n", 1, "[]");
+    expect_apps_error("[  ]\n", 1, "[]");
+    expect_apps_error("[Ane/mone]\nrepo = a/b\n", 1, "Ane/mone");
+    expect_apps_error("[Ane:mone]\nrepo = a/b\n", 1, "Ane:mone");
+    expect_apps_error("[Ané]\n", 1, "Ané");
+    expect_apps_error("[.hidden]\nrepo = a/b\n", 1, ".hidden");     /* the default path would be a hidden file */
+    expect_apps_error("[Abcdefghijklmnopqrstuvwxy]\n", 1, "Abcdefghijklmnopqrstuvwxy"); /* 25 bytes */
+    expect_apps_error(anemone_plus("[anemone3ds]\nrepo = a/b\n"), 3, "anemone3ds"); /* same name, other case */
+    expect_apps_error("repo = a/b\n", 1, "repo");                   /* key before any section */
+    expect_apps_error("[Anemone3DS\n", 1, "Anemone3DS");
+
+    expect_apps_error("[A]\nasset = a.3dsx\npath = sdmc:/3ds/a.3dsx\n", 1, "repo");
+    expect_apps_error("[A]\n[B]\nrepo = a/b\n", 1, "repo");
+    expect_apps_error("[B]\nrepo = a/b\n[A]\nasset = a.3dsx\n", 3, "repo");
+
+    expect_apps_error(anemone_plus("repo = a/c\n"), 3, "repo");
+    expect_apps_error(anemone_plus("enabled = true\nenabled = false\n"), 4, "enabled");
+    expect_apps_error(anemone_plus("sd_path = sdmc:/x.3dsx\n"), 3, "sd_path");
+    expect_apps_error(anemone_plus("language = es\n"), 3, "language");
+    expect_apps_error(anemone_plus("enabled = yes\n"), 3, "enabled");
+    expect_apps_error(anemone_plus("asset =\n"), 3, "asset");
+    expect_apps_error("[A]\nrepo =\n", 2, "repo");
+
+    expect_apps_error("[A]\nrepo = astronautlevel2\n", 2, "repo");
+    expect_apps_error("[A]\nrepo = a/b/c\n", 2, "repo");
+    expect_apps_error("[A]\nrepo = ../x\n", 2, "repo");
+    expect_apps_error("[A]\nrepo = https://github.com/a/b\n", 2, "repo");
+    expect_apps_error(anemone_plus("asset = Anemone3DS.cia\n"), 3, ".3dsx");
+    expect_apps_error(anemone_plus("asset = *\n"), 3, ".3dsx");
+    expect_apps_error(anemone_plus("asset = a/b.3dsx\n"), 3, "asset");
+    expect_apps_error(anemone_plus("asset = a?.3dsx\n"), 3, "asset");
+    expect_apps_error(anemone_plus("path = sdmc:/3ds/a.cia\n"), 3, ".3dsx");
+    expect_apps_error(anemone_plus("path = sdmc:/3ds/a.3dsx.\n"), 3, "path");
+    expect_apps_error(anemone_plus("path = /3ds/a.3dsx\n"), 3, "path");
+    expect_apps_error(anemone_plus("path = 1:/a.3dsx\n"), 3, "path");
+    expect_apps_error(anemone_plus("path = sdmc:/3ds/../a.3dsx\n"), 3, "path");
+
+    /* Apps are no longer config.ini sections. */
+    expect_error("[app:Anemone3DS]\nrepo = astronautlevel2/Anemone3DS\n", 1, "app:Anemone3DS");
+}
+
+static void test_app_destination_conflicts(void)
+{
+    expect_apps_error(anemone_plus("[Copy]\nrepo = a/b\npath = sdmc:/3DS/anemone3ds.3dsx\n"), 0, "Copy");
+    expect_apps_error(anemone_plus("[Copy]\nrepo = a/b\npath = sdmc:/3ds/ANEMONE3DS.3dsx\n"), 0, "Anemone3DS");
+    expect_apps_error(anemone_plus("[Copy]\nenabled = false\nrepo = a/b\npath = sdmc:/3ds/Anemone3DS.3dsx\n"), 0,
+                      "Copy"); /* a disabled app still may not share a file */
+    expect_apps_error("[Hb]\nrepo = a/b\npath = sdmc:/boot.3dsx\n", 0, "boot3dsx_path");
+    expect_apps_error("[G]\nrepo = a/b\npath = sdmc:/gm9/x.3dsx\n", 0, "gm9_folder_path");
+    expect_apps_error("[F]\nrepo = a/b\npath = sdmc:/3ds/firmsync/x.3dsx\n", 0, "sdmc:/3ds/firmsync");
+    expect_apps_error("[F]\nrepo = a/b\npath = sdmc:/3DS/FirmSync/tmp/x.3dsx\n", 0, "sdmc:/3ds/firmsync");
+
+    /* The checks use the loaded config.ini, not the defaults. */
+    static fs_config_t c;
+    fs_config_error_t err;
+    const char *ini = "[luma]\nboot3dsx_path = sdmc:/3ds/hb.3dsx\n";
+    const char *apps = "[Hb]\nrepo = a/b\n";
+    CHECK(fs_config_parse(ini, strlen(ini), FS_LANG_EN, &c, &err));
+    CHECK(!fs_config_parse_apps(apps, strlen(apps), FS_LANG_EN, &c, &err));
+    CHECK(strstr(err.message, "boot3dsx_path") != NULL);
+    CHECK_EQ_INT(c.napps, 0);
+    CHECK_EQ_STR(c.luma.boot3dsx_path, "sdmc:/3ds/hb.3dsx"); /* the config itself is kept */
+
+    /* FirmSync's own .3dsx is just another file, and a folder that only starts like firmsync is fine. */
+    CHECK(parse_apps("[FirmSync]\nrepo = amt911/firmsync\nasset = FirmSync.3dsx\n", &c, &err));
+    CHECK(parse_apps("[F]\nrepo = a/b\npath = sdmc:/3ds/firmsync2/x.3dsx\n", &c, &err));
+    /* Two apps may come from one repo (ftpd and ftpd-classic). */
+    CHECK(parse_apps("[ftpd]\nrepo = mtheall/ftpd\nasset = ftpd.3dsx\n"
+                     "[ftpd classic]\nrepo = mtheall/ftpd\nasset = ftpd-classic.3dsx\n",
+                     &c, &err));
+    CHECK_EQ_INT(c.napps, 2);
+}
+
+static void test_app_messages(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    const char *text = "[A]\nrepo = astronautlevel2\n";
+    fs_config_defaults(&cfg);
+    CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[A] repo = astronautlevel2: must be owner/name, as in the GitHub address");
+    CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_ES, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[A] repo = astronautlevel2: tiene que ser propietario/nombre, como en la dirección de GitHub");
+    text = "[A]\nasset = a.3dsx\n";
+    CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[A]: missing repo");
+    CHECK_EQ_INT(err.line, 1);
+    CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_ES, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[A]: falta repo");
+    text = "[A]\nrepo = a/b\npath = sdmc:/a.cia\n";
+    CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_EN, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[A] path = sdmc:/a.cia: must end in .3dsx");
+    CHECK(!fs_config_parse_apps(text, strlen(text), FS_LANG_ES, &cfg, &err));
+    CHECK_EQ_STR(err.message, "[A] path = sdmc:/a.cia: tiene que terminar en .3dsx");
+}
+
+/* docs/apps.ini, the example the README points to, loads as it is. */
+static void test_apps_example(void)
+{
+    size_t len = 0;
+    char *text = fixture_read("../../docs/apps.ini", &len);
+    CHECK(text != NULL);
+    if (text == NULL) {
+        return;
+    }
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    fs_config_defaults(&cfg);
+    bool ok = fs_config_parse_apps(text, len, FS_LANG_EN, &cfg, &err);
+    if (!ok) {
+        fprintf(stderr, "  docs/apps.ini: line %d: %s\n", err.line, err.message);
+    }
+    CHECK(ok);
+    CHECK_EQ_INT(cfg.napps, 3);
+    CHECK_EQ_STR(cfg.apps[0].name, "Anemone3DS");
+    CHECK_EQ_STR(cfg.apps[0].repo, "astronautlevel2/Anemone3DS");
+    CHECK_EQ_STR(cfg.apps[0].path, "sdmc:/3ds/Anemone3DS.3dsx");
+    CHECK_EQ_STR(cfg.apps[1].name, "FBI");
+    CHECK_EQ_STR(cfg.apps[2].name, "Checkpoint");
+    free(text);
+}
+
 int main(void)
 {
     test_defaults();
@@ -348,5 +609,11 @@ int main(void)
     test_peek_language();
     test_set_language();
     test_failure_leaves_nothing_enabled();
+    test_apps();
+    test_app_destination_recheck();
+    test_app_errors();
+    test_app_destination_conflicts();
+    test_app_messages();
+    test_apps_example();
     return CHECK_DONE();
 }

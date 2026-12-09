@@ -19,6 +19,10 @@ typedef struct {
 /* Key bits: same values as libctru's KEY_* (src/ui.c checks that at compile time). */
 #define FS_UI_KEY_A      (1u << 0)
 #define FS_UI_KEY_B      (1u << 1)
+#define FS_UI_KEY_DRIGHT (1u << 4)
+#define FS_UI_KEY_DLEFT  (1u << 5)
+#define FS_UI_KEY_DUP    (1u << 6)
+#define FS_UI_KEY_DDOWN  (1u << 7)
 #define FS_UI_KEY_SELECT (1u << 2)
 #define FS_UI_KEY_START  (1u << 3)
 #define FS_UI_KEY_R      (1u << 8)
@@ -35,6 +39,16 @@ fs_ui_rect fs_ui_action_rect(int index);
 fs_ui_rect fs_ui_confirm_panel_rect(void);
 fs_ui_rect fs_ui_confirm_button_rect(bool yes);
 
+/* Page tabs on the bottom screen (0 = Firmware, 1 = Apps); empty rectangle for other indexes. */
+fs_ui_rect fs_ui_tab_rect(int index);
+
+/* Apps page: rows visible at once on the top screen, selection and scrolling. */
+#define FS_UI_APPS_VISIBLE 5
+/* selected + delta, clamped to 0..napps-1 (no wrap); 0 when there are no apps. */
+int fs_ui_select_move(int selected, int napps, int delta);
+/* First visible row so that `selected` is inside the window, moving `scroll` as little as possible. */
+int fs_ui_apps_scroll(int selected, int scroll, int napps);
+
 /* Language chip ("EN | ES") in the bottom bar: touch it (or press R) to switch language. */
 fs_ui_rect fs_ui_lang_chip_rect(void);
 
@@ -44,7 +58,7 @@ bool fs_ui_rect_contains(fs_ui_rect r, int x, int y);
 int fs_ui_hit_action(int x, int y);
 
 /* Maps one frame of input to an action. START -> EXIT, SELECT -> LOG, R or the language chip ->
- * TOGGLE_LANG (these stay available while `busy`), then A/X/Y/L, then a touch on a button; a
+ * TOGGLE_LANG (these stay available while `busy`), then (not while `busy`) D-pad left/right (pages), up/down (selection), A/X/Y/L, then a touch on a tab or a button; a
  * disabled action (or any of the four while `busy`) is never returned. */
 fs_ui_action fs_ui_pick_action(const bool enabled[FS_UI_ACT_COUNT], bool busy, uint32_t keys_down,
                                bool touched, int touch_x, int touch_y);

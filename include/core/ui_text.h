@@ -33,6 +33,9 @@ typedef enum {
     FS_STR_BTN_DL_LUMA_2,
     FS_STR_BTN_DL_GM9_1,
     FS_STR_BTN_DL_GM9_2,
+    FS_STR_TAB_FIRMWARE,
+    FS_STR_TAB_APPS,
+    FS_STR_APPS_HINT,
     FS_STR_COUNT
 } fs_ui_str;
 

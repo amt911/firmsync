@@ -112,7 +112,7 @@ static bool write_all(const char *path, const uint8_t *data, size_t len)
 
 bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
 {
-    char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8];
+    char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8], old_bak[FS_PATH_MAX + 12];
     char new_hex[FS_SHA256_HEX_SIZE], old_hex[FS_SHA256_HEX_SIZE] = "-";
     uint8_t digest[FS_SHA256_SIZE];
     bool ok = false, backed_up = false, keep_tmp = false;
@@ -127,7 +127,9 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
     }
     snprintf(tmp, sizeof(tmp), "%s.tmp", req->path);
     snprintf(bak, sizeof(bak), "%s.bak", req->path);
-    if (fs_path_check_sd(tmp) != FS_PATH_OK || fs_path_check_sd(bak) != FS_PATH_OK) {
+    snprintf(old_bak, sizeof(old_bak), "%s.bak.old", req->path);
+    if (fs_path_check_sd(tmp) != FS_PATH_OK || fs_path_check_sd(bak) != FS_PATH_OK ||
+        fs_path_check_sd(old_bak) != FS_PATH_OK) {
         snprintf(err, errlen, "%s", fs_path_result_message(FS_PATH_TOO_LONG, req->lang));
         return false;
     }
@@ -189,10 +191,24 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
             fs_sha256_to_hex(od, old_hex);
             free(old);
         }
-        remove(bak); /* only one .bak per file */
+        /* Only one .bak per file, but the previous one goes only once the new backup exists. */
+        bool had_bak = fs_file_exists(bak);
+        if (had_bak) {
+            remove(old_bak); /* a leftover from an interrupted run */
+            if (rename(bak, old_bak) != 0) {
+                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
+                goto out_remove_tmp;
+            }
+        }
         if (rename(req->path, bak) != 0) {
             snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
+            if (had_bak && rename(old_bak, bak) != 0) {
+                fs_log(FS_TR(req->lang, "ERROR: the previous backup stays as %s", "ERROR: la copia anterior queda como %s"), old_bak);
+            }
             goto out_remove_tmp;
+        }
+        if (had_bak) {
+            remove(old_bak);
         }
         backed_up = true;
     }

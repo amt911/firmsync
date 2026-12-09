@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/apps.h"
+#include "core/ui_layout.h"
 #include "core/ui_text.h"
 
 #define DASH "—"
@@ -119,6 +121,113 @@ static void fill_footer(char *dst, size_t cap, const fs_ui_view *v)
     fs_ui_sanitize(tmp, dst, cap);
 }
 
+static void fill_app_rows(fs_ui_model *m, const fs_ui_view *v)
+{
+    const fs_lang l = v->lang;
+    int n = v->napps < 0 ? 0 : (v->napps > FS_UI_MAX_APPS ? FS_UI_MAX_APPS : v->napps);
+    m->napps = n;
+    for (int i = 0; i < n; i++) {
+        const fs_uv_app *a = &v->apps[i];
+        fs_ui_app_row *r = &m->apps[i];
+        const char *pill;
+        PUT(r->name, a->name);
+        r->dimmed = !a->enabled;
+        if (!a->enabled) {
+            r->status = FS_UI_UNKNOWN;
+            pill = FS_TR(l, "Disabled", "Desactivado");
+            PUT(r->versions, DASH);
+        } else {
+            switch (a->status) {
+            case FS_UV_APP_NOT_INSTALLED:
+                r->status = FS_UI_UNKNOWN;
+                pill = fs_app_status_message(FS_APP_NOT_INSTALLED, l);
+                break;
+            case FS_UV_APP_UP_TO_DATE:
+                r->status = FS_UI_UP_TO_DATE;
+                pill = fs_app_status_message(FS_APP_UP_TO_DATE, l);
+                break;
+            case FS_UV_APP_UPDATE:
+                r->status = FS_UI_UPDATE_AVAILABLE;
+                pill = fs_app_status_message(FS_APP_UPDATE, l);
+                break;
+            case FS_UV_APP_UNKNOWN_VERSION:
+                r->status = FS_UI_UPDATE_AVAILABLE;
+                pill = fs_app_status_message(FS_APP_UNKNOWN_VERSION, l);
+                break;
+            case FS_UV_APP_ERROR:
+                r->status = FS_UI_ERROR;
+                pill = FS_TR(l, "Error", "Error");
+                break;
+            case FS_UV_APP_UNCHECKED:
+            default:
+                r->status = FS_UI_UNKNOWN;
+                pill = FS_TR(l, "Not checked", "Sin comprobar");
+                break;
+            }
+            const char *lbl_inst = FS_TR(l, "Installed", "Instalada"), *lbl_latest = FS_TR(l, "Latest", "Última");
+            if (a->status == FS_UV_APP_ERROR)
+                PUT(r->versions, has(a->error) ? a->error : FS_TR(l, "Error", "Error"));
+            else if (a->status == FS_UV_APP_UNCHECKED || !has(a->latest_tag))
+                PUT(r->versions, "");
+            else if (!a->present)
+                PUTF(r->versions, "%s %s", lbl_latest, a->latest_tag);
+            else
+                PUTF(r->versions, "%s %s  %s %s", lbl_inst, has(a->installed_tag) ? a->installed_tag : "?", lbl_latest,
+                     a->latest_tag);
+        }
+        PUT(r->status_text, pill);
+    }
+    m->app_selected = fs_ui_select_move(v->app_selected, n, 0);
+    m->app_scroll = fs_ui_apps_scroll(m->app_selected, v->app_scroll, n);
+
+    if (n == 0) {
+        if (has(v->apps_error)) {
+            PUT(m->apps_notice[0], FS_TR(l, "apps.ini has an error", "apps.ini tiene un error"));
+            PUT(m->apps_notice[1], v->apps_error);
+        } else {
+            PUT(m->apps_notice[0], FS_TR(l, "No apps yet", "Aún no hay apps"));
+            PUT(m->apps_notice[1], FS_TR(l, "Copy apps.ini to sdmc:/3ds/firmsync/ — example in the README",
+                                         "Copia apps.ini a sdmc:/3ds/firmsync/ — hay un ejemplo en el README"));
+        }
+    }
+
+    /* X on this page installs or updates the selected app. */
+    bool can = false;
+    const fs_uv_app *sel = n > 0 ? &v->apps[m->app_selected] : NULL;
+    PUT(m->install_line1, FS_TR(l, "Install", "Instalar"));
+    PUT(m->install_line2, sel != NULL ? sel->name : DASH);
+    if (sel != NULL) {
+        can = !v->busy && sel->enabled &&
+              (sel->status == FS_UV_APP_NOT_INSTALLED || sel->status == FS_UV_APP_UPDATE ||
+               sel->status == FS_UV_APP_UNKNOWN_VERSION);
+        if (sel->status != FS_UV_APP_NOT_INSTALLED)
+            PUT(m->install_line1, FS_TR(l, "Update", "Actualizar"));
+    }
+    m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = can;
+}
+
+void fs_ui_build_install_confirm(fs_lang lang, bool update, const char *name, const char *tag, const char *path,
+                                 bool has_digest, const uint8_t sha256[FS_SHA256_SIZE], char *title, size_t tcap,
+                                 char lines[3][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512];
+    const char *n = name != NULL ? name : "", *t = tag != NULL ? tag : "";
+    snprintf(tmp, sizeof(tmp), update ? FS_TR(lang, "Update %s?", "¿Actualizar %s?") : FS_TR(lang, "Install %s?", "¿Instalar %s?"), n);
+    fs_ui_sanitize(tmp, title, tcap);
+    snprintf(tmp, sizeof(tmp), "%s %s", n, t);
+    fs_ui_sanitize(tmp, lines[0], FS_UI_CONFIRM_LINE_MAX);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Path: %s", "Ruta: %s"), path != NULL ? path : "");
+    fs_ui_sanitize(tmp, lines[1], FS_UI_CONFIRM_LINE_MAX);
+    if (has_digest && sha256 != NULL) {
+        snprintf(tmp, sizeof(tmp), "SHA-256: %02x%02x%02x%02x…%02x%02x%02x%02x", sha256[0], sha256[1], sha256[2], sha256[3],
+                 sha256[FS_SHA256_SIZE - 4], sha256[FS_SHA256_SIZE - 3], sha256[FS_SHA256_SIZE - 2], sha256[FS_SHA256_SIZE - 1]);
+    } else {
+        snprintf(tmp, sizeof(tmp), "%s", FS_TR(lang, "GitHub gives no checksum for this file",
+                                               "GitHub no da suma de comprobación de este archivo"));
+    }
+    fs_ui_sanitize(tmp, lines[2], FS_UI_CONFIRM_LINE_MAX);
+}
+
 void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
 {
     memset(m, 0, sizeof(*m));
@@ -135,12 +244,18 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
     fill_card(&m->cards[0], &v->comps[0], v->lang, v->luma_running, true);
     fill_card(&m->cards[1], &v->comps[1], v->lang, NULL, false);
 
+    m->page = v->page == 1 ? 1 : 0;
     if (!v->busy) {
         m->action_enabled[FS_UI_ACT_CHECK] = v->can_check;
-        m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = v->comps[0].enabled && v->comps[0].status == FS_UV_UPDATE;
-        m->action_enabled[FS_UI_ACT_UPDATE_GM9] = v->comps[1].enabled && v->comps[1].status == FS_UV_UPDATE;
+        if (m->page == 0) {
+            m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = v->comps[0].enabled && v->comps[0].status == FS_UV_UPDATE;
+            m->action_enabled[FS_UI_ACT_UPDATE_GM9] = v->comps[1].enabled && v->comps[1].status == FS_UV_UPDATE;
+        }
     }
     /* FS_UI_ACT_SYNC_CTRNAND stays false until milestone 6. */
+    fill_app_rows(m, v); /* the rows are always filled; on the Apps page X is the install button */
+    if (m->page == 0)
+        m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = !v->busy && v->comps[0].enabled && v->comps[0].status == FS_UV_UPDATE;
 
     fill_footer(m->footer, sizeof(m->footer), v);
     PUT(m->message, v->message);

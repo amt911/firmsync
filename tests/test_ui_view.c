@@ -387,6 +387,259 @@ static void test_control_characters_become_spaces(void)
     CHECK_EQ_STR(m.cards[1].note, "bad  thing");
 }
 
+/* ---- Apps page ---- */
+
+static fs_ui_view apps_view(fs_lang lang, int n)
+{
+    fs_ui_view v = base(lang);
+    v.page = 1;
+    v.napps = n;
+    for (int i = 0; i < n && i < FS_UI_MAX_APPS; i++)
+        v.apps[i] = (fs_uv_app){.enabled = true, .name = "App", .installed_tag = "", .latest_tag = ""};
+    return v;
+}
+
+static void test_app_rows_english(void)
+{
+    fs_ui_view v = apps_view(FS_LANG_EN, 7);
+    v.apps[0] = (fs_uv_app){.enabled = true, .name = "Anemone3DS", .status = FS_UV_APP_UNCHECKED, .present = true,
+                            .installed_tag = "v3.0.0"};
+    v.apps[1] = (fs_uv_app){.enabled = true, .name = "FBI", .status = FS_UV_APP_NOT_INSTALLED, .latest_tag = "2.6.1"};
+    v.apps[2] = (fs_uv_app){.enabled = true, .name = "ftpd", .status = FS_UV_APP_UP_TO_DATE, .present = true,
+                            .installed_tag = "v3.1", .latest_tag = "v3.1"};
+    v.apps[3] = (fs_uv_app){.enabled = true, .name = "Checkpoint", .status = FS_UV_APP_UPDATE, .present = true,
+                            .installed_tag = "v3.0.0", .latest_tag = "v3.0.1"};
+    v.apps[4] = (fs_uv_app){.enabled = true, .name = "Mystery", .status = FS_UV_APP_UNKNOWN_VERSION, .present = true,
+                            .installed_tag = "", .latest_tag = "v9"};
+    v.apps[5] = (fs_uv_app){.enabled = true, .name = "Broken", .status = FS_UV_APP_ERROR, .error = "HTTP 404"};
+    v.apps[6] = (fs_uv_app){.enabled = false, .name = "Off", .status = FS_UV_APP_UPDATE, .present = true,
+                            .installed_tag = "v1", .latest_tag = "v2"};
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(m.page, 1);
+    CHECK_EQ_INT(m.napps, 7);
+    CHECK_EQ_STR(m.apps[0].name, "Anemone3DS");
+    CHECK_EQ_INT(m.apps[0].status, FS_UI_UNKNOWN);
+    CHECK_EQ_STR(m.apps[0].status_text, "Not checked");
+    CHECK_EQ_STR(m.apps[0].versions, "");
+    CHECK_EQ_INT(m.apps[1].status, FS_UI_UNKNOWN);
+    CHECK_EQ_STR(m.apps[1].status_text, "Not installed");
+    CHECK_EQ_STR(m.apps[1].versions, "Latest 2.6.1");
+    CHECK_EQ_INT(m.apps[2].status, FS_UI_UP_TO_DATE);
+    CHECK_EQ_STR(m.apps[2].status_text, "Up to date");
+    CHECK_EQ_STR(m.apps[2].versions, "Installed v3.1  Latest v3.1");
+    CHECK_EQ_INT(m.apps[3].status, FS_UI_UPDATE_AVAILABLE);
+    CHECK_EQ_STR(m.apps[3].status_text, "Update available");
+    CHECK_EQ_STR(m.apps[3].versions, "Installed v3.0.0  Latest v3.0.1");
+    CHECK_EQ_INT(m.apps[4].status, FS_UI_UPDATE_AVAILABLE);
+    CHECK_EQ_STR(m.apps[4].status_text, "Version unknown");
+    CHECK_EQ_STR(m.apps[4].versions, "Installed ?  Latest v9");
+    CHECK_EQ_INT(m.apps[5].status, FS_UI_ERROR);
+    CHECK_EQ_STR(m.apps[5].status_text, "Error");
+    CHECK_EQ_STR(m.apps[5].versions, "HTTP 404");
+    CHECK_EQ_INT(m.apps[6].status, FS_UI_UNKNOWN);
+    CHECK_EQ_STR(m.apps[6].status_text, "Disabled");
+    CHECK_EQ_STR(m.apps[6].versions, "—");
+    CHECK(m.apps[6].dimmed);
+    CHECK(!m.apps[0].dimmed);
+}
+
+static void test_app_rows_spanish(void)
+{
+    fs_ui_view v = apps_view(FS_LANG_ES, 5);
+    v.apps[0].status = FS_UV_APP_NOT_INSTALLED;
+    v.apps[1].status = FS_UV_APP_UP_TO_DATE;
+    v.apps[2].status = FS_UV_APP_UPDATE;
+    v.apps[3].status = FS_UV_APP_UNKNOWN_VERSION;
+    v.apps[4].enabled = false;
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.apps[0].status_text, "No instalada");
+    CHECK_EQ_STR(m.apps[1].status_text, "Al día");
+    CHECK_EQ_STR(m.apps[2].status_text, "Actualización disponible");
+    CHECK_EQ_STR(m.apps[3].status_text, "Versión desconocida");
+    CHECK_EQ_STR(m.apps[4].status_text, "Desactivado");
+    v.apps[0].status = FS_UV_APP_UNCHECKED;
+    CHECK_EQ_STR(build(&v).apps[0].status_text, "Sin comprobar");
+    v.apps[0].status = FS_UV_APP_ERROR;
+    v.apps[0].error = NULL;
+    CHECK_EQ_STR(build(&v).apps[0].versions, "Error");
+    v.apps[0].status = FS_UV_APP_UP_TO_DATE;
+    v.apps[0].present = true;
+    v.apps[0].installed_tag = "v3.1";
+    v.apps[0].latest_tag = "v3.1";
+    CHECK_EQ_STR(build(&v).apps[0].versions, "Instalada v3.1  Última v3.1");
+    v.apps[0].status = FS_UV_APP_NOT_INSTALLED;
+    v.apps[0].present = false;
+    v.apps[0].latest_tag = "2.6.1";
+    CHECK_EQ_STR(build(&v).apps[0].versions, "Última 2.6.1");
+}
+
+static void expect_x(const fs_ui_view *v, bool enabled, const char *l1, const char *l2)
+{
+    fs_ui_model m = build(v);
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_UPDATE_LUMA], enabled);
+    CHECK_EQ_STR(m.install_line1, l1);
+    CHECK_EQ_STR(m.install_line2, l2);
+}
+
+static void test_app_install_rules(void)
+{
+    fs_ui_view v = apps_view(FS_LANG_EN, 3);
+    v.apps[0].name = "Anemone3DS";
+    v.apps[1].name = "FBI";
+    v.apps[2].name = "ftpd";
+    fs_uv_app_status offered[] = {FS_UV_APP_NOT_INSTALLED, FS_UV_APP_UPDATE, FS_UV_APP_UNKNOWN_VERSION};
+    for (int i = 0; i < 3; i++) {
+        v.apps[0].status = offered[i];
+        expect_x(&v, true, i == 0 ? "Install" : "Update", "Anemone3DS");
+    }
+    /* not offered: unchecked, up to date, error */
+    v.apps[0].status = FS_UV_APP_UP_TO_DATE;
+    expect_x(&v, false, "Update", "Anemone3DS");
+    v.apps[0].status = FS_UV_APP_UNCHECKED;
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_UPDATE_LUMA], 0);
+    v.apps[0].status = FS_UV_APP_ERROR;
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_UPDATE_LUMA], 0);
+    /* a disabled app is never installed */
+    v.apps[0].status = FS_UV_APP_UPDATE;
+    v.apps[0].enabled = false;
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_UPDATE_LUMA], 0);
+    v.apps[0].enabled = true;
+    /* the selected app decides */
+    v.apps[1].status = FS_UV_APP_NOT_INSTALLED;
+    v.app_selected = 1;
+    expect_x(&v, true, "Install", "FBI");
+    v.app_selected = 2; /* ftpd: unchecked */
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_UPDATE_LUMA], 0);
+    /* busy */
+    v.app_selected = 1;
+    v.busy = true;
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_UPDATE_LUMA], 0);
+    v.busy = false;
+    /* A = check; Y and L are off on this page even with firmware updates pending */
+    v.comps[1].status = FS_UV_UPDATE;
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_CHECK], 1);
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_SYNC_CTRNAND], 0);
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_UPDATE_GM9], 0);
+    v.can_check = false;
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_CHECK], 0);
+    /* no apps at all: nothing to install */
+    v = apps_view(FS_LANG_EN, 0);
+    expect_x(&v, false, "Install", "—");
+    /* on the firmware page X is still Luma's download, never an app */
+    v = apps_view(FS_LANG_EN, 1);
+    v.page = 0;
+    v.apps[0].status = FS_UV_APP_UPDATE;
+    CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_UPDATE_LUMA], 0);
+}
+
+static void test_app_selection_and_scroll(void)
+{
+    fs_ui_view v = apps_view(FS_LANG_EN, 8);
+    v.app_selected = 6;
+    v.app_scroll = 0;
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(m.app_selected, 6);
+    CHECK_EQ_INT(m.app_scroll, 2);
+    v.app_selected = 99;
+    m = build(&v);
+    CHECK_EQ_INT(m.app_selected, 7);
+    CHECK_EQ_INT(m.app_scroll, 3);
+    v.app_selected = -3;
+    v.app_scroll = 3;
+    m = build(&v);
+    CHECK_EQ_INT(m.app_selected, 0);
+    CHECK_EQ_INT(m.app_scroll, 0);
+    v = apps_view(FS_LANG_EN, 0);
+    v.app_selected = 4;
+    m = build(&v);
+    CHECK_EQ_INT(m.app_selected, 0);
+    CHECK_EQ_INT(m.app_scroll, 0);
+    CHECK_EQ_INT(m.napps, 0);
+    /* more apps than the model holds: clamped */
+    v = apps_view(FS_LANG_EN, 40);
+    CHECK_EQ_INT(build(&v).napps, 16);
+    v.napps = -5;
+    CHECK_EQ_INT(build(&v).napps, 0);
+}
+
+static void test_apps_notice(void)
+{
+    fs_ui_view v = apps_view(FS_LANG_EN, 0);
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.apps_notice[0], "No apps yet");
+    CHECK_EQ_STR(m.apps_notice[1], "Copy apps.ini to sdmc:/3ds/firmsync/ — example in the README");
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.apps_notice[0], "Aún no hay apps");
+    CHECK_EQ_STR(m.apps_notice[1], "Copia apps.ini a sdmc:/3ds/firmsync/ — hay un ejemplo en el README");
+    v.lang = FS_LANG_EN;
+    v.apps_error = "apps.ini, line 5: unknown key";
+    m = build(&v);
+    CHECK_EQ_STR(m.apps_notice[0], "apps.ini has an error");
+    CHECK_EQ_STR(m.apps_notice[1], "apps.ini, line 5: unknown key");
+    v.lang = FS_LANG_ES;
+    CHECK_EQ_STR(build(&v).apps_notice[0], "apps.ini tiene un error");
+    v.apps_error = "";
+    CHECK_EQ_STR(build(&v).apps_notice[0], "Aún no hay apps");
+    /* with apps listed there is no notice */
+    v = apps_view(FS_LANG_EN, 2);
+    m = build(&v);
+    CHECK_EQ_STR(m.apps_notice[0], "");
+    CHECK_EQ_STR(m.apps_notice[1], "");
+}
+
+static void test_app_truncation(void)
+{
+    fs_ui_view v = apps_view(FS_LANG_EN, 1);
+    char longtag[100], longname[100];
+    memset(longtag, 'v', sizeof(longtag) - 1);
+    longtag[sizeof(longtag) - 1] = '\0';
+    memset(longname, 'n', sizeof(longname) - 1);
+    longname[sizeof(longname) - 1] = '\0';
+    v.apps[0].name = longname;
+    v.apps[0].status = FS_UV_APP_UPDATE;
+    v.apps[0].present = true;
+    v.apps[0].installed_tag = longtag;
+    v.apps[0].latest_tag = longtag;
+    fs_ui_model m = build(&v);
+    CHECK_EQ_INT(strlen(m.apps[0].name), sizeof(m.apps[0].name) - 1);
+    CHECK(strlen(m.apps[0].versions) < sizeof(m.apps[0].versions));
+    CHECK(strlen(m.install_line2) == sizeof(m.install_line2) - 1);
+}
+
+static void test_install_confirm(void)
+{
+    char title[64], lines[3][FS_UI_CONFIRM_LINE_MAX];
+    uint8_t sha[FS_SHA256_SIZE];
+    for (int i = 0; i < FS_SHA256_SIZE; i++)
+        sha[i] = (uint8_t)(0x10 + i);
+    fs_ui_build_install_confirm(FS_LANG_EN, false, "Anemone3DS", "v3.0.1", "sdmc:/3ds/Anemone3DS.3dsx", true, sha, title,
+                                sizeof(title), lines);
+    CHECK_EQ_STR(title, "Install Anemone3DS?");
+    CHECK_EQ_STR(lines[0], "Anemone3DS v3.0.1");
+    CHECK_EQ_STR(lines[1], "Path: sdmc:/3ds/Anemone3DS.3dsx");
+    CHECK_EQ_STR(lines[2], "SHA-256: 10111213…2c2d2e2f");
+    fs_ui_build_install_confirm(FS_LANG_EN, true, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", false, sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "Update FBI?");
+    CHECK_EQ_STR(lines[2], "GitHub gives no checksum for this file");
+    fs_ui_build_install_confirm(FS_LANG_ES, false, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", true, sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "¿Instalar FBI?");
+    CHECK_EQ_STR(lines[1], "Ruta: sdmc:/3ds/FBI.3dsx");
+    CHECK_EQ_STR(lines[2], "SHA-256: 10111213…2c2d2e2f");
+    fs_ui_build_install_confirm(FS_LANG_ES, true, "FBI", "2.6.1", "sdmc:/3ds/FBI.3dsx", false, sha, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "¿Actualizar FBI?");
+    CHECK_EQ_STR(lines[2], "GitHub no da suma de comprobación de este archivo");
+    /* long values are cut and NULLs tolerated */
+    char longpath[300];
+    memset(longpath, 'p', sizeof(longpath) - 1);
+    longpath[sizeof(longpath) - 1] = '\0';
+    fs_ui_build_install_confirm(FS_LANG_EN, false, NULL, NULL, longpath, false, NULL, title, 8, lines);
+    CHECK_EQ_INT(strlen(title), 7);
+    CHECK_EQ_INT(strlen(lines[1]), FS_UI_CONFIRM_LINE_MAX - 1);
+    CHECK_EQ_STR(lines[0], " ");
+}
+
 int main(void)
 {
     test_pills_english();
@@ -400,5 +653,12 @@ int main(void)
     test_progress();
     test_truncation();
     test_control_characters_become_spaces();
+    test_app_rows_english();
+    test_app_rows_spanish();
+    test_app_install_rules();
+    test_app_selection_and_scroll();
+    test_apps_notice();
+    test_app_truncation();
+    test_install_confirm();
     return CHECK_DONE();
 }
