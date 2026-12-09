@@ -1,5 +1,6 @@
 #include "core/github.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -317,28 +318,60 @@ static fs_github_result udb_entry(const cJSON *entry, const fs_source_t *src, co
     return FS_GH_OK;
 }
 
-fs_github_result fs_udb_find_release(const char *json, const fs_source_t *src, const char *asset_pattern,
-                                     fs_release_t *out)
+struct fs_udb {
+    cJSON *root;
+};
+
+fs_udb_t *fs_udb_parse(const char *json)
 {
     cJSON *root = json ? cJSON_Parse(json) : NULL;
     if (!cJSON_IsArray(root)) {
         cJSON_Delete(root);
-        return FS_GH_BAD_JSON;
+        return NULL;
     }
+    fs_udb_t *db = malloc(sizeof(*db));
+    if (db == NULL) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+    db->root = root;
+    return db;
+}
+
+void fs_udb_free(fs_udb_t *db)
+{
+    if (db != NULL) {
+        cJSON_Delete(db->root);
+        free(db);
+    }
+}
+
+fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const char *asset_pattern, fs_release_t *out)
+{
+    /* the whole list is walked: a slug seen twice is an error, whichever copy comes first */
     const cJSON *entry = NULL, *e;
-    cJSON_ArrayForEach(e, root)
+    cJSON_ArrayForEach(e, db->root)
     {
         const cJSON *slug = cJSON_GetObjectItemCaseSensitive(e, "slug");
         if (cJSON_IsString(slug) && strcmp(slug->valuestring, src->path) == 0) {
+            if (entry != NULL) {
+                return FS_GH_DUP_ENTRY;
+            }
             entry = e;
-            break;
         }
     }
-    fs_github_result r = FS_GH_NO_ENTRY;
-    if (entry != NULL) {
-        r = udb_entry(entry, src, asset_pattern, out);
+    return entry == NULL ? FS_GH_NO_ENTRY : udb_entry(entry, src, asset_pattern, out);
+}
+
+fs_github_result fs_udb_find_release(const char *json, const fs_source_t *src, const char *asset_pattern,
+                                     fs_release_t *out)
+{
+    fs_udb_t *db = fs_udb_parse(json);
+    if (db == NULL) {
+        return FS_GH_BAD_JSON;
     }
-    cJSON_Delete(root);
+    fs_github_result r = fs_udb_lookup(db, src, asset_pattern, out);
+    fs_udb_free(db);
     return r;
 }
 
@@ -367,6 +400,8 @@ const char *fs_github_result_message(fs_github_result r, fs_lang lang)
         return FS_TR(lang, "Universal-DB has no entry with that name.", "Universal-DB no tiene ninguna entrada con ese nombre.");
     case FS_GH_NOT_3DS:
         return FS_TR(lang, "This Universal-DB entry is not for the 3DS.", "Esta entrada de Universal-DB no es para la 3DS.");
+    case FS_GH_DUP_ENTRY:
+        return FS_TR(lang, "Universal-DB lists that name more than once.", "Universal-DB lista ese nombre más de una vez.");
     }
     return FS_TR(lang, "Unknown error with GitHub.", "Error desconocido con GitHub.");
 }

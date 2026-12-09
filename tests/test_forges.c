@@ -285,6 +285,129 @@ static void test_udb(void)
                  FS_GH_BAD_ASSET);
 }
 
+static const char *const ONE_DL = "\"downloads\":{\"x.3dsx\":{\"url\":\"https://example.org/x.3dsx\",\"size\":5}}";
+
+static char *udb_entry_json(const char *fields)
+{
+    static char buf[2048];
+    snprintf(buf, sizeof(buf), "[{\"slug\":\"x\",%s,%s}]", fields, ONE_DL);
+    return buf;
+}
+
+static void test_udb_more_cases(void)
+{
+    fs_release_t r;
+    /* `version` that is not text, `updated` over 31 bytes (31 is fine), systems missing */
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"3DS\"],\"version\":5"), "x", "*.3dsx", &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"3DS\"],\"version\":[\"v1\"]"), "x", "*.3dsx", &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"3DS\"],\"updated\":7"), "x", "*.3dsx", &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"3DS\"],\"updated\":\"0123456789012345678901234567890\""), "x", "*.3dsx", &r),
+                 FS_GH_OK); /* 31 bytes */
+    CHECK_EQ_STR(r.updated, "0123456789012345678901234567890");
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"3DS\"],\"updated\":\"01234567890123456789012345678901\""), "x", "*.3dsx", &r),
+                 FS_GH_BAD_JSON); /* 32 bytes */
+    CHECK_EQ_INT(udb(udb_entry_json("\"version\":\"v1\""), "x", "*.3dsx", &r), FS_GH_NOT_3DS); /* no systems */
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":\"3DS\""), "x", "*.3dsx", &r), FS_GH_NOT_3DS); /* not a list */
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"3ds\"]"), "x", "*.3dsx", &r), FS_GH_OK);
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"DS\",\"3DS\"]"), "x", "*.3dsx", &r), FS_GH_OK);
+    CHECK_EQ_INT(udb(udb_entry_json("\"systems\":[\"3DSX\"]"), "x", "*.3dsx", &r), FS_GH_NOT_3DS);
+    /* size: missing, negative, fractional zero */
+    CHECK_EQ_INT(udb("[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":{\"url\":\"https://example.org/x.3dsx\"}}}]", "x", "*.3dsx", &r),
+                 FS_GH_BAD_ASSET);
+    CHECK_EQ_INT(udb("[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":{\"url\":\"https://example.org/x.3dsx\",\"size\":-5}}}]", "x", "*.3dsx", &r),
+                 FS_GH_BAD_ASSET);
+    CHECK_EQ_INT(udb("[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":{\"size\":5}}}]", "x", "*.3dsx", &r), FS_GH_BAD_ASSET);
+    CHECK_EQ_INT(udb("[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":5}}]", "x", "*.3dsx", &r), FS_GH_BAD_ASSET);
+    /* a very long URL */
+    char json[1500], url[700];
+    memset(url, 'a', sizeof(url));
+    url[600] = '\0';
+    snprintf(json, sizeof(json), "[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":{\"url\":\"https://example.org/%s\",\"size\":5}}}]", url);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_BAD_ASSET);
+    url[100] = '\0';
+    snprintf(json, sizeof(json), "[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":{\"url\":\"https://example.org/%s\",\"size\":5}}}]", url);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_OK);
+    /* a path-walking download link is refused like any other */
+    CHECK_EQ_INT(udb("[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":{\"url\":\"https://example.org/a/../x.3dsx\",\"size\":5}}}]", "x", "*.3dsx", &r),
+                 FS_GH_BAD_ASSET);
+    CHECK_EQ_INT(udb("[{\"slug\":\"x\",\"systems\":[\"3DS\"],\"downloads\":{\"x.3dsx\":{\"url\":\"https://localhost/x.3dsx\",\"size\":5}}}]", "x", "*.3dsx", &r),
+                 FS_GH_BAD_ASSET);
+}
+
+/* A slug listed twice is an error, wherever the copies are: no silent first-wins. */
+static void test_udb_duplicate_slug(void)
+{
+    fs_release_t r;
+    const char *dl = "\"downloads\":{\"x.3dsx\":{\"url\":\"https://example.org/x.3dsx\",\"size\":5}}";
+    char json[1200];
+    snprintf(json, sizeof(json), "[{\"slug\":\"x\",\"systems\":[\"3DS\"],%s},{\"slug\":\"x\",\"systems\":[\"3DS\"],%s}]", dl, dl);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_DUP_ENTRY);
+    /* a DS entry and a 3DS entry with one slug */
+    snprintf(json, sizeof(json), "[{\"slug\":\"x\",\"systems\":[\"DS\"],%s},{\"slug\":\"x\",\"systems\":[\"3DS\"],%s}]", dl, dl);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_DUP_ENTRY);
+    snprintf(json, sizeof(json), "[{\"slug\":\"x\",\"systems\":[\"3DS\"],%s},{\"slug\":\"x\",\"systems\":[\"DS\"],%s}]", dl, dl);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_DUP_ENTRY);
+    /* the second copy is far down the list, behind other entries */
+    snprintf(json, sizeof(json), "[{\"slug\":\"x\",\"systems\":[\"3DS\"],%s},{\"slug\":\"y\"},{\"slug\":\"z\"},{\"slug\":\"x\"}]", dl);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_DUP_ENTRY);
+    /* other slugs repeated do not matter to this app */
+    snprintf(json, sizeof(json), "[{\"slug\":\"x\",\"systems\":[\"3DS\"],%s},{\"slug\":\"y\"},{\"slug\":\"y\"}]", dl);
+    CHECK_EQ_INT(udb(json, "x", "*.3dsx", &r), FS_GH_OK);
+    CHECK_EQ_STR(fs_source_result_message(FS_GH_DUP_ENTRY, FS_SRC_UDB, FS_LANG_EN), "Universal-DB lists that name more than once.");
+    CHECK_EQ_STR(fs_source_result_message(FS_GH_DUP_ENTRY, FS_SRC_UDB, FS_LANG_ES), "Universal-DB lista ese nombre más de una vez.");
+}
+
+/* The tree is built once and asked for each app. */
+static void test_udb_parse_once(void)
+{
+    fs_release_t r;
+    char *json = fixture_read("udb-full.json", NULL);
+    CHECK(json != NULL);
+    fs_udb_t *db = fs_udb_parse(json);
+    CHECK(db != NULL);
+    fs_source_t a = src(FS_SRC_UDB, "anemone3ds"), c = src(FS_SRC_UDB, "checkpoint"), n = src(FS_SRC_UDB, "ntr-launcher");
+    CHECK_EQ_INT(fs_udb_lookup(db, &a, "*.3dsx", &r), FS_GH_OK);
+    CHECK_EQ_STR(r.tag, "v3.0.1");
+    CHECK_EQ_INT(fs_udb_lookup(db, &c, "*.cia", &r), FS_GH_OK);
+    CHECK_EQ_INT(r.asset_size, 2646976);
+    CHECK_EQ_INT(fs_udb_lookup(db, &n, "*.zip", &r), FS_GH_NOT_3DS);
+    CHECK_EQ_INT(fs_udb_lookup(db, &a, "*.3dsx", &r), FS_GH_OK); /* again, same tree */
+    fs_udb_free(db);
+    fs_udb_free(NULL);
+    CHECK(fs_udb_parse("not json") == NULL);
+    CHECK(fs_udb_parse("{}") == NULL);
+    CHECK(fs_udb_parse(NULL) == NULL);
+    free(json);
+}
+
+/* cJSON is built with a nesting limit of 64: a hostile body cannot run the stack down. */
+static void test_nesting_limit(void)
+{
+    static char deep[400], deepo[1200];
+    fs_release_t r;
+    memset(deep, '[', 100);
+    deep[100] = '\0';
+    deepo[0] = '\0';
+    for (int i = 0; i < 100; i++) {
+        strcat(deepo, "{\"a\":");
+    }
+    fs_source_t cb = src(FS_SRC_CODEBERG, "a/b"), gl = src(FS_SRC_GITLAB, "a/b"), db = src(FS_SRC_UDB, "x");
+    CHECK_EQ_INT(fs_github_pick_release(deep, "*", true, &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(fs_github_parse_release(deep, "*", &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(fs_forge_pick_release(deep, &cb, "*", true, &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(fs_gitlab_pick_release(deep, &gl, "*", &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(fs_udb_find_release(deep, &db, "*", &r), FS_GH_BAD_JSON);
+    CHECK(fs_udb_parse(deep) == NULL);
+    CHECK_EQ_INT(fs_github_parse_release(deepo, "*", &r), FS_GH_BAD_JSON);
+    CHECK_EQ_INT(fs_udb_find_release(deepo, &db, "*", &r), FS_GH_BAD_JSON);
+    /* inside the limit it still parses: 60 deep is an array of arrays, so "no release", not a bad body */
+    static char ok[200];
+    memset(ok, '[', 60);
+    memset(ok + 60, ']', 60);
+    ok[120] = '\0';
+    CHECK_EQ_INT(fs_github_pick_release(ok, "*", true, &r), FS_GH_NO_RELEASE);
+}
+
 /* ---- messages ---- */
 
 static void test_messages(void)
@@ -307,6 +430,10 @@ int main(void)
     test_codeberg();
     test_gitlab();
     test_udb();
+    test_udb_more_cases();
+    test_udb_duplicate_slug();
+    test_udb_parse_once();
+    test_nesting_limit();
     test_messages();
     return CHECK_DONE();
 }

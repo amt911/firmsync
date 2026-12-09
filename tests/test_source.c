@@ -278,6 +278,18 @@ static void test_url_shape_edges(void)
     CHECK(!fs_source_download_url_ok(&db, url));
 }
 
+static void test_codeberg_other_repo(void)
+{
+    fs_source_t cb;
+    CHECK(parse("https://codeberg.org/FelixHomebrew/CtrAlarmo", &cb));
+    CHECK(!fs_source_download_url_ok(&cb, "https://codeberg.org/Other/CtrAlarmo/releases/download/1/x.3dsx"));
+    CHECK(!fs_source_download_url_ok(&cb, "https://codeberg.org/OTHER/CTRALARMO/releases/download/1/x.3dsx")); /* other repo, other case */
+    CHECK(!fs_source_download_url_ok(&cb, "https://codeberg.org/FelixHomebrew/CtrAlarmo2/releases/download/1/x.3dsx"));
+    CHECK(!fs_source_download_url_ok(&cb, "https://codeberg.org/FelixHomebrew/CtrAlarm/releases/download/1/x.3dsx"));
+    CHECK(fs_source_download_url_ok(&cb, "https://codeberg.org/FelixHomebrew/CtrAlarmo/releases/Download/1/x.3dsx")); /* the prefix is compared without case */
+    CHECK(fs_source_download_url_ok(&cb, "https://codeberg.org/FELIXHOMEBREW/CTRALARMO/releases/download/1/x.3dsx")); /* the same repo */
+}
+
 static void test_slug_length(void)
 {
     char repo[200], slug[80];
@@ -303,6 +315,7 @@ int main(void)
     test_download_url_rules();
     test_url_path_rules();
     test_url_shape_edges();
+    test_codeberg_other_repo();
     test_slug_length();
     return CHECK_DONE();
 }

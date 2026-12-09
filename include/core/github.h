@@ -42,6 +42,7 @@ typedef enum {
     FS_GH_BAD_ASSET,   /* matching asset with a bad name, URL, size or digest */
     FS_GH_NO_ENTRY,    /* Universal-DB has no entry with that slug */
     FS_GH_NOT_3DS,     /* the Universal-DB entry is not for the 3DS */
+    FS_GH_DUP_ENTRY,   /* Universal-DB lists that slug more than once: no silent first-wins */
 } fs_github_result;
 
 /* GET /repos/{owner}/{repo}/releases/latest. `asset_pattern` uses '*' wildcards. */
@@ -68,6 +69,14 @@ fs_github_result fs_gitlab_pick_release(const char *json, const fs_source_t *src
  * ignoring case; FS_GH_NOT_3DS); version -> tag ("?" when null), `updated`, downloads{name: {url, size}}. */
 fs_github_result fs_udb_find_release(const char *json, const fs_source_t *src, const char *asset_pattern,
                                      fs_release_t *out);
+
+/* The same in two steps, for several apps of one check: parse the file once, ask for each app, free it.
+ * fs_udb_parse is NULL for a body that is not a JSON list (or nests deeper than cJSON's limit of 64).
+ * fs_udb_lookup also returns FS_GH_DUP_ENTRY when the slug appears more than once in the whole list. */
+typedef struct fs_udb fs_udb_t;
+fs_udb_t *fs_udb_parse(const char *json);
+fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const char *asset_pattern, fs_release_t *out);
+void fs_udb_free(fs_udb_t *db);
 
 /* `r` of a check of an app from `kind`, in `lang`. */
 const char *fs_source_result_message(fs_github_result r, fs_source_kind kind, fs_lang lang);

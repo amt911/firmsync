@@ -7,7 +7,7 @@ HOST_STD	:=	-std=c99
 HOST_WARN	:=	-Wall -Wextra -Werror
 HOST_SAN	?=	-fsanitize=address,undefined -fno-sanitize-recover=all
 HOST_OPT	?=	-O1
-HOST_FLAGS	:=	-g $(HOST_OPT) -fno-omit-frame-pointer $(HOST_SAN) -Iinclude -Ilib/cJSON $(HOST_EXTRA_FLAGS)
+HOST_FLAGS	:=	-g $(HOST_OPT) -fno-omit-frame-pointer $(HOST_SAN) -Iinclude -Ilib/cJSON -DCJSON_NESTING_LIMIT=64 $(HOST_EXTRA_FLAGS)
 
 CORE_SRCS	:=	$(wildcard src/core/*.c)
 VENDOR_SRCS	:=	$(wildcard lib/cJSON/cJSON.c)
