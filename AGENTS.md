@@ -5,7 +5,8 @@ it updates **Luma3DS** (`boot.firm` on the SD) and **GodMode9** (its payload `.f
 folder), and **keeps the CTRNAND `boot.firm` in sync with the SD one** so the console still boots
 without an SD card — the two things Universal-Updater leaves to be done by hand (Luma ≥ 12.0 copies
 itself to CTRNAND on its first boot; FirmSync detects and fixes any remaining mismatch). It writes
-to the console's NAND, so **safety has priority over features**. Public repo (GPLv3) by Andrés; user-facing text in Spanish.
+to the console's NAND, so **safety has priority over features**. Public repo (GPLv3) by Andrés;
+user-facing text in Spanish.
 
 **This file is `AGENTS.md`, read by every agent.** Codex reads it directly; Claude Code reads
 `CLAUDE.md`, which only imports it. Edit rules here (or in their `docs/agents/` document), never in
@@ -108,8 +109,8 @@ A rule is edited in its document, not here and there at once — except for its 
   real environment is **the user's console**: steps in `docs/TESTING.md`, run by the user; the
   emulator proves UI and navigation only.
 - **Quality beyond coverage** → [docs/agents/quality-beyond-coverage.md](docs/agents/quality-beyond-coverage.md).
-  Mutation gate 60 % over `src/core/` from milestone 3 (tool chosen and verified then, written in
-  that milestone's plan); expected values written by hand, never recomputed like the code.
+  Mutation gate 60 % over `src/core/` (`make mutation`: universalmutator, mutants that do not compile
+  pruned, timeouts counted as survivors); expected values written by hand, never recomputed like the code.
 - **Debugging** → [docs/agents/debugging.md](docs/agents/debugging.md), before chasing a bug. Measure
   before ablating; more than three reproductions → a shortcut before the fourth; a review finding is
   not a reproduction.
@@ -223,14 +224,15 @@ firmsync/
 ├── Makefile                # devkitPro 3DS template: .3dsx, `make cia`, `make test` (host)
 ├── resources/              # icon, banner, banner audio, RSF for the CIA
 ├── romfs/                  # cacert.pem
-├── lib/cJSON/              # vendored, MIT
+├── lib/cJSON/              # vendored, MIT (v1.7.19)
 ├── include/                # headers shared by src/ and tests/
 ├── src/
 │   ├── core/               # PURE logic — no <3ds.h>, compiled by `make test` with host gcc:
-│   │                       #   version, firm, config, state (JSON), gm9 policy, path whitelist
+│   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy
 │   └── *.c                 # 3DS side: main/menu, net, github, archive, fsutil (safe write), luma, gm9, log
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
-├── tools/                  # dkp.sh (container build), setup-cia-tools.sh, repo checks
+├── tools/                  # dkp.sh + dkp-setup.sh (container build), setup-cia-tools.sh, mutation.sh,
+│                           #   firmcheck.c, gen-resources.py, requirements-dev.txt
 └── docs/                   # RESEARCH, TESTING, ROADMAP, FACTS, FINDINGS, agents/, superpowers/
 ```
 
@@ -241,13 +243,18 @@ in the milestone that needs them.
 ## Commands
 
 ```bash
-tools/dkp.sh make             # .3dsx inside the pinned devkitARM container (podman or docker)
+tools/dkp.sh make             # .3dsx in the pinned devkitARM container (+ libctru 2.7.1, tools/dkp-setup.sh)
 tools/dkp.sh make cia         # .cia — the container gets makerom/bannertool from tools/setup-cia-tools.sh
 tools/dkp.sh make clean
-# (planned, milestone 3) make test        host tests of src/core/ with gcc
-# (planned, milestone 3) make coverage    gcc --coverage report over src/core/ (gate 80 %)
+make test                     # host tests of src/core/ (system gcc, ASan + UBSan); make test-<name> for one
+make venv                     # tools/.venv with gcovr + universalmutator (needed by the two gates below)
+make coverage                 # gate: >= 80 % lines and branches over src/core/, >= 90 % per critical file
+make mutation                 # gate: score >= 0.60 over src/core/ (tools/mutation.sh) — inside the cgroup
+make firmcheck && build/host/firmcheck FILE...   # FirmSync's FIRM validation on real files
 ```
 
+Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`) need no devkitPro and
+cannot be mixed with 3DS goals in one `make` call.
 A *(planned)* command moves to the runnable list in the same change that makes it exist.
 Installing devkitPro natively (`dkp-pacman`) is documented in the README for people who prefer it;
 agents use the container, so nothing system-wide is installed.
@@ -270,7 +277,7 @@ agents use the container, so nothing system-wide is installed.
 
 - **`.github/workflows/build.yml`** builds in the same pinned devkitARM container as `tools/dkp.sh`:
   on every push to `main` and every PR it builds `.3dsx` + `.cia` and uploads them as workflow
-  artifacts (from milestone 3 it also runs `make test`). When a **GitHub Release is published**, the
+  artifacts; a `host-tests` job runs `make test` and the coverage gate. When a **GitHub Release is published**, the
   same job builds with the release tag as the version and attaches `FirmSync.3dsx` and
   `FirmSync.cia` to that release.
 - Actions are pinned by commit SHA; `.github/dependabot.yml` keeps them fresh. CI stays lean: build,
@@ -332,6 +339,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     (configurable paths, defaults `sdmc:/boot.3dsx` and `sdmc:/config/ssl/cacert.pem`), each validated
     before writing (3DSX magic; PEM with at least one certificate) and written through the safe-write
     function.
+  - **Milestone 4 also downloads the updates** (user: "que se descargue también las actualizaciones
+    de luma y godmode9"). Agent's reading, to confirm: milestone 4 checks the latest Luma3DS and
+    GodMode9 releases *and* downloads, unpacks and validates their archives into
+    `sdmc:/3ds/firmsync/tmp/`; installing them stays in milestones 5 and 7.
   - **The research PR was merged by the agent at the user's request** ("mergealo tú directamente").
     Taken as a one-off for that PR: the *never merge* default below still stands until the user says
     otherwise.

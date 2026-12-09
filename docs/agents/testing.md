@@ -19,7 +19,7 @@ console exists only once the user has reported it (or sent `sdmc:/3ds/firmsync/l
 
 | Change touches | Run before claiming success |
 | --- | --- |
-| `src/core/` or `tests/` | `make test` (and `make coverage` before the PR) |
+| `src/core/` or `tests/` | `make test` (and `make coverage` + `make mutation` before the PR) |
 | any `src/*.c`, `include/`, `Makefile`, `resources/` | `tools/dkp.sh make` **and** `tools/dkp.sh make cia` from a clean tree |
 | a safety check (FIRM validation, whitelist, safe write, `gm9/` policy) | the above **plus** its sabotage: break the check on purpose, see a test go red, restore |
 | something that writes on the console | the above, then a `docs/TESTING.md` entry for the user — the agent does not mark it verified |
@@ -39,8 +39,13 @@ console exists only once the user has reported it (or sent `sdmc:/3ds/firmsync/l
 - **Filesystem logic gets a seam, not a mock framework**: the `gm9/` policy takes "what exists on the
   SD and its hash" as data and returns a plan (copy / overwrite / write `.new` / skip); the 3DS side
   executes the plan. The policy is tested; the executor is covered on hardware.
-- **Coverage**: `gcc --coverage` over `src/core/` only; the reporter and the exact command are fixed
-  in the milestone 3 plan and moved to `AGENTS.md` § *Commands* when they exist. Gate 80 %, critical
-  files (`firm`, path whitelist, `gm9` policy) 90 %. Excluding something needs a written reason.
+- **Coverage**: `make coverage` builds the host tests with `--coverage`, without sanitizers and at
+  `-O0` (their instrumentation adds branches gcov would count), and runs gcovr: ≥ 80 % lines and
+  branches over `src/core/`, and ≥ 90 % for **each** of `firm.c`, `paths.c`, `gm9_policy.c` (one
+  gcovr call per file: `--fail-under-*` only looks at the total of its filter). Excluding something
+  needs a written reason.
+- **Mutation**: `make mutation` runs `tools/mutation.sh`: universalmutator mutants, pruned by a real
+  compile, each run against the tests of its module and of the modules that include its header;
+  score = (killed − timeouts) / valid ≥ 0.60. An empty run is a failure.
 - **Sanitizers on in host tests** (`-fsanitize=address,undefined`) — parsers of untrusted input (INI,
   JSON, FIRM headers, tags) are exactly where an out-of-bounds read hides.

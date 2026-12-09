@@ -2,11 +2,12 @@
 # Included by the top-level Makefile when every goal is a host goal. No devkitPro needed.
 
 HOSTCC		?=	cc
-HOST_BUILD	:=	build/host
+HOST_BUILD	?=	build/host
 HOST_STD	:=	-std=c99
 HOST_WARN	:=	-Wall -Wextra -Werror
-HOST_FLAGS	:=	-g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined \
-			-fno-sanitize-recover=all -Iinclude -Ilib/cJSON $(HOST_EXTRA_FLAGS)
+HOST_SAN	?=	-fsanitize=address,undefined -fno-sanitize-recover=all
+HOST_OPT	?=	-O1
+HOST_FLAGS	:=	-g $(HOST_OPT) -fno-omit-frame-pointer $(HOST_SAN) -Iinclude -Ilib/cJSON $(HOST_EXTRA_FLAGS)
 
 CORE_SRCS	:=	$(wildcard src/core/*.c)
 VENDOR_SRCS	:=	$(wildcard lib/cJSON/cJSON.c)
@@ -18,7 +19,7 @@ CORE_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(CORE_SRCS))
 SUPPORT_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(TEST_SUPPORT))
 VENDOR_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(VENDOR_SRCS))
 
-.PHONY: test firmcheck host-clean
+.PHONY: test firmcheck venv coverage mutation host-clean
 .SECONDARY:
 
 test: $(TEST_BINS)
@@ -53,7 +54,40 @@ $(HOST_BUILD)/obj/tools/%.o: tools/%.c
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_STD) $(HOST_WARN) $(HOST_FLAGS) -MMD -MP -c $< -o $@
 
+# --- dev tools, coverage and mutation gates ------------------------------------------------------
+VENV		:=	tools/.venv
+GCOVR		:=	$(VENV)/bin/gcovr
+COV_BUILD	:=	build/host-cov
+
+venv: $(VENV)/.installed
+
+$(VENV)/.installed: tools/requirements-dev.txt
+	python3 -m venv $(VENV)
+	$(VENV)/bin/pip install --quiet --disable-pip-version-check -r tools/requirements-dev.txt
+	touch $@
+
+# Gate: >= 80 % lines and branches over src/core/, and >= 90 % for EACH safety-critical file
+# (gcovr's --fail-under-* applies to the total of its filter, so those get one call per file).
+# Built without sanitizers and at -O0: their instrumentation adds branches gcov would count.
+COV_CRITICAL	:=	firm paths gm9_policy
+GCOVR_ARGS	:=	--root . --object-directory $(COV_BUILD) --exclude-unreachable-branches
+
+coverage: venv
+	rm -rf $(COV_BUILD)
+	$(MAKE) --no-print-directory test HOST_BUILD=$(COV_BUILD) HOST_SAN= HOST_OPT=-O0 HOST_EXTRA_FLAGS=--coverage
+	$(GCOVR) $(GCOVR_ARGS) --filter 'src/core/' --txt-metric branch
+	$(GCOVR) $(GCOVR_ARGS) --filter 'src/core/' --fail-under-line 80 --fail-under-branch 80
+	@set -e; for f in $(COV_CRITICAL); do \
+		$(GCOVR) $(GCOVR_ARGS) --filter "src/core/$$f\\.c" --fail-under-line 90 --fail-under-branch 90 \
+			> /dev/null || { echo "coverage gate: src/core/$$f.c is under 90 %"; exit 2; }; \
+	done; echo "coverage gate: OK"
+
+
+# Gate: mutation score >= 0.60 over src/core/ (tools/mutation.sh, run inside the memory cgroup).
+mutation: venv
+	tools/mutation.sh
+
 host-clean:
-	rm -rf $(HOST_BUILD)
+	rm -rf $(HOST_BUILD) $(COV_BUILD)
 
 -include $(shell find $(HOST_BUILD) -name '*.d' 2>/dev/null)

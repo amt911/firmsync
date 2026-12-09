@@ -1,0 +1,3 @@
+# Host dev tools (coverage and mutation gates). Installed into tools/.venv by `make venv`.
+gcovr==8.9
+universalmutator==1.14.1
