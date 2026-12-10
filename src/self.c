@@ -128,7 +128,9 @@ void fs_app_self_check(fs_app *app)
         if (s->error[0] == '\0') {
             snprintf(s->error, sizeof(s->error), "%s", FS_TR(app->lang, "out of memory", "sin memoria"));
         }
-        fs_log(FS_TR(app->lang, "ERROR checking FirmSync's own release: %s", "ERROR comprobando la versión propia de FirmSync: %s"), s->error);
+        if (!(app->check_active && app->check_cancelled)) { /* B aborted the request: not an error, nothing to log */
+            fs_log(FS_TR(app->lang, "ERROR checking FirmSync's own release: %s", "ERROR comprobando la versión propia de FirmSync: %s"), s->error);
+        }
         return;
     }
     fs_self_decide(s->version, s->as_cia, s->repo, json, &s->check);
