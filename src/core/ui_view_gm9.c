@@ -5,7 +5,7 @@
 
 #include "core/ui_text.h"
 
-#define GM9_LINE_FIT 56 /* characters of a confirmation line that stay readable on the bottom screen */
+#define GM9_LINE_FIT 46 /* characters of a confirmation line that stay at full size on the bottom screen */
 
 static void short_hash(const uint8_t sha[FS_SHA256_SIZE], char out[9])
 {
@@ -46,8 +46,7 @@ int fs_ui_build_gm9_confirm(fs_lang lang, const fs_ui_gm9_confirm *c, char *titl
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "On the SD: %s. New: %s.", "En la SD: %s. Nueva: %s."), sv, nv);
     fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
 
-    /* The payload: "old -> new  dest", hashes first; a destination too long for the line goes on its own line when the
-     * lines still fit. */
+    /* The payload: "old -> new  dest", hashes first; a destination too long for the line goes on its own line. */
     char nh[9], oh[9], hs[64];
     short_hash(ps->new_sha256, nh);
     if (!ps->write) {
@@ -59,9 +58,8 @@ int fs_ui_build_gm9_confirm(fs_lang lang, const fs_ui_gm9_confirm *c, char *titl
         snprintf(hs, sizeof(hs), FS_TR(lang, "none -> %s", "ninguno -> %s"), nh);
     }
     bool folder = p->n_copy + p->n_overwrite + p->n_conflict + p->n_skip > 0;
-    int rest = (folder ? 2 : 0) + 1 + (c->dry_run ? 1 : 0); /* gm9/ lines, the note, the dry-run line */
-    bool fold = strlen(hs) + 2 + strlen(ps->dest) > GM9_LINE_FIT && k + 2 + rest <= FS_UI_CONFIRM_MAX_LINES;
-    if (fold) {
+    /* At most 1 (versions) + 2 (payload) + 2 (gm9/) + 1 (note) + 1 (dry run) = 7 lines: folding always fits. */
+    if (strlen(hs) + 2 + strlen(ps->dest) > GM9_LINE_FIT) {
         fs_ui_sanitize(hs, lines[k++], FS_UI_CONFIRM_LINE_MAX);
         snprintf(tmp, sizeof(tmp), "  %s", ps->dest);
     } else {
@@ -78,10 +76,10 @@ int fs_ui_build_gm9_confirm(fs_lang lang, const fs_ui_gm9_confirm *c, char *titl
     if (p->not_gm9_forced) {
         fs_ui_sanitize(FS_TR(lang, "The SD payload is NOT GodMode9; kept as .bak", "El payload de la SD NO es GodMode9; queda como .bak"), lines[k++], FS_UI_CONFIRM_LINE_MAX);
     } else if (p->payload_sd_missing) {
-        fs_ui_sanitize(FS_TR(lang, "No payload on the SD yet: this adds one (payload last)", "Aún no hay payload en la SD: esto añade uno (el payload el último)"), lines[k++],
+        fs_ui_sanitize(FS_TR(lang, "No payload on the SD yet; it is added last", "Aún no hay payload en la SD; se añade el último"), lines[k++],
                        FS_UI_CONFIRM_LINE_MAX);
     } else {
-        fs_ui_sanitize(FS_TR(lang, "Old files are kept as .bak; the payload is written last", "Los archivos viejos quedan como .bak; el payload se escribe el último"), lines[k++],
+        fs_ui_sanitize(FS_TR(lang, "Old files kept as .bak; payload written last", "Los viejos quedan como .bak; el payload va el último"), lines[k++],
                        FS_UI_CONFIRM_LINE_MAX);
     }
     if (c->dry_run) {

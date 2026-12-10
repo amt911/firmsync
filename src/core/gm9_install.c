@@ -34,19 +34,12 @@ size_t fs_gm9_plan_writes(const fs_gm9_plan *p)
     return w;
 }
 
-/* "<folder>/<rel>" and "<folder>/<rel>.new", both must fit a path and pass the SD rules. */
+/* "<folder>/<rel>": a plain SD path (fs_path_check_sd also refuses "..", empty or FAT-illegal components in `rel`), with room
+ * left for the ".new" a conflict adds. */
 static bool folder_dest(const fs_gm9_input *in, const char *rel, char *out, size_t cap)
 {
-    if (fs_path_check_relative(rel) != FS_PATH_OK) {
-        return false;
-    }
     int n = snprintf(out, cap, "%s/%s", in->folder_dest, rel);
-    if (n < 0 || (size_t)n + 4 >= cap || fs_path_check_sd(out) != FS_PATH_OK) {
-        return false;
-    }
-    char with_new[FS_PATH_MAX];
-    snprintf(with_new, sizeof(with_new), "%s.new", out);
-    return fs_path_check_sd(with_new) == FS_PATH_OK;
+    return n > 0 && (size_t)n + 4 < cap && fs_path_check_sd(out) == FS_PATH_OK;
 }
 
 /* Is `a` (or `a`.new) the same file as `b` (or `b`.new)? Case-insensitive, as FAT. */
@@ -108,10 +101,6 @@ void fs_gm9_plan_build(const fs_gm9_input *in, fs_gm9_plan *out)
         return;
     }
     size_t nfolder = in->folder_wanted ? in->nfolder : 0;
-    if (nfolder > 0 && fs_path_check_sd(in->folder_dest) != FS_PATH_OK) {
-        fail(out, FS_GM9_V_BAD_DEST, in->folder_dest);
-        return;
-    }
     for (size_t i = 0; i < nfolder; i++) {
         const fs_gm9_file_in *f = &in->folder[i];
         /* the destinations wait in steps[i].dest (the plan is on the heap; 126 paths would not fit the 3DS stack) */
@@ -312,7 +301,7 @@ const char *fs_gm9_verdict_message(fs_gm9_verdict v, fs_lang lang)
     case FS_GM9_V_NEW_NOT_GM9:
         return FS_TR(lang, "The new payload is not GodMode9: not installed.", "El payload nuevo no es GodMode9: no se instala.");
     case FS_GM9_V_TOO_MANY:
-        return FS_TR(lang, "The release has too many files for GodMode9/gm9.", "La versión tiene demasiados archivos para gm9/.");
+        return FS_TR(lang, "The release has too many gm9/ files.", "La versión trae demasiados archivos en gm9/.");
     case FS_GM9_V_BAD_DEST:
         return FS_TR(lang, "A path in config.ini is invalid or repeated: nothing written.", "Una ruta de config.ini no vale o se repite: no se escribió nada.");
     case FS_GM9_V_NOT_GM9:

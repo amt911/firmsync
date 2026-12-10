@@ -591,7 +591,8 @@ static void test_marker_extra_entries_are_refused(void)
     snprintf(marker.files[marker.nfiles].path, sizeof(marker.files[0].path), "gm9/../GodMode9_dev.firm");
     marker.nfiles++;
     fs_gm9_plan_build(&in, &plan);
-    CHECK(plan.verdict != FS_GM9_V_OK);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_MARKER_EXTRA);
+    CHECK_EQ_STR(plan.bad, "gm9/../GodMode9_dev.firm");
     CHECK_EQ_INT(plan.n, 0);
 }
 
@@ -805,6 +806,16 @@ static void test_record_state_release_hashes(void)
     CHECK_EQ_STR(st.gm9.files[1].path, "sdmc:/gm9/scripts/beta.gm9");
     CHECK_EQ_STR(st.gm9.files[3].path, "sdmc:/luma/payloads/GodMode9.firm");
     CHECK_HASH(st.gm9.files[3].sha256, SHA_FIRM_223);
+
+    /* a plan that is not what fs_gm9_plan_build makes is refused whole, the state untouched */
+    fs_gm9_plan bad = plan;
+    snprintf(bad.steps[0].dest, sizeof(bad.steps[0].dest), "/rw/luma/payloads/x");
+    CHECK(!fs_gm9_record_state(&st, "v9", &bad, bad.n));
+    bad = plan;
+    snprintf(bad.steps[1].rel, sizeof(bad.steps[1].rel), "../x");
+    CHECK(!fs_gm9_record_state(&st, "v9", &bad, bad.n));
+    CHECK_EQ_STR(st.gm9.tag, "v2.2.3");
+    CHECK_EQ_INT(st.ngm9_release, 3);
 
     /* it survives serialisation */
     char *json = fs_state_serialize(&st);

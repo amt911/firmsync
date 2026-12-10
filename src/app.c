@@ -1179,7 +1179,9 @@ bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
             goto stopped;
         }
         done++;
-        fs_log(FS_TR(app->lang, "GodMode9: %u of %u written: %s", "GodMode9: %u de %u escritos: %s"), done, total, s->dest);
+        fs_log(app->cfg.dry_run ? FS_TR(app->lang, "GodMode9: dry run, %u of %u checked: %s", "GodMode9: simulacro, %u de %u comprobados: %s")
+                                : FS_TR(app->lang, "GodMode9: %u of %u written: %s", "GodMode9: %u de %u escritos: %s"),
+               done, total, s->dest);
     }
     /* Every conflict, by its release path, in the log (the screen only counts them). */
     for (size_t i = 0; i < p->n; i++) {

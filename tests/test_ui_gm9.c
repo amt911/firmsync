@@ -50,36 +50,38 @@ static void test_confirm(void)
     fs_ui_gm9_confirm c = {&plan, true, {2, 2, 2, 3}, false};
     int n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Install GodMode9 v2.2.3?");
-    CHECK_EQ_INT(n, 5);
+    CHECK_EQ_INT(n, 6);
     CHECK_EQ_STR(lines[0], "On the SD: v2.2.2. New: v2.2.3.");
-    CHECK_EQ_STR(lines[1], "a0a0a0a0 -> b0b0b0b0  sdmc:/luma/payloads/GodMode9.firm");
-    CHECK_EQ_STR(lines[2], "gm9/: copied 3, overwritten 1.");
-    CHECK_EQ_STR(lines[3], "Conflicts (kept as .new): 2. Identical: 4.");
-    CHECK_EQ_STR(lines[4], "Old files are kept as .bak; the payload is written last");
+    CHECK_EQ_STR(lines[1], "a0a0a0a0 -> b0b0b0b0"); /* 55 characters with the path: the path goes on its own line */
+    CHECK_EQ_STR(lines[2], "  sdmc:/luma/payloads/GodMode9.firm");
+    CHECK_EQ_STR(lines[3], "gm9/: copied 3, overwritten 1.");
+    CHECK_EQ_STR(lines[4], "Conflicts (kept as .new): 2. Identical: 4.");
+    CHECK_EQ_STR(lines[5], "Old files kept as .bak; payload written last");
     /* dry run and Spanish */
     c.dry_run = true;
     n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
-    CHECK_EQ_INT(n, 6);
-    CHECK_EQ_STR(lines[5], "Dry run: checked, nothing is written");
+    CHECK_EQ_INT(n, 7);
+    CHECK_EQ_STR(lines[6], "Dry run: checked, nothing is written");
     n = fs_ui_build_gm9_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "¿Instalar GodMode9 v2.2.3?");
     CHECK_EQ_STR(lines[0], "En la SD: v2.2.2. Nueva: v2.2.3.");
-    CHECK_EQ_STR(lines[2], "gm9/: copiados 3, sobrescritos 1.");
-    CHECK_EQ_STR(lines[3], "Conflictos (quedan como .new): 2. Iguales: 4.");
-    CHECK_EQ_STR(lines[4], "Los archivos viejos quedan como .bak; el payload se escribe el último");
-    CHECK_EQ_STR(lines[5], "Simulacro: se comprueba, no se escribe nada");
+    CHECK_EQ_STR(lines[3], "gm9/: copiados 3, sobrescritos 1.");
+    CHECK_EQ_STR(lines[4], "Conflictos (quedan como .new): 2. Iguales: 4.");
+    CHECK_EQ_STR(lines[5], "Los viejos quedan como .bak; el payload va el último");
+    CHECK_EQ_STR(lines[6], "Simulacro: se comprueba, no se escribe nada");
     /* payload only (folder off): no gm9/ lines; fresh SD: no payload yet */
     mk(0, 0, 0, 0, true, false, false);
     fs_ui_gm9_confirm f = {&plan, false, {0, 0, 0, 0}, false};
     n = fs_ui_build_gm9_confirm(FS_LANG_EN, &f, title, sizeof(title), lines);
-    CHECK_EQ_INT(n, 3);
+    CHECK_EQ_INT(n, 4);
     CHECK_EQ_STR(lines[0], "On the SD: none. New: v2.2.3.");
-    CHECK_EQ_STR(lines[1], "none -> b0b0b0b0  sdmc:/luma/payloads/GodMode9.firm");
-    CHECK_EQ_STR(lines[2], "No payload on the SD yet: this adds one (payload last)");
+    CHECK_EQ_STR(lines[1], "none -> b0b0b0b0");
+    CHECK_EQ_STR(lines[2], "  sdmc:/luma/payloads/GodMode9.firm");
+    CHECK_EQ_STR(lines[3], "No payload on the SD yet; it is added last");
     /* identical payload, only gm9/ files change */
     mk(2, 0, 0, 0, false, true, false);
     n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
-    CHECK_EQ_STR(lines[1], "same b0b0b0b0 (skipped)"); /* 58 characters with the path: folded */
+    CHECK_EQ_STR(lines[1], "same b0b0b0b0 (skipped)");
     CHECK_EQ_STR(lines[2], "  sdmc:/luma/payloads/GodMode9.firm");
     /* forced over a payload that is not GodMode9 */
     mk(0, 0, 0, 0, true, true, true);
@@ -109,6 +111,17 @@ static void test_long_destination(void)
     for (int i = 0; i < n; i++) {
         CHECK(strlen(lines[i]) < FS_UI_CONFIRM_LINE_MAX);
     }
+}
+
+static void test_short_destination(void)
+{
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    mk(0, 0, 0, 0, true, true, false);
+    snprintf(plan.steps[plan.n - 1].dest, sizeof(plan.steps[0].dest), "sdmc:/x.firm");
+    fs_ui_gm9_confirm c = {&plan, true, {2, 2, 2, 3}, false};
+    int n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 3);
+    CHECK_EQ_STR(lines[1], "a0a0a0a0 -> b0b0b0b0  sdmc:/x.firm"); /* one line, the hashes first */
 }
 
 static void test_notgm9(void)
@@ -151,6 +164,7 @@ int main(void)
 {
     test_confirm();
     test_long_destination();
+    test_short_destination();
     test_notgm9();
     test_result();
     return CHECK_DONE();
