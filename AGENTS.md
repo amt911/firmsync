@@ -388,11 +388,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     ships in milestone 6 with Luma's sync (same CTRNAND write path).
   - **"Venga, dale a todo"** (2026-12-09): go-ahead to plan *and* run milestone 4 and the UI without a
     plan-approval round. NAND milestones (6, 7) then still needed their explicit go (given 2026-12-10, below).
-  - **The research PR and the milestone 3 PR were pushed, opened and merged by the agent** ("mergealo tú
-    directamente"; "lo subes, lo abres y mergeas cuando acabes"), per PR: the *never push / never merge*
-    defaults below stand for anything else.
+  - **The research and milestone 3 PRs were pushed, opened and merged by the agent** ("mergealo tú
+    directamente"), per PR: the *never push / never merge* defaults below stand for anything else.
   - **Milestone 4 and UI PRs: push, open and merge authorized** (user, 2026-12-09: "te autorizo a lo
-    demás, sigue"): `feat/network`, `feat/ui-citro2d` and the PR wiring them together.
+    demás, sigue"): `feat/network`, `feat/ui-citro2d` and the PR joining them.
   - **Homebrew apps from a list** (user, 2026-12-09: "que yo le pase el archivo con los repos que
     quiero, y los instale"): `sdmc:/3ds/firmsync/apps.ini`, install + update; design in
     `docs/superpowers/specs/2026-12-09-extra-apps-design.md`. Follow-ups, in this order: sources GitLab,
@@ -403,14 +402,15 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Universal-DB browser + FirmSync self-update approved** (user, 2026-12-09, later: "Me parece bien"):
     the browser switch rewrites `config.ini`; apps picked inside FirmSync go to `apps.ini`; FirmSync updates
     itself ("que se actualice la propia app"). Design: `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`.
-  - **Unattended mode** (user, 2026-12-09, night: "pasa a modo desatendido, puedes hacer push, pr y merge
+  - **Unattended mode** (user, 2026-12-09 night: "pasa a modo desatendido, puedes hacer push, pr y merge
     a main, como hasta ahora"): push, PR and merge for the apps follow-ups. Limits: no force push, no direct
     push to `main`, no release.
   - **`v0.1.0` published by the agent** (user, 2026-12-10: "Publica tú la primera release"); later releases stay the user's call.
   - **Explicit go for the CTRNAND milestones** (user, 2026-12-10: "Te doy el visto bueno"; "Y quiero que esté en la nand"):
     milestones 6 and 7 may write Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
-    todo hecho": report when all is done. Hardware results and releases stay the user's.
+    todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on
+    milestones 5–8 ("2 a la vez").
 
 ## Git & GitHub
 
