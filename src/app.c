@@ -640,7 +640,7 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         char mname[FS_PATH_MAX];
         if (!fs_marker_file_name(mcomp, c->latest.tag, mname, sizeof(mname)) ||
             snprintf(marker_path, sizeof(marker_path), FS_TMP_DIR "/%s", mname) >= (int)sizeof(marker_path)) {
-            return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+            return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name. Press A to check again.", "la etiqueta de la versión no sirve para un nombre de archivo. Pulsa A para comprobar de nuevo."));
         }
         if (fs_file_exists(marker_path) && !fs_remove_tmp_file(marker_path)) {
             return fail(app, c, FS_TR(app->lang, "could not delete the old ready marker in sdmc:/3ds/firmsync/tmp/. Is the SD card locked?", "no se pudo borrar la marca de listo anterior de sdmc:/3ds/firmsync/tmp/. ¿La SD está bloqueada?"));
@@ -870,7 +870,7 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
     if (snprintf(dir, sizeof(dir), FS_TMP_DIR "/luma-%s", tag) >= (int)sizeof(dir) ||
         !fs_marker_file_name("luma", c->latest.tag, mname, sizeof(mname)) ||
         snprintf(mpath, sizeof(mpath), FS_TMP_DIR "/%s", mname) >= (int)sizeof(mpath)) {
-        return luma_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+        return luma_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name. Press A to check again.", "la etiqueta de la versión no sirve para un nombre de archivo. Pulsa A para comprobar de nuevo."));
     }
 
     fs_luma_input in;
@@ -1061,7 +1061,7 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
     if (snprintf(dir, sizeof(dir), FS_TMP_DIR "/gm9-%s", tag) >= (int)sizeof(dir) ||
         !fs_marker_file_name("gm9", c->latest.tag, mname, sizeof(mname)) ||
         snprintf(mpath, sizeof(mpath), FS_TMP_DIR "/%s", mname) >= (int)sizeof(mpath)) {
-        return gm9_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+        return gm9_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name. Press A to check again.", "la etiqueta de la versión no sirve para un nombre de archivo. Pulsa A para comprobar de nuevo."));
     }
 
     fs_gm9_input in;
