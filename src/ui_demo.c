@@ -82,12 +82,14 @@ static bool demo_confirm(fs_ui *ui, const fs_ui_model *m)
 
 static void demo_log(fs_ui *ui, const fs_ui_model *m)
 {
-    char store[30][72];
+    char store[30][400];
     const char *lines[30];
     for (int i = 0; i < 30; i++) {
         snprintf(store[i], sizeof(store[i]), tr(m->lang, "[%02d:%02d] Sample log line number %d\n",
                                                  "[%02d:%02d] Línea de registro de ejemplo número %d\n"),
                  12, i, i + 1);
+        if (i % 7 == 3) /* a few long lines: they wrap instead of shrinking */
+            snprintf(store[i], sizeof(store[i]), "[12:%02d] ERROR: could not write sdmc:/luma/payloads/GodMode9.firm.new (a very long path that does not fit one row): 0xC8804478, the file stays as it was and nothing else was touched; Averiguaci\xC3\xB3n \xE2\x80\xA6 SupercalifragilisticexpialidociousSupercalifragilisticexpialidocious\n", i);
         lines[i] = store[i]; /* trailing '\n' on purpose: the UI draws control characters as spaces */
     }
     fs_ui_show_log(ui, m, lines, 30);

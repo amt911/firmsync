@@ -26,7 +26,10 @@ typedef enum {
     FS_STR_LOG_HINT_DRAG,
     FS_STR_LOG_HINT_BACK,
     FS_STR_LOG_BAR_BACK,
-    FS_STR_LOG_RANGE,   /* printf: "%d %d %d" = first, last, total */
+    FS_STR_LOG_RANGE,   /* printf: "%d %d %d" = first, last, total log lines */
+    FS_STR_LOG_CUT_OLDER, /* row shown when older log lines do not fit the display list */
+    FS_STR_LOG_CUT_REST,  /* row shown when the rest of a very long log line does not fit */
+    FS_STR_LOG_NO_MEMORY, /* the log page's one row when its buffers cannot be allocated */
     FS_STR_CHARGING,    /* printf: "%d" = percent */
     /* Milestone 4: X and L only download into tmp/ (the "Update" labels above return with install). */
     FS_STR_BTN_DL_LUMA_1,
