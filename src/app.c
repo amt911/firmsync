@@ -761,6 +761,24 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
             return fail(app, c, err);
         }
     }
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+    /* Emulator test: when fake-luma/tamper-after-download exists, one byte of the unpacked boot.3dsx changes AFTER the marker
+     * was written, to show that the install notices (through fs_safe_write, like every write). */
+    if (c->kind == FS_COMPONENT_LUMA && fs_file_exists(FAKE_LUMA_DIR "/tamper-after-download")) {
+        char tp[FS_PATH_MAX];
+        uint8_t *td = NULL;
+        size_t tl = 0;
+        snprintf(tp, sizeof(tp), "%s/boot.3dsx", c->tmp_dir);
+        if (fs_read_file(tp, FS_ARCHIVE_MAX_FILE, &td, &tl) && tl > 0) {
+            td[tl - 1] ^= 0xFF;
+            fs_write_req treq = {tp, td, tl, FS_KIND_FILE, NULL, false, app->lang};
+            char terr[160];
+            fs_safe_write(&treq, terr, sizeof(terr));
+            fs_log("TEST BUILD: tampered with %s after the unpack", tp);
+        }
+        free(td);
+    }
+#endif
     c->status = FS_CS_DOWNLOADED;
     say(app, false, FS_TR(app->lang, "%s %s: %d files downloaded and verified.", "%s %s: %d archivos descargados y verificados."), c->name,
         c->latest.tag, c->files); /* the screen's one line stays short; the full path goes to the log */
