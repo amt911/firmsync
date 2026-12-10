@@ -490,7 +490,12 @@ la que implementa el PR de fuentes.
   (`am.c:23`); Luma da `am:net` a un `.3dsx` (`sysmodules/loader/source/hbldr.c:43-47`) y esa sesión
   tiene los comandos de instalar, listar y borrar. Instalar: `AM_StartCiaInstall(MEDIATYPE_SD, &h)` →
   `FSFILE_Write(h, &n, offset, buf, size, FS_WRITE_FLUSH)` por trozos → `AM_FinishCiaInstall(h)`;
-  `AM_CancelCIAInstall(h)` si falla. También existen `AM_InitializeExternalTitleDatabase(false)`,
+  `AM_CancelCIAInstall(h)` si falla. **Base de datos de títulos de la SD** (2026-12-10, probado en consola por el
+  usuario): `AM_InitializeExternalTitleDatabase(false)` *crea* `title.db` e `import.db` (3dbrew, *AMPXI:InitializeTitleDatabase*)
+  y, si ya existen, falla con `0xC8A0802D` (nivel *status*, resumen *invalid state*, módulo AM); FBI no la llama nunca y
+  solo hace `AM_QueryAvailableExternalTitleDatabase` (que recarga las bases, *AMPXI:ReloadDBS*) antes de instalar
+  (`source/fbi/action/installcias.c`); Universal-Updater la llama al arrancar e ignora el resultado (`source/init.cpp:136`).
+  FirmSync consulta primero y solo la crea si falta. También existen
   `AM_GetTitleInfo`, `AM_DeleteTitle`, `AM_GetCiaFileInfo`, `AM_StartCiaInstallOverwrite` (nadie lo usa;
   comportamiento sin verificar).
 - **A2. FBI y Universal-Updater** instalan cualquier title ID, borran el título anterior antes (FBI
