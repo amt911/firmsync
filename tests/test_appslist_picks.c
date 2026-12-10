@@ -150,6 +150,7 @@ static void test_refusals(void)
     CHECK(!apply(in, "ftpd", wrongext, 1));
     const fs_pick_mark same[] = {{FS_CHOICE_CIA, "ftpd.cia"}, {FS_CHOICE_CIA, "ftpd.cia"}};
     CHECK(!apply(in, "ftpd", same, 2));
+    CHECK(strstr(err.message, "twice") != NULL); /* refused for that reason, not because the result would not load */
     /* a key the section's format does not allow: the result would not load, so nothing is returned as good */
     const fs_pick_mark z[] = {{FS_CHOICE_ZIP, "a.zip"}};
     CHECK(!apply(in, "ftpd", z, 1));
