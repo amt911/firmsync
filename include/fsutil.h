@@ -70,12 +70,15 @@ fs_am_title fs_am_query_title(uint64_t title_id);
 /* Reads the CIA at `path` (inside FS_TMP_DIR) from the SD and checks everything fs_cia_parse_head and the content
  * verifier check, plus the title-class rules (never FirmSync itself). False with the reason in err. */
 bool fs_cia_validate_file(const char *path, fs_lang lang, fs_cia_info *info, char *err, size_t errlen);
+/* The same with the self-update title rule: only FirmSync's own title ID passes (fs_cia_title_check). */
+bool fs_cia_validate_file_ex(const char *path, fs_lang lang, bool self_update, fs_cia_info *info, char *err, size_t errlen);
 
 typedef struct {
     const char *path;     /* the downloaded CIA, inside FS_TMP_DIR */
     bool dry_run;         /* validate only: AM is never called */
     bool delete_first;    /* AM_DeleteTitle on the SD first: only after the user's second confirmation */
     fs_lang lang;
+    bool self_update;     /* the CIA is FirmSync's own update: only its own title ID passes, and delete_first is refused */
 } fs_cia_install_req;
 
 typedef struct {

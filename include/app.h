@@ -11,6 +11,8 @@
 #include "core/config.h"
 #include "core/github.h"
 #include "core/release_plan.h"
+#include "core/selfupdate.h"
+#include "core/ratelimit.h"
 #include "core/state.h"
 #include "core/version.h"
 #include "net.h"
@@ -79,6 +81,20 @@ typedef enum {
     FS_FAIL_MEMORY,  /* out of memory */
 } fs_fail_kind;
 
+/* FirmSync's own update (src/self.c). */
+typedef struct {
+    bool repo_ok;      /* FIRMSYNC_SELF_REPO passed the repository rules */
+    bool enabled;      /* an update could run here: repo ok and, for a .3dsx, the running file may be replaced */
+    bool as_cia;       /* running installed from the HOME Menu (a CIA), not as a .3dsx */
+    char version[24];  /* the running build's version */
+    char repo[FS_REPO_MAX];
+    char off[260];     /* why it is off, "" when it is not */
+    bool checked;      /* GitHub answered for FirmSync's repository this run */
+    char error[200];   /* the check failed: why */
+    fs_self_check check;
+    bool installed;    /* an update was installed during this run: restart FirmSync */
+} fs_self_rt;
+
 typedef struct {
     fs_lang lang; /* interface language: config.ini [general] language, English by default */
     fs_config_t cfg;
@@ -106,6 +122,7 @@ typedef struct {
     unsigned extras_conflicts;
     char extras_error[320];
     fs_fail_kind fail_kind;      /* set by fs_app_install_app and fs_app_prepare_cia (FS_FAIL_NONE on success) */
+    fs_self_rt self;
     char self_argv0[FS_PATH_MAX]; /* the running FirmSync's path ("" = not an sdmc:/ path), kept so a new apps.ini entry is checked too */
 } fs_app;
 
@@ -148,6 +165,27 @@ bool fs_app_cia_needs_reinstall(const fs_app *app, int i);
 bool fs_app_cia_kept(const fs_app *app, int i);
 bool fs_app_cia_reinstall(fs_app *app, int i);
 void fs_app_cia_discard(fs_app *app, int i); /* drops the downloaded CIA */
+
+/* ---- FirmSync's own update (docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md § 2) ---- */
+
+/* Call once after fs_app_set_self: `repo` is the build's FIRMSYNC_SELF_REPO, `version` FIRMSYNC_VERSION, `as_cia` true
+ * when the running copy is the installed CIA. A bad repository, or a .3dsx whose own path may not be replaced, turns the
+ * update off (app->self.off says why; the log too); nothing else changes. */
+void fs_app_self_init(fs_app *app, const char *repo, const char *version, bool as_cia);
+/* One request (GET /releases/latest) for FirmSync's repository, decided by fs_self_decide. fs_app_check calls it with the
+ * other checks; it never runs at start-up. */
+void fs_app_self_check(fs_app *app);
+/* A newer, usable release is known and the update can run here. */
+bool fs_app_self_available(const fs_app *app);
+/* The file the update would replace: the running .3dsx's path, or NULL for the CIA (HOME Menu). */
+const char *fs_app_self_dest(const fs_app *app);
+/* Downloads the asset, checks size, GitHub's SHA-256 and the file itself, and replaces the running .3dsx through the
+ * safe-write function (the .bak is kept), or installs the CIA over the installed FirmSync through AM (only FirmSync's own
+ * title ID passes; never delete-first). Under dry_run everything but the final write runs. False with app->message set. */
+bool fs_app_self_update(fs_app *app, fs_net_progress progress, void *ctx);
+
+/* A limit or HTTP error answer in words (shared by the checks). */
+void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const fs_rate_info *info, bool limited, char *out, size_t outlen);
 
 /* Puts a line on the bottom of the screen (and in the log). */
 void fs_app_notice(fs_app *app, bool error, const char *msg);

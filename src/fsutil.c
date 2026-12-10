@@ -355,6 +355,11 @@ bool fs_remove_tmp_file(const char *path)
 
 bool fs_cia_validate_file(const char *path, fs_lang lang, fs_cia_info *info, char *err, size_t errlen)
 {
+    return fs_cia_validate_file_ex(path, lang, false, info, err, errlen);
+}
+
+bool fs_cia_validate_file_ex(const char *path, fs_lang lang, bool self_update, fs_cia_info *info, char *err, size_t errlen)
+{
     if (!in_tmp_dir(path)) {
         snprintf(err, errlen, "%s", FS_TR(lang, "A CIA is installed only from FirmSync's tmp folder.", "Un CIA solo se instala desde la carpeta tmp de FirmSync."));
         return false;
@@ -381,7 +386,7 @@ bool fs_cia_validate_file(const char *path, fs_lang lang, fs_cia_info *info, cha
         snprintf(err, errlen, "%s", fs_cia_result_message(r, lang));
         goto out;
     }
-    fs_cia_refusal why = fs_cia_title_allowed(info->title_id, FS_SELF_UNIQUE_ID, false);
+    fs_cia_refusal why = fs_cia_title_check(info->title_id, FS_SELF_UNIQUE_ID, self_update);
     if (why != FS_CIA_ALLOWED) {
         snprintf(err, errlen, "%s", fs_cia_refusal_message(why, info->title_id, lang));
         goto out;
@@ -446,7 +451,11 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
 {
     memset(res, 0, sizeof(*res));
     fs_cia_info info;
-    if (!fs_cia_validate_file(req->path, req->lang, &info, err, errlen)) {
+    if (req->self_update && req->delete_first) { /* never delete-first for FirmSync itself: a failure would leave no FirmSync */
+        snprintf(err, errlen, "%s", FS_TR(req->lang, "FirmSync is never removed before its own update.", "FirmSync nunca se quita antes de su propia actualización."));
+        return false;
+    }
+    if (!fs_cia_validate_file_ex(req->path, req->lang, req->self_update, &info, err, errlen)) {
         fs_log(FS_TR(req->lang, "ERROR CIA %s: %s", "ERROR CIA %s: %s"), req->path, err);
         return false;
     }

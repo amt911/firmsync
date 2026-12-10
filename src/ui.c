@@ -259,12 +259,29 @@ static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
     }
 }
 
+/* The footer line; with a FirmSync release to tell about, a pill on its left and the footer text on its right. */
+static void draw_footer(fs_ui *ui, const fs_ui_model *m)
+{
+    if (m->self_pill[0] == '\0') {
+        text(ui, m->footer, 200, 231, 9, C_MUTED, ALIGN_CENTER, false, 384);
+        return;
+    }
+    u32 pbg, pfg;
+    status_colors(m->self_status, &pbg, &pfg);
+    float tw = text_width(ui, m->self_pill, 9) + 0.6f;
+    if (tw > 230)
+        tw = 230;
+    rrect(8, 223, tw + 14, 16, 8, pbg);
+    text(ui, m->self_pill, 15, 231, 9, pfg, ALIGN_LEFT, true, tw);
+    text(ui, m->footer, 392, 231, 9, C_MUTED, ALIGN_RIGHT, false, 384 - (tw + 14) - 8);
+}
+
 static void draw_top_main(fs_ui *ui, const fs_ui_model *m)
 {
     draw_header(ui, m);
     draw_card(ui, &m->cards[0], 36);
     draw_card(ui, &m->cards[1], 132);
-    text(ui, m->footer, 200, 231, 9, C_MUTED, ALIGN_CENTER, false, 384);
+    draw_footer(ui, m);
 }
 
 static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool selected)
@@ -306,7 +323,7 @@ static void draw_top_apps(fs_ui *ui, const fs_ui_model *m)
             rrect(394, ty, 3, th, 1.5f, C_OK);
         }
     }
-    text(ui, m->footer, 200, 231, 9, C_MUTED, ALIGN_CENTER, false, 384);
+    draw_footer(ui, m);
 }
 
 static void draw_top(fs_ui *ui, const fs_ui_model *m)
@@ -315,7 +332,7 @@ static void draw_top(fs_ui *ui, const fs_ui_model *m)
         draw_top_apps(ui, m);
     else
         draw_top_main(ui, m);
-#if defined(FIRMSYNC_AUTORUN) || defined(FIRMSYNC_FAKE_AM_REFUSAL) || defined(FIRMSYNC_TEST_QUERY)
+#if defined(FIRMSYNC_AUTORUN) || defined(FIRMSYNC_FAKE_AM_REFUSAL) || defined(FIRMSYNC_TEST_QUERY) || defined(FIRMSYNC_FAKE_SELF_RELEASE)
     /* A build made for emulator tests (no confirmation, or a faked AM refusal) must never pass for a real one. */
     rrect(190, 5, 112, 18, 9, C_ERR);
     text(ui, "TEST BUILD", 246, 14, 11, C_HEADER, ALIGN_CENTER, true, 100);
@@ -388,6 +405,11 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
                 rrect_outline((float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_DISABLED, C_CARD_LINE, 1);
             text(ui, fs_ui_text(m->lang, m->browser_on ? FS_STR_CHIP_UDB_ON : FS_STR_CHIP_UDB_OFF), (float)c.x + c.w / 2.0f,
                  (float)c.y + c.h / 2.0f, 9, m->browser_on ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)c.w - 6);
+        } else if (m->self_chip) { /* a FirmSync update is waiting: a chip to touch */
+            fs_ui_rect c = fs_ui_self_chip_rect();
+            rrect((float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_WARN);
+            text(ui, fs_ui_text(m->lang, FS_STR_CHIP_SELF), (float)c.x + c.w / 2.0f, (float)c.y + c.h / 2.0f, 9, C_ON_WARN, ALIGN_CENTER, true,
+                 (float)c.w - 6);
         } else {
             text(ui, fs_ui_text(m->lang, FS_STR_APPS_HINT), 308, 16, 8, C_MUTED, ALIGN_RIGHT, false, 90);
         }
@@ -517,6 +539,10 @@ fs_ui_action fs_ui_poll(const fs_ui_model *m, uint32_t keys_down, bool touched, 
         fs_ui_action extra = fs_ui_pick_apps_extra(m->progress_permille >= 0, keys_down, touched, touch_x, touch_y);
         if (extra != FS_UI_ACT_NONE)
             return extra;
+    } else {
+        fs_ui_action self = fs_ui_pick_self(m->progress_permille >= 0, m->self_chip, touched, touch_x, touch_y);
+        if (self != FS_UI_ACT_NONE)
+            return self;
     }
     return fs_ui_pick_action(m->action_enabled, m->progress_permille >= 0, keys_down, touched, touch_x,
                              touch_y);

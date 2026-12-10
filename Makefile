@@ -75,6 +75,8 @@ APP_UNIQUE_ID		:=	0xF5D17
 
 # Version: tools/dkp.sh and CI pass VERSION (git tag without the leading "v").
 VERSION		?=	0.0.0-dev
+# FirmSync's own releases (the self-update asks only this repository; never a config.ini key). Forks pass their own.
+SELF_REPO	?=	amt911/firmsync
 VERSION_PARTS	:=	$(subst ., ,$(shell echo '$(VERSION)' | sed -E 's/^([0-9]+)\.([0-9]+)\.([0-9]+).*/\1.\2.\3/;t;s/.*/0.0.0/'))
 VERSION_MAJOR	:=	$(word 1,$(VERSION_PARTS))
 VERSION_MINOR	:=	$(word 2,$(VERSION_PARTS))
@@ -216,7 +218,9 @@ all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES) version-head
 # dependency files rebuild exactly what uses it (a -D define in CFLAGS never triggered a rebuild).
 .PHONY: version-header
 version-header: $(BUILD)
-	@printf '#define FIRMSYNC_VERSION "%s"\n' '$(VERSION)' > $(BUILD)/version.h.new
+	@echo '$(SELF_REPO)' | grep -Eq '^[A-Za-z0-9-]{1,39}/([A-Za-z0-9._-]{1,100})$$' && ! echo '$(SELF_REPO)' | grep -Eq '/\.{1,2}$$' \
+		|| { echo "SELF_REPO '$(SELF_REPO)' is not a valid owner/name"; exit 1; }
+	@printf '#define FIRMSYNC_VERSION "%s"\n#define FIRMSYNC_SELF_REPO "%s"\n' '$(VERSION)' '$(SELF_REPO)' > $(BUILD)/version.h.new
 	@cmp -s $(BUILD)/version.h.new $(BUILD)/version.h 2>/dev/null && rm -f $(BUILD)/version.h.new \
 		|| mv $(BUILD)/version.h.new $(BUILD)/version.h
 
@@ -242,8 +246,8 @@ clean:
 # CIA: same ELF as the 3dsx, packed by makerom with a banner and an icon.
 #---------------------------------------------------------------------------------
 cia: all
-	@case "$(CFLAGS_EXTRA)" in *FIRMSYNC_FAKE_AM_REFUSAL*|*FIRMSYNC_AUTORUN*|*FIRMSYNC_TEST_QUERY*) \
-		echo "make cia: refusing to package a test build (CFLAGS_EXTRA has FIRMSYNC_FAKE_AM_REFUSAL, FIRMSYNC_AUTORUN or FIRMSYNC_TEST_QUERY)"; rm -f $(TARGET).cia; exit 1;; esac
+	@case "$(CFLAGS_EXTRA)" in *FIRMSYNC_FAKE_AM_REFUSAL*|*FIRMSYNC_AUTORUN*|*FIRMSYNC_TEST_QUERY*|*FIRMSYNC_FAKE_SELF_RELEASE*) \
+		echo "make cia: refusing to package a test build (CFLAGS_EXTRA has FIRMSYNC_FAKE_AM_REFUSAL, FIRMSYNC_AUTORUN, FIRMSYNC_TEST_QUERY or FIRMSYNC_FAKE_SELF_RELEASE)"; rm -f $(TARGET).cia; exit 1;; esac
 	@$(CURDIR)/tools/setup-cia-tools.sh
 	@mkdir -p $(BUILD)/romfs-empty
 	@$(BANNERTOOL) makebanner -i resources/banner.png -a resources/audio.wav -o $(BUILD)/banner.bnr >/dev/null

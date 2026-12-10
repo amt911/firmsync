@@ -332,6 +332,21 @@ static void build_model(session *s)
             }
         }
     }
+    {
+        const fs_self_rt *sr = &app->self;
+        v->self = FS_UV_SELF_NONE;
+        v->self_tag = sr->check.release.tag;
+        if (sr->checked) {
+            switch (sr->check.state) {
+            case FS_SELF_AVAILABLE: v->self = sr->enabled ? FS_UV_SELF_AVAILABLE : FS_UV_SELF_REFUSED; break;
+            case FS_SELF_DEV: v->self = sr->check.have_release ? FS_UV_SELF_DEV : FS_UV_SELF_DEV_NONE; break;
+            case FS_SELF_REFUSED: v->self = FS_UV_SELF_REFUSED; break;
+            case FS_SELF_NO_RELEASE:
+            case FS_SELF_UP_TO_DATE:
+            default: break;
+            }
+        }
+    }
     v->app_selected = s->selected;
     v->app_scroll = s->scroll;
     v->apps_error = app->apps_error;
@@ -797,6 +812,32 @@ static void ui_install_all(session *s)
     fs_app_notice(app, nfailed > 0 || stop != FS_ALL_STOP_NONE, msg); /* says it on screen and in the log */
 }
 
+/* The "Update FirmSync" chip: one confirmation (versions, file, size, destination, checksum), then the update. */
+static void ui_self_update(session *s)
+{
+    fs_app *app = s->app;
+    if (!fs_app_self_available(app)) {
+        return;
+    }
+    const fs_release_t *r = &app->self.check.release;
+    char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    int n = fs_ui_build_self_confirm(app->lang, app->self.version, r->tag, r->asset_name, r->asset_size, r->asset_sha256, fs_app_self_dest(app),
+                                     app->cfg.dry_run, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    build_model(s);
+    if (!fs_ui_confirm(s->ui, &s->model, title, shown, n, true)) {
+        return;
+    }
+    progress_ctx p = {s, "FirmSync", 0};
+    snprintf(s->label, sizeof(s->label), FS_TR(app->lang, "Downloading %s…", "Descargando %s…"), p.name);
+    begin_busy(s, FS_TR(app->lang, "Updating FirmSync. Do not turn off the console.", "Actualizando FirmSync. No apagues la consola."), 0);
+    fs_app_self_update(app, on_ui_progress, &p);
+    end_busy(s);
+}
+
 static void ui_log(session *s)
 {
     enum { MAX_LINES = 60 };
@@ -926,6 +967,10 @@ static void run_ui(fs_ui *ui, fs_app *app)
             ui_toggle_browser(&s);
             discard_input();
             break;
+        case FS_UI_ACT_SELF_UPDATE:
+            ui_self_update(&s);
+            discard_input();
+            break;
         case FS_UI_ACT_REMOVE:
             if (s.page == 1) {
                 ui_remove_selected(&s);
@@ -953,6 +998,7 @@ int main(int argc, char **argv)
     static fs_app app; /* the app state: the one mutable "global", kept off the stack */
     fs_app_init(&app);
     fs_app_set_self(&app, argc > 0 && argv != NULL && strncmp(argv[0], "sdmc:/", 6) == 0 ? argv[0] : NULL);
+    fs_app_self_init(&app, FIRMSYNC_SELF_REPO, FIRMSYNC_VERSION, !envIsHomebrew()); /* a .3dsx started by the Homebrew Launcher or a CIA from HOME */
     if (R_FAILED(rc)) {
         snprintf(app.message, sizeof(app.message),
                  FS_TR(app.lang, "Could not open romfs (0x%08lX): no certificates.",

@@ -177,8 +177,8 @@ void fs_app_exit(fs_app *app)
 }
 
 /* A limit answer: say when it resets (the console's own clock added to the server's countdown). */
-static void explain_http_error(fs_lang lang, fs_source_kind kind, long status, const fs_rate_info *info, bool limited,
-                               char *out, size_t outlen)
+void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const fs_rate_info *info, bool limited,
+                         char *out, size_t outlen)
 {
     if (limited && info->wait_s >= 0) {
         time_t now = time(NULL);
@@ -297,7 +297,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
     }
     if (resp.status != 200) {
         bool limited = fs_rate_info_limited(resp.status, &info);
-        explain_http_error(app->lang, src->kind, resp.status, &info, limited, err, errlen);
+        fs_app_explain_http(app->lang, src->kind, resp.status, &info, limited, err, errlen);
         log_check_error(app, name, err);
         fs_net_free(&resp);
         return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
@@ -484,6 +484,9 @@ void fs_app_check(fs_app *app)
         }
     }
     free_udb(app);
+    if (!limited[FS_SRC_GITHUB]) {
+        fs_app_self_check(app); /* FirmSync's own release: the same press, one more request */
+    }
     bool answered = false;
     int updates = 0, errors = 0;
     for (int i = 0; i < 2; i++) {
@@ -500,6 +503,10 @@ void fs_app_check(fs_app *app)
         updates += rt->checked && (rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
         errors += rt->failed && !rt->blocked;
     }
+    if (app->self.checked) {
+        answered = true;
+        updates += fs_app_self_available(app);
+    }
     if (answered) {
         app->last_check = time(NULL);
     }
@@ -511,6 +518,9 @@ void fs_app_check(fs_app *app)
         } else {
             say(app, false, FS_TR(app->lang, "%d updates available.", "Hay %d actualizaciones disponibles."), updates);
         }
+    } else if (app->self.checked && app->self.check.state == FS_SELF_REFUSED) {
+        say(app, true, FS_TR(app->lang, "FirmSync %s was not offered: %s.", "No se ofrece FirmSync %s: %s."), app->self.check.release.tag,
+            fs_self_why_message(app->self.check.why, app->lang));
     } else {
         say(app, false, "%s", FS_TR(app->lang, "Everything is up to date.", "Todo está al día."));
     }
@@ -922,7 +932,7 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
     fs_app_rt *rt = &app->apps[i];
     char err[260] = "";
     *recorded = true;
-    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang};
+    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false}; /* an app is never a self-update */
     fs_cia_install_result res;
     bool ok = fs_cia_install(&req, &res, err, sizeof(err));
     if (!ok && res.needs_reinstall && !reinstall) {
