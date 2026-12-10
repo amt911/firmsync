@@ -1191,7 +1191,9 @@ void fs_app_set_language(fs_app *app, fs_lang lang)
     if (fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
         size_t need = fs_config_set_language((const char *)text, len, lang, NULL, 0);
         out = malloc(need + 1);
-        if (out != NULL) {
+        if (out == NULL) {
+            snprintf(err, sizeof(err), "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
+        } else {
             fs_config_set_language((const char *)text, len, lang, out, need + 1);
             /* Never save a file that does not load: parse what would be written first. */
             fs_config_t *check = malloc(sizeof(*check)); /* 64 apps: far too big for the stack */

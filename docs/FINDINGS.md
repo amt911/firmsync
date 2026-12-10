@@ -269,4 +269,5 @@ Found: 2026-12-09 · area: ui
 - An added app gets no `format` line: the default `both` copes with a release that has one format. An entry with more than one `.3dsx` or `.cia` is flagged on the entry screen, because the default patterns would refuse it and the user has to name `asset` / `cia_asset` by hand.
 - `-DFIRMSYNC_TEST_QUERY="text"` (emulator tests only; escape the quotes: `CFLAGS_EXTRA='-DFIRMSYNC_TEST_QUERY=\"anemone\"'`) answers the keyboard with that text, because swkbd cannot be driven under xvfb. `make cia` refuses it like the other test flags and a build with it draws "TEST BUILD".
 - An Azahar mouse click on the bottom screen (python-xlib XTest, root coordinates: the 320x240 bottom screen sits at x 480, y 472 in a 1280x900 Xvfb) taps the touch chip; keys use the Qt codes of `qt-config.ini` (Y = x, B = s, A = a, X = z, L = q).
-
+- `dry_run` does not stop the `config.ini` / `apps.ini` edits of the browser: they are explicit user actions (same precedent as the language switch); only the install they lead to is simulated.
+- Universal-DB search ignores case for ASCII letters only (`lower()` on bytes); a non-ASCII letter must match exactly. The query is cut at 63 bytes on a character boundary.

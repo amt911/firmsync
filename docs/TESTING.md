@@ -189,5 +189,8 @@ guardan **aunque `dry_run = true`**; la instalación sí respeta `dry_run`. Haz 
 5. **Instalar todo lo que falta (L).** Con 2 o más apps en `apps.ini` sin instalar y comprobadas (A): L pregunta una vez
    (`Install 2 missing apps?`, con sus nombres) y las instala una tras otra.
    - PASS: cada app termina `Up to date`; el registro (SELECT) tiene una línea `Install everything missing: <app> installed` por app y el
-     aviso final dice `N of M installed`. Una que falle no impide las siguientes.
+     aviso final dice `N of M installed`. Una que falle no impide las siguientes (`...; failed: A`); un fallo de red, SD o límite del sitio
+     para la tanda (`...; stopped at X: ...`).
+   - Con una app CIA en la lista: la pregunta la marca `(CIA, asks again)` y, al llegar su turno, aparece su confirmación propia
+     (título, versión, comprobación); **B** la omite y la tanda sigue (`1 skipped`).
 6. **Idioma.** R cambia todos estos textos a español (`Buscar en Universal-DB`, `¿Quitar … de la lista?`, `¿Instalar 2 apps que faltan?`).

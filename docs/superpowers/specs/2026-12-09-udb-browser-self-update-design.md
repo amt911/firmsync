@@ -35,6 +35,12 @@ Builds after the CIA (4d) and extras (4e) PRs. Two PRs: browser first, self-upda
 - **Install everything missing:** one action with one confirmation listing the apps of `apps.ini` that
   are not on the console; installs them one by one, each with its own result. This is the
   "reinstall on a new console" path: copy `apps.ini` to the SD, press it.
+  The question marks each app that installs a CIA ("(CIA, asks again)") or has extras ("+extras"):
+  a CIA writes a ticket to NAND, so each CIA app asks its own confirmation (title ID, version,
+  checksum) before it installs, and **B skips that app**. A `.3dsx`-only app asks nothing more. The run
+  stops when every later app would fail the same way (network, rate limit, SD write, low battery,
+  out of memory, HOME); a failure that only concerns one app goes on to the next. The last message
+  reads "N of M installed; failed: A, B" or "...; stopped at X: reason", and the log has every app.
 - **Limit:** `FS_APPS_MAX` goes from 16 to 64.
 - Luma3DS and GodMode9 stay on the Firmware page as they are.
 

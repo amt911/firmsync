@@ -59,8 +59,9 @@ ficha (autor, versión, formatos y tamaños, las primeras líneas de la descripc
 (sección con el nombre de la app, `repo = https://db.universal-team.net/3ds/<nombre>`) y sigue con la pregunta normal de
 instalación. **B** sobre una app de la lista (página Apps) la quita de `apps.ini` tras preguntar: la app **sigue instalada**,
 solo deja de comprobarse. **L** (`Install all missing apps`) pregunta una vez con la lista de las apps de `apps.ini` que
-no están instaladas (útil tras reinstalar la consola, con el mismo `apps.ini`) y las instala una tras otra; cada una deja
-su resultado en el registro (SELECT). La lista de Universal-DB (unos 2,3 MB) se descarga al buscar y se libera al salir de
+no están instaladas (útil tras reinstalar la consola, con el mismo `apps.ini`) y las instala una tras otra (las que son CIA se marcan en la pregunta y piden su propia confirmación antes de instalarse: **B**
+la omite). Para si falla algo que afectaría a todas (red, límite del sitio, SD, batería baja, HOME); si falla solo una, sigue con
+las demás. Cada una deja su resultado en el registro (SELECT). La lista de Universal-DB (unos 2,3 MB) se descarga al buscar y se libera al salir de
 la búsqueda. Las ediciones de `apps.ini` y `config.ini` son acciones tuyas explícitas: se guardan aunque `dry_run = true`
 (la instalación sí respeta `dry_run`). Antes de escribir se comprueba que el archivo resultante se carga; si no, no se toca.
 Límite: 64 apps en `apps.ini`.
