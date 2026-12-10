@@ -118,6 +118,8 @@ ROWS = [
     ("gm9-map-payload", "the GodMode9 payload destination is sd_payload_path", "src/core/gm9_install.c", 'cfg->gm9.sd_payload_path);', 'cfg->gm9.gm9_folder_path);', "test-gm9_install"),
     ("gm9-map-folder", "the gm9/ folder destination is gm9_folder_path", "src/core/gm9_install.c", '"%s", cfg->gm9.gm9_folder_path);', '"%s", cfg->gm9.sd_payload_path);', "test-gm9_install"),
     ("gm9-map-wanted", "update_gm9_folder switches the folder", "src/core/gm9_install.c", "in->folder_wanted = cfg->gm9.update_gm9_folder;", "in->folder_wanted = true;", "test-gm9_install"),
+    ("msg-keep-end", "a shortened path keeps its end (the file name)", "src/core/msgfmt.c", "memcpy(out + head + 3, path + len - tail, tail);", "memcpy(out + head + 3, path, tail);", "test-msgfmt"),
+    ("msg-old-file", "the STOPPED text names the old file (bak), not the path", "src/core/msgfmt.c", "p, t, p, b);", "p, t, p, t);", "test-msgfmt"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

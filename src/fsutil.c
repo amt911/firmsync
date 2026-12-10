@@ -1,4 +1,5 @@
 #include "core/ioreason.h"
+#include "core/msgfmt.h"
 #include "fsutil.h"
 
 #include <3ds.h>
@@ -51,7 +52,7 @@ bool fs_read_file_ex(const char *path, size_t max_len, uint8_t **data, size_t *l
             buf = malloc(size > 0 ? (size_t)size : 1);
             if (buf == NULL) {
                 *why = (fs_io_fail){FS_IO_NO_MEMORY, 0};
-            } else if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
+            } else if ((errno = 0, fread(buf, 1, (size_t)size, f)) != (size_t)size) { /* errno cleared: only a real error leaves one */
                 *why = (fs_io_fail){ferror(f) ? FS_IO_SYSCALL : FS_IO_SHORT_READ, errno};
             } else {
                 ok = true;
@@ -146,6 +147,7 @@ static bool write_all(const char *path, const uint8_t *data, size_t len)
     if (f == NULL) {
         return false;
     }
+    errno = 0; /* the open worked: anything left in errno is old news */
     bool ok = (len == 0 || fwrite(data, 1, len, f) == len) && fflush(f) == 0;
     ok = (fclose(f) == 0) && ok;
     return ok;
@@ -274,9 +276,10 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
      * <path>.tmp, which needs the folder), so it can leave EMPTY folders such as config/ssl/ behind; never a file. */
     fs_io_fail io;
     if (!fs_make_parents_ex(req->path, &io)) {
-        char reason[48];
+        char reason[48], shown[FS_MSG_PATH_MAX];
         fs_io_fail_text(&io, req->lang, reason, sizeof(reason));
-        snprintf(err, errlen, FS_TR(req->lang, "Could not create the folder for %s (%s). Is the SD card full or locked?", "No se pudo crear la carpeta de %s (%s). ¿La SD está llena o bloqueada?"), req->path, reason);
+        fs_msg_short_path(req->path, shown, sizeof(shown)); /* the full path is in the NOT WRITTEN line below */
+        snprintf(err, errlen, FS_TR(req->lang, "Could not create the folder for %s (%s). Is the SD card full or locked?", "No se pudo crear la carpeta de %s (%s). ¿La SD está llena o bloqueada?"), shown, reason);
         if (io_failed != NULL) {
             *io_failed = true;
         }
@@ -293,9 +296,10 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     /* 3. Write the temporary file. */
     if (!write_all(tmp, req->data, req->len)) {
         fs_io_fail wf = {FS_IO_SYSCALL, errno};
-        char reason[48];
+        char reason[48], shown[FS_MSG_PATH_MAX];
         fs_io_fail_text(&wf, req->lang, reason, sizeof(reason));
-        snprintf(err, errlen, FS_TR(req->lang, "Could not write %s (%s). Is the SD card full or locked?", "No se pudo escribir %s (%s). ¿La SD está llena o bloqueada?"), tmp, reason);
+        fs_msg_short_path(tmp, shown, sizeof(shown));
+        snprintf(err, errlen, FS_TR(req->lang, "Could not write %s (%s). Is the SD card full or locked?", "No se pudo escribir %s (%s). ¿La SD está llena o bloqueada?"), shown, reason);
         goto out_remove_tmp;
     }
 
@@ -304,9 +308,10 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     size_t back_len = 0;
     fs_io_fail rb;
     if (!fs_read_file_ex(tmp, req->len, &back, &back_len, &rb)) {
-        char reason[48];
+        char reason[48], shown[FS_MSG_PATH_MAX];
         fs_io_fail_text(&rb, req->lang, reason, sizeof(reason));
-        snprintf(err, errlen, FS_TR(req->lang, "Could not read %s back (%s). The SD card may be faulty.", "No se pudo releer %s (%s). Puede que la SD falle."), tmp, reason);
+        fs_msg_short_path(tmp, shown, sizeof(shown));
+        snprintf(err, errlen, FS_TR(req->lang, "Could not read %s back (%s). The SD card may be faulty.", "No se pudo releer %s (%s). Puede que la SD falle."), shown, reason);
         goto out_remove_tmp;
     }
     uint8_t back_digest[FS_SHA256_SIZE];
@@ -339,19 +344,21 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
         if (wr.status == FS_WS_STRANDED) {
             /* The file is MISSING and the user must act: the verified new file stays as .tmp, the old one is .bak. */
             keep_tmp = true;
-            snprintf(err, errlen,
-                     FS_TR(req->lang, "STOPPED: %s is MISSING. The verified new file is %s, the old one %s: rename one to %s (GodMode9 or a PC).",
-                           "PARADA: FALTA %s. El archivo nuevo verificado es %s y el viejo %s: renombra uno a %s (GodMode9 o un PC)."),
-                     req->path, tmp, bak, req->path);
+            fs_msg_stopped(req->lang, req->path, tmp, bak, err, errlen); /* the full paths are in the log line below */
             fs_log(FS_TR(req->lang, "ERROR: restoring %s failed; the original is %s, the verified new file %s", "ERROR: no se pudo restaurar %s; el original es %s y el nuevo verificado %s"), req->path, bak, tmp);
         } else {
             if (wr.status == FS_WS_OLD_BAK_LOST) {
                 fs_log(FS_TR(req->lang, "ERROR: the previous backup stays as %s", "ERROR: la copia anterior queda como %s"), old_bak);
             }
+            fs_io_fail rf = {FS_IO_SYSCALL, rc.err};
+            char reason[48], shown[FS_MSG_PATH_MAX];
+            fs_io_fail_text(&rf, req->lang, reason, sizeof(reason)); /* errno 0 reads "unknown error" */
             if (wr.failed == FS_WS_TMP_TO_PATH) {
-                snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place (errno %d); the old file is kept.", "No se pudo colocar %s (errno %d); se conserva el archivo anterior."), req->path, rc.err);
+                fs_msg_short_path(req->path, shown, sizeof(shown));
+                snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place (%s); the old file is kept.", "No se pudo colocar %s (%s); se conserva el archivo anterior."), shown, reason);
             } else {
-                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s (errno %d); nothing was replaced.", "No se pudo guardar la copia %s (errno %d); no se reemplazó nada."), bak, rc.err);
+                fs_msg_short_path(bak, shown, sizeof(shown));
+                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s (%s); nothing was replaced.", "No se pudo guardar la copia %s (%s); no se reemplazó nada."), shown, reason);
             }
         }
         goto out_remove_tmp;
