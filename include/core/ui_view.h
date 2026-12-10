@@ -60,7 +60,9 @@ typedef enum {
     FS_UV_SELF_AVAILABLE,  /* a newer release can be installed (the chip is shown) */
     FS_UV_SELF_DEV,        /* a development build: the latest release is only shown */
     FS_UV_SELF_DEV_NONE,   /* a development build and nothing is published */
-    FS_UV_SELF_REFUSED,    /* a newer release that must not be used (the message says why) */
+    FS_UV_SELF_REFUSED,    /* a newer release that must not be used (self_reason says why) */
+    FS_UV_SELF_PUBLISHING, /* a newer release whose file is not attached yet: neutral, "try again in a few minutes" */
+    FS_UV_SELF_OFF,        /* self-update is off for this run (self_reason says why) */
 } fs_uv_self;
 
 typedef struct {
@@ -88,7 +90,8 @@ typedef struct {
     bool browser_on;             /* [apps] universal_db_browser */
     int nmissing;                /* apps "Install everything missing" would install */
     fs_uv_self self;             /* FirmSync's own release */
-    const char *self_tag;        /* "v0.2.0" for AVAILABLE and DEV */
+    const char *self_tag;        /* "v0.2.0" for AVAILABLE, DEV, PUBLISHING and REFUSED */
+    const char *self_reason;     /* why, for OFF and REFUSED (NULL or "" = no reason to show) */
 } fs_ui_view;
 
 /* Fills every field of *m. */

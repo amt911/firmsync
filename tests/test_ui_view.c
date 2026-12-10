@@ -1079,6 +1079,51 @@ static void test_self_pill_and_chip(void)
     v.lang = FS_LANG_ES;
     m = build(&v);
     CHECK_EQ_STR(m.self_pill, "Actualización de FirmSync rechazada");
+    /* refused with a reason: the reason is in the pill, red */
+    v.lang = FS_LANG_EN;
+    v.self = FS_UV_SELF_REFUSED;
+    v.self_reason = "no SHA-256";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Update refused: no SHA-256");
+    CHECK_EQ_INT(m.self_status, FS_UI_ERROR);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Actualización rechazada: no SHA-256");
+    v.self_reason = "";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Actualización de FirmSync rechazada");
+    /* the release is there but its file is not attached yet: neutral, not red, no chip */
+    v.lang = FS_LANG_EN;
+    v.self = FS_UV_SELF_PUBLISHING;
+    v.self_tag = "v0.2.0";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "FirmSync v0.2.0 is being published");
+    CHECK_EQ_INT(m.self_status, FS_UI_UNKNOWN);
+    CHECK(!m.self_chip);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "FirmSync v0.2.0 se está publicando");
+    /* off: the reason is shown, neutral, no chip */
+    v.lang = FS_LANG_EN;
+    v.self = FS_UV_SELF_OFF;
+    v.self_reason = "not a .3dsx path";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Self-update off: not a .3dsx path");
+    CHECK_EQ_INT(m.self_status, FS_UI_UNKNOWN);
+    CHECK(!m.self_chip);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Autoactualización desactivada: not a .3dsx path");
+    v.self_reason = "a reason that is far too long to fit in the little pill at the bottom of the top screen";
+    m = build(&v);
+    CHECK(strlen(m.self_pill) < sizeof(m.self_pill) && strlen(m.self_pill) > 30);
+    v.self_reason = NULL;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Autoactualización desactivada");
+    v.lang = FS_LANG_EN;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Self-update off");
+    v.self_reason = NULL;
     /* a long or missing tag never overruns the pill */
     v.self = FS_UV_SELF_AVAILABLE;
     v.self_tag = "v1234567890.1234567890.1234567890-with-a-very-long-suffix-that-does-not-fit";

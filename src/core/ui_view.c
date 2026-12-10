@@ -508,8 +508,22 @@ static void fill_self(fs_ui_model *m, const fs_ui_view *v)
         PUT(m->self_pill, FS_TR(l, "Dev build · no release yet", "Compilación de desarrollo · sin versión publicada"));
         break;
     case FS_UV_SELF_REFUSED:
-        PUT(m->self_pill, FS_TR(l, "FirmSync update refused", "Actualización de FirmSync rechazada"));
+        if (has(v->self_reason)) {
+            PUTF(m->self_pill, FS_TR(l, "Update refused: %s", "Actualización rechazada: %s"), v->self_reason);
+        } else {
+            PUT(m->self_pill, FS_TR(l, "FirmSync update refused", "Actualización de FirmSync rechazada"));
+        }
         m->self_status = FS_UI_ERROR;
+        break;
+    case FS_UV_SELF_PUBLISHING: /* neutral: nothing is wrong, the files just are not there yet */
+        PUTF(m->self_pill, FS_TR(l, "FirmSync %s is being published", "FirmSync %s se está publicando"), tag);
+        break;
+    case FS_UV_SELF_OFF:
+        if (has(v->self_reason)) {
+            PUTF(m->self_pill, FS_TR(l, "Self-update off: %s", "Autoactualización desactivada: %s"), v->self_reason);
+        } else {
+            PUT(m->self_pill, FS_TR(l, "Self-update off", "Autoactualización desactivada"));
+        }
         break;
     case FS_UV_SELF_NONE:
     default:
