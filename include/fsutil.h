@@ -9,6 +9,7 @@
 
 #include "core/apps.h"
 #include "core/cia.h"
+#include "core/extras.h"
 #include "core/hash.h"
 #include "core/i18n.h"
 #include "core/release_plan.h" /* fs_content_kind */
@@ -88,5 +89,34 @@ typedef struct {
  * AM_CancelCIAInstall runs before Finish when they differ from what was validated) -> AM_FinishCiaInstall; AM_CancelCIAInstall on any failure after the start.
  * Never NAND media, never a firmware install, never a ticket deletion. */
 bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, char *err, size_t errlen);
+
+/* ---- per-app extra files (docs/superpowers/specs/2026-12-09-apps-sources-cia-extras-design.md § 3) ---- */
+
+typedef enum { FS_EXTRAS_LIST_ABSENT, FS_EXTRAS_LIST_OK, FS_EXTRAS_LIST_FAILED } fs_extras_list_result;
+
+/* Read-only recursive listing of FS_EXTRAS_DIR/<app_name>/: names, sizes and SHA-256, sorted by path. It stops at
+ * FS_EXTRAS_MAX_FILES + 1 files and does not enter folders deeper than FS_EXTRAS_MAX_DEPTH (scan->truncated and
+ * scan->too_deep say so, scan->deep_dir names the first); a link or special entry is recorded in scan->odd_entry; it
+ * hashes (one file at a time, streamed) only while each file is within FS_EXTRAS_MAX_FILE_BYTES and the total within
+ * FS_EXTRAS_MAX_BYTES, so what it reads is bounded. ABSENT = no such folder (the app has no extras). */
+fs_extras_list_result fs_extras_list(const char *app_name, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen);
+
+/* fs_extras_disk_fn over the SD (lstat: a link is not followed): what is at `path`, its SHA-256 streamed when
+ * `want_hash`. False for a link or special entry, or when the file cannot be read. */
+bool fs_extras_disk_state(const char *path, bool want_hash, fs_extras_disk_info *info, void *ctx);
+
+typedef struct {
+    unsigned written, replaced, conflicts, skipped, failed;
+    unsigned planned;                /* files the plan writes (skips excluded) */
+    char failed_file[FS_PATH_MAX];   /* the destination being written when it stopped (empty when all went well) */
+} fs_extras_apply_result;
+
+/* Writes the plan's files from FS_EXTRAS_DIR/<app_name>/ through fs_safe_write. Right before each write the
+ * destination is checked again with fs_extras_dest_check and the SD must still be as the plan saw it (a file that
+ * changed is refused and the run stops: it never replaces bytes it did not plan for); the bytes must still have the
+ * planned SHA-256. Every file is logged. Stops at the first failure (err says which, res->failed_file names it).
+ * dry_run: logs, writes nothing. */
+bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
+                     fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen);
 
 #endif

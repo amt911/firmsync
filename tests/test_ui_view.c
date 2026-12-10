@@ -726,6 +726,73 @@ static void test_app_confirm_cia(void)
     CHECK_EQ_STR(lines[0], " ");
 }
 
+static void test_app_confirm_extras(void)
+{
+    char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    fs_ui_app_confirm c = {0};
+    c.name = "Anemone3DS";
+    c.tag = "v2.4.1";
+    c.path = "sdmc:/3ds/Anemone3DS.3dsx";
+    c.site = "GitHub";
+    c.integrity = FS_UI_INTEGRITY_TLS;
+    /* no extras folder: exactly the lines of before */
+    int n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 3);
+    /* a plan: files to write and conflicts */
+    c.extras = FS_UI_EXTRAS_PLAN;
+    c.extras_files = 3;
+    c.extras_replaced = 1;
+    c.extras_conflicts = 1;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_STR(lines[3], "Extras: 3 files, 1 replaces (old kept as .bak), 1 conflict");
+    c.extras_files = 1;
+    c.extras_replaced = 0;
+    c.extras_conflicts = 0;
+    fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[3], "Extras: 1 file, 0 replace (old kept as .bak), 0 conflicts");
+    c.extras_files = 12;
+    c.extras_replaced = 4;
+    c.extras_conflicts = 2;
+    fs_ui_build_app_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[3], "Extras: 12 archivos, 4 reemplazan (viejo en .bak), 2 conflictos");
+    c.extras_files = 2;
+    c.extras_replaced = 1;
+    c.extras_conflicts = 1;
+    fs_ui_build_app_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[3], "Extras: 2 archivos, 1 reemplaza (viejo en .bak), 1 conflicto");
+    /* a plan with nothing to write: no line */
+    c.extras_files = 0;
+    c.extras_conflicts = 0;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 3);
+    /* refused: the reason itself is the line */
+    c.extras = FS_UI_EXTRAS_REFUSED;
+    c.extras_error = "Extras: more than 64 files; nothing is copied.";
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_STR(lines[3], "Extras: more than 64 files; nothing is copied.");
+    c.extras_error = NULL;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[3], "Extras: not copied");
+    /* with a CIA and a .3dsx the dialog now has seven lines */
+    uint8_t sha[FS_SHA256_SIZE] = {0};
+    c.extras = FS_UI_EXTRAS_PLAN;
+    c.extras_files = 5;
+    c.extras_replaced = 0;
+    c.extras_conflicts = 0;
+    c.has_cia = true;
+    c.title_id = 0x000400000BCFFF00ull;
+    c.title_version = 5168;
+    c.cia_size = 1024 * 1024;
+    c.cia_integrity = FS_UI_INTEGRITY_SIZE;
+    c.cia_sha256 = sha;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 7);
+    CHECK_EQ_INT(FS_UI_CONFIRM_MAX_LINES, 7);
+    CHECK_EQ_STR(lines[6], "Extras: 5 files, 0 replace (old kept as .bak), 0 conflicts");
+}
+
 static void test_reinstall_confirm(void)
 {
     char title[48], lines[5][FS_UI_CONFIRM_LINE_MAX];
@@ -797,6 +864,7 @@ int main(void)
     test_app_truncation();
     test_install_confirm();
     test_app_confirm_cia();
+    test_app_confirm_extras();
     test_reinstall_confirm();
     test_app_format_label();
     test_app_source_label();

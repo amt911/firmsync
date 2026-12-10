@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <dirent.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -110,6 +111,40 @@ static bool write_all(const char *path, const uint8_t *data, size_t len)
     return ok;
 }
 
+/* SHA-256 of a file, streamed in 64 KiB chunks: its size never counts against memory. */
+static bool hash_file(const char *path, uint8_t out[FS_SHA256_SIZE], uint64_t *size_out)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        return false;
+    }
+    uint8_t *buf = malloc(64 * 1024);
+    bool ok = buf != NULL;
+    uint64_t total = 0;
+    fs_sha256_ctx c;
+    fs_sha256_init(&c);
+    while (ok) {
+        size_t got = fread(buf, 1, 64 * 1024, f);
+        if (got > 0) {
+            fs_sha256_update(&c, buf, got);
+            total += got;
+        }
+        if (got < 64 * 1024) {
+            ok = feof(f) && !ferror(f);
+            break;
+        }
+    }
+    fclose(f);
+    free(buf);
+    if (ok) {
+        fs_sha256_final(&c, out);
+        if (size_out != NULL) {
+            *size_out = total;
+        }
+    }
+    return ok;
+}
+
 bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
 {
     char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8], old_bak[FS_PATH_MAX + 12];
@@ -183,13 +218,9 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
 
     /* 5. Keep one backup of what was there. */
     if (fs_file_exists(req->path)) {
-        uint8_t *old = NULL;
-        size_t old_len = 0;
-        if (fs_read_file(req->path, 64u * 1024u * 1024u, &old, &old_len)) {
-            uint8_t od[FS_SHA256_SIZE];
-            fs_sha256(old, old_len, od);
+        uint8_t od[FS_SHA256_SIZE];
+        if (hash_file(req->path, od, NULL)) { /* streamed: an old file of any size costs no memory */
             fs_sha256_to_hex(od, old_hex);
-            free(old);
         }
         /* Only one .bak per file, but the previous one goes only once the new backup exists. */
         bool had_bak = fs_file_exists(bak);
@@ -543,4 +574,233 @@ out_noam:
         fs_log(FS_TR(req->lang, "ERROR installing CIA %s: %s", "ERROR al instalar CIA %s: %s"), req->path, err);
     }
     return ok;
+}
+
+/* ===== Per-app extra files =============================================================================== */
+
+/* The extras folder's own path plus the longest relative path (the SD paths themselves stay under FS_PATH_MAX). */
+#define EXTRAS_SRC_MAX 512
+#define EXTRAS_MAX_ENTRIES 4096 /* directory entries looked at in one listing: a bound for a folder full of folders */
+
+typedef struct {
+    fs_extras_scan *scan;
+    unsigned entries;
+    bool failed;
+    char err[200];
+    fs_lang lang;
+} walk_ctx;
+
+static void walk(walk_ctx *w, const char *dir, const char *rel_dir, unsigned depth)
+{
+    DIR *d = opendir(dir);
+    if (d == NULL) {
+        w->failed = true;
+        snprintf(w->err, sizeof(w->err), FS_TR(w->lang, "Extras: could not read the folder %s.", "Extras: no se pudo leer la carpeta %s."), dir);
+        return;
+    }
+    struct dirent *e;
+    while (!w->failed && !w->scan->truncated && (e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
+            continue;
+        }
+        if (++w->entries > EXTRAS_MAX_ENTRIES) {
+            w->failed = true;
+            snprintf(w->err, sizeof(w->err), "%s", FS_TR(w->lang, "Extras: too many folders and files to look at; nothing is copied.", "Extras: demasiadas carpetas y archivos para mirar; no se copia nada."));
+            break;
+        }
+        char path[EXTRAS_SRC_MAX], rel[FS_EXTRAS_REL_MAX];
+        int pn = snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+        int rn = snprintf(rel, sizeof(rel), "%s%s%s", rel_dir, rel_dir[0] != '\0' ? "/" : "", e->d_name);
+        if (pn < 0 || (size_t)pn >= sizeof(path) || rn < 0 || (size_t)rn >= sizeof(rel)) {
+            w->failed = true;
+            snprintf(w->err, sizeof(w->err), "%s", FS_TR(w->lang, "Extras: a path is too long; nothing is copied.", "Extras: una ruta es demasiado larga; no se copia nada."));
+            break;
+        }
+        struct stat st;
+        if (lstat(path, &st) != 0) { /* lstat: a link is not followed */
+            w->failed = true;
+            snprintf(w->err, sizeof(w->err), FS_TR(w->lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), path);
+            break;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            if (depth + 1 > FS_EXTRAS_MAX_DEPTH) {
+                if (!w->scan->too_deep) {
+                    memcpy(w->scan->deep_dir, rel, (size_t)rn + 1); /* the first one, for the message; not entered */
+                }
+                w->scan->too_deep = true;
+            } else {
+                walk(w, path, rel, depth + 1);
+            }
+        } else if (S_ISREG(st.st_mode)) {
+            if (w->scan->n >= FS_EXTRAS_MAX_FILES + 1) {
+                w->scan->truncated = true;
+            } else {
+                fs_extra_file *f = &w->scan->files[w->scan->n++];
+                memcpy(f->rel, rel, (size_t)rn + 1);
+                f->size = (uint64_t)st.st_size;
+            }
+        } else if (w->scan->odd_entry[0] == '\0') {
+            memcpy(w->scan->odd_entry, rel, (size_t)rn + 1); /* a link or a special entry: the plan refuses it */
+        }
+    }
+    closedir(d);
+}
+
+static int cmp_extra(const void *a, const void *b)
+{
+    return strcmp(((const fs_extra_file *)a)->rel, ((const fs_extra_file *)b)->rel);
+}
+
+fs_extras_list_result fs_extras_list(const char *app_name, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen)
+{
+    memset(scan, 0, sizeof(*scan));
+    char root[EXTRAS_SRC_MAX];
+    if (snprintf(root, sizeof(root), FS_EXTRAS_DIR "/%s", app_name) >= (int)sizeof(root) / 2) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "Extras: the app's name is too long.", "Extras: el nombre de la app es demasiado largo."));
+        return FS_EXTRAS_LIST_FAILED;
+    }
+    struct stat st;
+    if (lstat(root, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        return FS_EXTRAS_LIST_ABSENT;
+    }
+    walk_ctx w = {scan, 0, false, "", lang};
+    walk(&w, root, "", 0);
+    if (w.failed) {
+        snprintf(err, errlen, "%s", w.err);
+        return FS_EXTRAS_LIST_FAILED;
+    }
+    qsort(scan->files, scan->n, sizeof(scan->files[0]), cmp_extra);
+    if (scan->truncated || scan->odd_entry[0] != '\0') {
+        return FS_EXTRAS_LIST_OK; /* the plan refuses it: nothing is hashed */
+    }
+    uint64_t total = 0;
+    for (size_t i = 0; i < scan->n; i++) {
+        total += scan->files[i].size;
+        if (scan->files[i].size > FS_EXTRAS_MAX_FILE_BYTES || total > FS_EXTRAS_MAX_BYTES) {
+            break; /* over the limit: the plan refuses it, no more reading */
+        }
+        char path[EXTRAS_SRC_MAX];
+        uint64_t got = 0;
+        if (snprintf(path, sizeof(path), "%s/%s", root, scan->files[i].rel) >= (int)sizeof(path) ||
+            !hash_file(path, scan->files[i].sha256, &got) || got != scan->files[i].size) {
+            snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), path);
+            return FS_EXTRAS_LIST_FAILED;
+        }
+    }
+    return FS_EXTRAS_LIST_OK;
+}
+
+bool fs_extras_disk_state(const char *path, bool want_hash, fs_extras_disk_info *info, void *ctx)
+{
+    (void)ctx;
+    memset(info, 0, sizeof(*info));
+    struct stat st;
+    if (lstat(path, &st) != 0) {
+        return true; /* nothing there */
+    }
+    info->exists = true;
+    if (S_ISDIR(st.st_mode)) {
+        info->is_dir = true;
+        return true;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        return false; /* a link or a special entry: cannot be told */
+    }
+    return !want_hash || hash_file(path, info->sha256, NULL);
+}
+
+/* After a failure: every file the run did not get to is in the log, so the log lists every file. */
+static void log_not_copied(const char *app_name, const fs_extras_plan *plan, size_t from, fs_lang lang)
+{
+    for (size_t k = from; k < plan->n; k++) {
+        if (plan->items[k].action != FS_EXTRA_SKIP) {
+            fs_log(FS_TR(lang, "extras %s: %s NOT copied (stopped at the first error)", "extras %s: %s NO copiado (se paró en el primer error)"), app_name,
+                   plan->items[k].target);
+        }
+    }
+}
+
+bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
+                     fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen)
+{
+    memset(res, 0, sizeof(*res));
+    res->planned = (unsigned)fs_extras_to_write(plan);
+    for (size_t i = 0; i < plan->n; i++) {
+        const fs_extra_item *it = &plan->items[i];
+        if (it->action == FS_EXTRA_SKIP) {
+            res->skipped++;
+            fs_log(FS_TR(lang, "extras %s: %s is identical, skipped", "extras %s: %s es idéntico, se omite"), app_name, it->dest);
+            continue;
+        }
+        if (dry_run) {
+            const char *would = it->action == FS_EXTRA_NEW ? FS_TR(lang, "would be kept as .new", "se guardaría como .new")
+                                : it->action == FS_EXTRA_REPLACE ? FS_TR(lang, "would be replaced (old kept as .bak)", "se reemplazaría (el viejo queda como .bak)")
+                                                                 : FS_TR(lang, "would be written", "se escribiría");
+            fs_log(FS_TR(lang, "dry-run extras %s: %s %s", "dry-run extras %s: %s %s"), app_name, it->target, would);
+            continue;
+        }
+        const char *what = it->action == FS_EXTRA_NEW ? FS_TR(lang, "kept as .new", "guardado como .new")
+                           : it->action == FS_EXTRA_REPLACE ? FS_TR(lang, "replaced", "reemplazado")
+                                                            : FS_TR(lang, "written", "escrito");
+        snprintf(res->failed_file, sizeof(res->failed_file), "%s", it->dest);
+        /* The rules once more, right before this write. */
+        fs_extras_dest_result dr = fs_extras_dest_check(cfg, state, it->dest);
+        if (dr != FS_EXTRAS_DEST_OK) {
+            snprintf(err, errlen, FS_TR(lang, "Extras: %s is not allowed (%s).", "Extras: %s no está permitido (%s)."), it->dest, fs_extras_dest_message(dr, lang));
+            res->failed++;
+            log_not_copied(app_name, plan, i, lang);
+            return false;
+        }
+        /* And what is on the SD must still be what the plan saw: never replace bytes it did not plan for. */
+        fs_extras_disk_info dnow = {0}, tnow = {0};
+        if (!fs_extras_disk_state(it->dest, true, &dnow, NULL) || dnow.is_dir ||
+            (it->action == FS_EXTRA_NEW && (!fs_extras_disk_state(it->target, true, &tnow, NULL) || tnow.is_dir))) {
+            snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), it->dest);
+            res->failed++;
+            log_not_copied(app_name, plan, i, lang);
+            return false;
+        }
+        if (fs_extras_state_changed(it, dnow.exists, dnow.sha256, tnow.exists, tnow.sha256)) {
+            snprintf(err, errlen, FS_TR(lang, "Extras: %s changed since the plan; left alone.", "Extras: %s cambió desde el plan; no se toca."), it->dest);
+            res->failed++;
+            log_not_copied(app_name, plan, i, lang);
+            return false;
+        }
+        char src[EXTRAS_SRC_MAX];
+        if (snprintf(src, sizeof(src), FS_EXTRAS_DIR "/%s/%s", app_name, it->dest + 6) >= (int)sizeof(src)) {
+            snprintf(err, errlen, "%s", FS_TR(lang, "Extras: a path is too long.", "Extras: una ruta es demasiado larga."));
+            res->failed++;
+            log_not_copied(app_name, plan, i, lang);
+            return false;
+        }
+        uint8_t *data = NULL;
+        size_t len = 0;
+        if (!fs_read_file(src, FS_EXTRAS_MAX_FILE_BYTES, &data, &len) || len != it->size) {
+            free(data);
+            snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s (or it changed).", "Extras: no se pudo leer %s (o cambió)."), src);
+            res->failed++;
+            log_not_copied(app_name, plan, i, lang);
+            return false;
+        }
+        fs_write_req req = {it->target, data, len, FS_KIND_FILE, it->sha256, false, lang}; /* the bytes must be the planned ones */
+        char werr[220] = "";
+        bool ok = fs_safe_write(&req, werr, sizeof(werr));
+        free(data);
+        if (!ok) {
+            snprintf(err, errlen, FS_TR(lang, "Extras: %s: %s", "Extras: %s: %s"), it->target, werr);
+            res->failed++;
+            log_not_copied(app_name, plan, i, lang);
+            return false;
+        }
+        fs_log(FS_TR(lang, "extras %s: %s %s", "extras %s: %s %s"), app_name, what, it->target);
+        res->failed_file[0] = '\0';
+        if (it->action == FS_EXTRA_NEW) {
+            res->conflicts++;
+        } else if (it->action == FS_EXTRA_REPLACE) {
+            res->replaced++;
+        } else {
+            res->written++;
+        }
+    }
+    return true;
 }

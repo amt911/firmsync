@@ -142,6 +142,40 @@ bool fs_path_has_suffix(const char *path, const char *suffix)
     return true;
 }
 
+bool fs_path_same(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        if (ascii_lower(*a) != ascii_lower(*b)) {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
+bool fs_path_same_n(const char *a, const char *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (ascii_lower(a[i]) != ascii_lower(b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool fs_path_inside(const char *path, const char *folder)
+{
+    size_t n = strlen(folder);
+    if (strlen(path) <= n || path[n] != '/') {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (ascii_lower(path[i]) != ascii_lower(folder[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 const char *fs_path_result_message(fs_path_result r, fs_lang lang)
 {
     switch (r) {

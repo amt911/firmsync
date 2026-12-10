@@ -64,6 +64,10 @@ typedef struct {
 
 void fs_config_defaults(fs_config_t *cfg);
 
+/* The SD files Luma and GodMode9 own by configuration: names[i] is how messages call it. */
+#define FS_CONFIG_OWNED_FILES 4
+void fs_config_owned_files(const fs_config_t *cfg, const char *names[FS_CONFIG_OWNED_FILES], const char *paths[FS_CONFIG_OWNED_FILES]);
+
 /* Parses `len` bytes of config.ini over the defaults. On false, `err` says where and why in `lang`
  * (the message names the section and key), and `cfg` is zeroed: every component disabled and every
  * path empty, so acting on it by mistake does nothing. */
