@@ -80,6 +80,24 @@ int main(void)
     snprintf(logline, sizeof(logline), fs_msg_stopped_log_fmt(FS_LANG_ES), path, bak, tmp);
     CHECK(strstr(logline, path) != NULL && strstr(logline, bak) != NULL && strstr(logline, tmp) != NULL);
 
+    /* fs_msg_short_path_of: a "suffix" longer than 8 bytes is not a suffix: plain shortening of the whole path */
+    {
+        char base[256], longer[300], got[FS_MSG_PATH_MAX + 8], want[FS_MSG_PATH_MAX + 8];
+        long_path(base, 'p', "/GodMode9.firm");
+        snprintf(longer, sizeof(longer), "%s.suffix-way-too-long", base);
+        fs_msg_short_path_of(base, longer, got, sizeof(got));
+        fs_msg_short_path(longer, want, sizeof(want));
+        CHECK_EQ_STR(got, want);
+        CHECK(strlen(got) < sizeof(got) && strstr(got, "too-long") != NULL);
+        /* a path that does not start with the base: plain shortening of the path, never base + rest */
+        char other[256];
+        long_path(other, 'q', "/Other.firm");
+        fs_msg_short_path_of(base, other, got, sizeof(got));
+        fs_msg_short_path(other, want, sizeof(want));
+        CHECK_EQ_STR(got, want);
+        CHECK(strstr(got, "Other.firm") != NULL);
+    }
+
     /* a write error is shown as the STOPPED text itself, any other as "<short dest>: why" */
     char wf[FS_MSG_MAX];
     fs_msg_write_failed(path, msg, wf, sizeof(wf));

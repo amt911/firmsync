@@ -26,3 +26,4 @@ graphify-out/
 # dev tooling venv
 tools/.venv/
 .dkp-pkg-cache/
+__pycache__/

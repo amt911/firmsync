@@ -118,7 +118,7 @@ ROWS = [
     ("gm9-map-payload", "the GodMode9 payload destination is sd_payload_path", "src/core/gm9_install.c", 'cfg->gm9.sd_payload_path);', 'cfg->gm9.gm9_folder_path);', "test-gm9_install"),
     ("gm9-map-folder", "the gm9/ folder destination is gm9_folder_path", "src/core/gm9_install.c", '"%s", cfg->gm9.gm9_folder_path);', '"%s", cfg->gm9.sd_payload_path);', "test-gm9_install"),
     ("gm9-map-wanted", "update_gm9_folder switches the folder", "src/core/gm9_install.c", "in->folder_wanted = cfg->gm9.update_gm9_folder;", "in->folder_wanted = true;", "test-gm9_install"),
-    ("msg-keep-end", "a shortened path keeps its end (the file name)", "src/core/msgfmt.c", "memcpy(out + head + 3, path + len - tail, tail);", "memcpy(out + head + 3, path, tail);", "test-msgfmt"),
+    ("msg-keep-end", "a shortened path keeps its end (the file name)", "src/core/msgfmt.c", "strcpy(out + head + 3, path + start);", "strcpy(out + head + 3, path + head);", "test-msgfmt"),
     ("msg-old-file", "the STOPPED text names the old file (bak), not the path", "src/core/msgfmt.c", "p, t, p, b);", "p, t, p, t);", "test-msgfmt"),
     ("msg-show-once", "a long error is shown once per message, not on every action", "src/core/msgfmt.c", "&& seq != shown_seq;", "&& (seq != shown_seq || seq == shown_seq);", "test-msgfmt"),
     ("audit-count", "an FS_TR call the parser cannot read fails the audit", "src/zip_reader.c", '"El zip no se puede abrir (libarchive %d: %s)."', 'es_text', "audit-strings"),
@@ -132,6 +132,8 @@ ROWS = [
     ("audit-define-count", "the call count and the parsed pairs come from the same text", "tools/audit-strings.py", "calls += len(CALL.findall(text))", "calls += len(CALL.findall(text)) - 1", "audit-strings"),
     ("audit-space", "FS_TR followed by a space is still found", "tools/audit-strings.py", "CALL = re.compile(r'\\bFS_TR\\s*\\(')", "CALL = re.compile(r'\\bFS_TR\\(')", "audit-strings"),
     ("logline-utf8", "a cut log line is cut at a character boundary", "src/core/logrot.c", "while (cut > 0 && (((unsigned char)buf[cut]) & 0xC0u) == 0x80u) {", "while (0) {", "test-logrot"),
+    ("msg-of-suffix", "only a short suffix keeps the shortened base", "src/core/msgfmt.c", "strlen(path + bl) <= 8", "strlen(path + bl) <= 800", "test-msgfmt"),
+    ("msg-of-base", "a path that does not start with the base is shortened on its own", "src/core/msgfmt.c", "strncmp(path, base, bl) == 0 &&", "", "test-msgfmt"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---
