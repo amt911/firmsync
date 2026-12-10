@@ -47,6 +47,17 @@ typedef struct {
     char updated[FS_UPDATED_MAX];
 } fs_cia_record_t;
 
+/* What the head of an app's release .cia said (title ID and version, `fs_cia_head_from_bytes`), kept so the head is fetched
+ * once per release, not on every check. Valid only while the release has the same asset, tag and `updated`. One per repo. */
+typedef struct {
+    char repo[FS_REPO_MAX];
+    char asset[FS_ASSET_NAME_MAX];
+    char tag[FS_STATE_TAG_MAX];
+    char updated[FS_UPDATED_MAX];
+    uint64_t title_id;
+    uint16_t title_version;
+} fs_cia_head_record_t;
+
 typedef struct {
     fs_component_state_t luma, gm9;
     size_t ngm9_release;
@@ -57,6 +68,8 @@ typedef struct {
     fs_app_record_t apps[FS_APPS_MAX];
     size_t ncias;
     fs_cia_record_t cias[FS_APPS_MAX]; /* "cias" in state.json; files from before CIAs have none */
+    size_t ncia_heads;
+    fs_cia_head_record_t cia_heads[FS_APPS_MAX]; /* "cia_heads" in state.json; absent in older files */
 } fs_state_t;
 
 void fs_state_init(fs_state_t *st);
@@ -106,6 +119,19 @@ bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version,
 
 /* Drops the CIA records no app of `cfg` that installs CIAs names by repo any more. */
 void fs_state_prune_cias(fs_state_t *st, const fs_config_t *cfg);
+
+/* The cached head for this release of `repo` (repo compared without case; asset, tag and `updated` exactly, NULL = ""), or
+ * NULL. */
+const fs_cia_head_record_t *fs_state_find_cia_head(const fs_state_t *st, const char *repo, const char *asset, const char *tag,
+                                                   const char *updated);
+
+/* Caches what the head of this release's .cia said, replacing the entry of the same repo. False, and `st` unchanged, for a
+ * value that would not load back (bad repo, empty or too long asset, too long tag or `updated`) or a full list. */
+bool fs_state_set_cia_head(fs_state_t *st, const char *repo, const char *asset, const char *tag, const char *updated,
+                           uint64_t title_id, uint16_t title_version);
+
+/* Drops the cached heads no app of `cfg` that installs CIAs names by repo any more (order kept, freed slots zeroed). */
+void fs_state_prune_cia_heads(fs_state_t *st, const fs_config_t *cfg);
 
 /* Drops the records of files no app in `cfg` names any more (order kept, freed slots zeroed). */
 void fs_state_prune_apps(fs_state_t *st, const fs_config_t *cfg);

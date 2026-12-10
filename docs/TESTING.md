@@ -191,6 +191,11 @@ que solo se ha visto la interfaz.
    - PASS: con GodMode9, calcula el SHA-256 de `1:/boot.firm` (y de `1:/rw/luma/payloads/GodMode9.firm`) y de los de la SD: la
      tarjeta dice `igual` si y solo si coinciden. `no se pudo leer (código)` con un archivo que existe es un hallazgo: **para
      aquí**, apunta el código del log y no sigas (si no se puede leer, no se escribe).
+   - **Y encendido (desde v0.2.1).** Si alguna tarjeta dice `distinto de la SD`, `no existe` o `no se pudo leer`, el botón
+     **Y** está encendido aunque la copia no esté permitida. Al pulsarlo sale la pregunta de copia o, si algo la impide, el
+     motivo completo (por ejemplo batería baja sin cargador, Luma no detectado o espacio libre desconocido) y no se escribe
+     nada. En `log.txt` la línea `CTRNAND …: …, decision 3 (reason N): <motivo>` dice lo mismo. Con `igual que la SD` en
+     las dos tarjetas, Y sigue apagado.
 2. **Simulacro (`dry_run = true`).** Pulsa **Y** (`Sync SD to CTRNAND`). Por cada archivo sale una pregunta: origen, destino
    (`nand:/boot.firm`, `nand:/rw/luma/payloads/GodMode9.firm`), hash de la SD, hash actual de CTRNAND, batería, la línea de que
    **un simulacro escribe igualmente un archivo temporal `.tmp` en CTRNAND y lo borra**, y el recordatorio de la copia de la NAND.
@@ -377,6 +382,13 @@ archivo de `sdmc:/3ds/firmsync/fake-self/` (`release.json`, `FirmSync.3dsx` o `F
 
 
 ## Hito 8 — rutas configurables y errores largos
+
+0. **Líneas largas del registro (SELECT).** Abre el registro con una línea larga en `log.txt` (por ejemplo un error con una ruta
+   completa). PASS: la línea se parte en varias filas al tamaño normal (nada se encoge ni acaba en «…»), las filas de continuación
+   salen sangradas, se lee entera al desplazar (cruceta, stick o lápiz), el registro empieza con las últimas líneas abajo, y el
+   texto de abajo dice «Lines a–b of n» contando líneas del log, no filas. Si el log es enorme, la primera fila dice
+   «… older lines not shown» (y una línea de más de unas 15 filas termina en «… rest of the line not shown»): nunca se corta en silencio.
+   (Azahar: `FIRMSYNC_FAKE_LUMA_RELEASE`, un `log.txt` sembrado y `key n`.)
 
 1. **Rutas propias.** En `config.ini` pon `sd_path = sdmc:/backup/start_Luma.firm`, `boot3dsx_path = sdmc:/launcher/boot.3dsx`
    y `cacert_path = sdmc:/certs/ca.pem`, con `dry_run = true` primero. Pulsa A y X: la confirmación y el registro nombran

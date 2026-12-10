@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/logwrap.h"
 #include "core/ui_font.h"
 #include "core/ui_layout.h"
 #include "core/ui_text.h"
@@ -571,15 +572,61 @@ static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const ch
 #define LOG_TOP 32.0f
 #define LOG_VISIBLE 14
 
-static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, int n, int first)
+/* Display rows of the log page: every log line wrapped at the normal size (never shrunk, never
+ * cut), continuation rows indented. The rows point into `text`, the sanitized copy of the lines. */
+typedef struct {
+    const char *const *lines; /* sanitized lines */
+    int nlines;
+    fs_wrap_row rows[FS_WRAP_MAX_ROWS];
+    int nrows;
+} log_view;
+
+#define LOG_TEXT_PX 9.0f
+#define LOG_ROW_W 366.0f
+#define LOG_INDENT 12.0f
+#define LOG_LINE_BUF 1024 /* bytes of one sanitized log line (the reader's own limit) */
+
+typedef struct {
+    fs_ui *ui;
+} log_measure_ctx;
+
+/* Width of s[0, len) at the log text size. A row longer than one drawn string can hold (TEXT_MAX)
+ * reports an impossible width, so no row is ever longer than text() can draw. */
+static float log_measure(void *ctx, const char *s, size_t len)
+{
+    char b[TEXT_MAX];
+    if (len >= sizeof(b))
+        return 1.0e9f;
+    memcpy(b, s, len);
+    b[len] = '\0';
+    return measure(((log_measure_ctx *)ctx)->ui, b, PX(LOG_TEXT_PX));
+}
+
+static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const log_view *v, int first)
 {
     char buf[64];
     draw_header(ui, m);
     rrect(8, 32, 384, 194, 10, C_CARD);
-    for (int i = 0; i < LOG_VISIBLE && first + i < n; i++)
-        text(ui, lines[first + i], 18, LOG_TOP + 8 + LOG_LINE_H * i, 9, C_TEXT, ALIGN_LEFT, false, 366);
-    int last = first + LOG_VISIBLE < n ? first + LOG_VISIBLE : n;
-    snprintf(buf, sizeof(buf), fs_ui_text(m->lang, FS_STR_LOG_RANGE), n > 0 ? first + 1 : 0, last, n);
+    for (int i = 0; i < LOG_VISIBLE && first + i < v->nrows; i++) {
+        const fs_wrap_row *r = &v->rows[first + i];
+        float y = LOG_TOP + 8 + LOG_LINE_H * i;
+        float x = r->cont ? 18.0f + LOG_INDENT : 18.0f;
+        if (r->kind == FS_WRAP_TEXT) {
+            char row[TEXT_MAX];
+            memcpy(row, v->lines[r->line] + r->off, (size_t)r->len);
+            row[r->len] = '\0';
+            text(ui, row, x, y, LOG_TEXT_PX, C_TEXT, ALIGN_LEFT, false, 0);
+        } else {
+            int id = r->kind == FS_WRAP_CUT_OLDER ? FS_STR_LOG_CUT_OLDER : FS_STR_LOG_CUT_REST;
+            text(ui, fs_ui_text(m->lang, id), x, y, LOG_TEXT_PX, C_MUTED, ALIGN_LEFT, false, LOG_ROW_W - (x - 18.0f));
+        }
+    }
+    /* "Lines a-b of n" counts log lines (not display rows): the ones with text on the page. */
+    int lo = 0, hi = 0;
+    if (fs_wrap_window_lines(v->rows, v->nrows, first, LOG_VISIBLE, &lo, &hi))
+        snprintf(buf, sizeof(buf), fs_ui_text(m->lang, FS_STR_LOG_RANGE), lo + 1, hi + 1, v->nlines);
+    else
+        snprintf(buf, sizeof(buf), fs_ui_text(m->lang, FS_STR_LOG_RANGE), 0, 0, v->nlines);
     text(ui, buf, 200, 233, 9, C_MUTED, ALIGN_CENTER, false, 0);
 }
 
@@ -690,17 +737,49 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
 
 void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, int nlines)
 {
+    static log_view v; /* ~4 KiB of rows; the log page is never re-entered */
+    char *store = NULL;
+    const char **clean = NULL;
+
     if (lines == NULL || nlines < 0)
         nlines = 0;
-    int max_first = nlines > LOG_VISIBLE ? nlines - LOG_VISIBLE : 0;
-    float pos = (float)max_first; /* newest lines first in view */
+    v.nlines = nlines;
+    v.nrows = 0;
+    if (nlines > 0) {
+        static const char *oom[1];
+        const char **src;
+        store = malloc((size_t)nlines * LOG_LINE_BUF);
+        clean = malloc((size_t)nlines * sizeof(*clean));
+        if (store == NULL || clean == NULL) { /* never a silent no-op: one row says why and where the log is */
+            free(store);
+            free(clean);
+            store = NULL;
+            clean = NULL;
+            oom[0] = fs_ui_text(m->lang, FS_STR_LOG_NO_MEMORY);
+            src = oom;
+            nlines = 1;
+            v.nlines = 1;
+        } else {
+            for (int i = 0; i < nlines; i++) {
+                fs_ui_sanitize(lines[i], store + (size_t)i * LOG_LINE_BUF, LOG_LINE_BUF);
+                clean[i] = store + (size_t)i * LOG_LINE_BUF;
+            }
+            src = clean;
+        }
+        log_measure_ctx mc = {ui};
+        fs_wrap_cfg cfg = {LOG_ROW_W, LOG_INDENT, log_measure, &mc};
+        v.lines = src;
+        v.nrows = fs_wrap_lines(src, nlines, &cfg, v.rows);
+    }
+    int max_first = v.nrows > LOG_VISIBLE ? v.nrows - LOG_VISIBLE : 0;
+    float pos = (float)max_first; /* newest rows in view */
     int last_touch_y = -1;
 
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
         if (down & KEY_B)
-            return;
+            break;
         if (down & (KEY_DUP | KEY_DDOWN)) {
             pos += (down & KEY_DDOWN) ? 1.0f : -1.0f;
         } else if (held & (KEY_DUP | KEY_DDOWN)) {
@@ -727,11 +806,13 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
 
         frame_begin(ui);
         scene(ui->top);
-        draw_top_log(ui, m, lines, nlines, first);
+        draw_top_log(ui, m, &v, first);
         scene(ui->bottom);
-        draw_bottom_log(ui, m->lang, nlines, first);
+        draw_bottom_log(ui, m->lang, v.nrows, first);
         C3D_FrameEnd(0);
     }
+    free(store);
+    free(clean);
 }
 
 /* ---- Universal-DB results list and keyboard ------------------------------------------------- */

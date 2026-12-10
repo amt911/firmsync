@@ -70,28 +70,72 @@ fs_app_status fs_app_status_of(const fs_app_entry_t *app, bool present, const ui
     return s;
 }
 
-uint64_t fs_cia_status_title(const fs_cia_record_t *rec, const fs_release_t *latest)
+bool fs_cia_head_from_bytes(const uint8_t *bytes, size_t len, uint64_t file_len, fs_cia_head *out)
+{
+    fs_cia_info info;
+    memset(out, 0, sizeof(*out));
+    if (bytes == NULL || fs_cia_parse_head(bytes, len, file_len, &info) != FS_CIA_OK) {
+        return false;
+    }
+    out->known = true;
+    out->title_id = info.title_id;
+    out->title_version = info.title_version;
+    return true;
+}
+
+uint64_t fs_cia_head_file_len(bool has_size, uint32_t asset_size, uint64_t reported, bool complete, size_t got)
+{
+    if (has_size) {
+        return asset_size;
+    }
+    if (reported > 0) {
+        return reported;
+    }
+    return complete ? got : 0;
+}
+
+bool fs_cia_head_wanted(const fs_cia_record_t *rec, const fs_am_title *am)
+{
+    if (rec == NULL) {
+        return true;
+    }
+    return am != NULL && am->queried && am->installed && am->version != rec->title_version;
+}
+
+uint64_t fs_cia_status_title(const fs_cia_record_t *rec, const fs_release_t *latest, const fs_cia_head *head)
 {
     if (rec != NULL) {
         return rec->title_id;
+    }
+    if (head != NULL && head->known) {
+        return head->title_id;
     }
     return latest != NULL && latest->has_unique_id ? fs_cia_title_id_from_unique(latest->unique_id) : 0;
 }
 
 fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_release_t *latest,
-                               const fs_am_title *am, const char **installed_tag)
+                               const fs_cia_head *head, const fs_am_title *am, const char **installed_tag)
 {
     const char *tag = "";
     fs_app_status s;
-    if (!am->queried || fs_cia_status_title(rec, latest) == 0) {
+    uint64_t id = fs_cia_status_title(rec, latest, head);
+    if (!am->queried || id == 0) {
         s = FS_APP_UNKNOWN_VERSION; /* AM could not be asked, or there is no title ID to ask about */
     } else if (!am->installed) {
         s = FS_APP_NOT_INSTALLED;
-    } else if (rec == NULL || rec->title_version != am->version) {
-        s = FS_APP_UNKNOWN_VERSION; /* installed by someone else, or changed since FirmSync wrote it */
-    } else {
+    } else if (rec != NULL && rec->title_version == am->version) {
         tag = rec->tag;
         s = release_vs_record(app, rec->tag, rec->updated, latest, false); /* the installed bytes are AM's: no digest to compare */
+    } else if (head != NULL && head->known && head->title_id == id) {
+        /* installed by another tool, or changed since FirmSync wrote it: AM's version against the release's */
+        if (am->version < head->title_version) {
+            s = FS_APP_UPDATE;
+        } else {
+            s = FS_APP_UP_TO_DATE;
+            tag = am->version == head->title_version ? latest->tag : "";
+        }
+    } else {
+        s = FS_APP_UNKNOWN_VERSION; /* installed by someone else, and nothing says which version the release has */
     }
     if (installed_tag != NULL) {
         *installed_tag = tag;

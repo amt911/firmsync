@@ -88,7 +88,8 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
   never more than one chunk in RAM), is validated from that file (parse, then each content's SHA-256
   against the TMD), installed from it, and removed. `dry_run` stops after validation.
 - FirmSync's own title (when it runs as a CIA) is never reinstalled from the list.
-- Install: `AM_InitializeExternalTitleDatabase(false)` → `AM_StartCiaInstall(MEDIATYPE_SD)` →
+- Install: `AM_QueryAvailableExternalTitleDatabase` (and `AM_InitializeExternalTitleDatabase(false)` only when it says
+  the SD database is missing; changed 2026-12-10, see `docs/FINDINGS.md`) → `AM_StartCiaInstall(MEDIATYPE_SD)` →
   chunked `FSFILE_Write` (every result and byte count checked) → `AM_FinishCiaInstall`;
   `AM_CancelCIAInstall` on any failure. **No delete first on a normal update** (FBI/UU delete the old title, which also
   deletes its save data). If AM refuses because the version is the same or older (3dbrew codes
@@ -103,6 +104,14 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
   is installed; title gone → Not installed; no record → Universal-DB `unique_ids` give the title ID
   when present, otherwise "Version unknown". One CIA record per repo. `state.json` stays schema 1 with an
   optional `cias` object keyed by the 16-digit lower-case title ID.
+- **Amended 2026-12-10** (user: "me dice que version unknown, a pesar de estar ya instaladas", and L
+  found nothing to install): with no record, or when AM's version differs from the record, FirmSync
+  reads the head of the release's `.cia` (64 KiB at most, held in memory, never written to the SD) and
+  `fs_cia_parse_head` gives its title ID and version. AM then decides: not installed → Not installed;
+  AM's version lower → Update available; equal → Up to date at the latest tag; higher → Up to date.
+  What a head said is cached in an optional `cia_heads` object of `state.json` (by repo; valid only for
+  the same asset, tag and `updated`), so each release's head is fetched once, not on every check. A head
+  that cannot be fetched or parsed leaves "Version unknown", as before.
 - Verified in Azahar (it emulates AM installs from homebrew) and by the user on the console;
   `docs/TESTING.md` gets the steps, with the reminder that CIAs land in the HOME menu.
 

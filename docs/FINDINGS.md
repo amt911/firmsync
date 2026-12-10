@@ -313,3 +313,19 @@ defines: such a build is never copied to a console, never packaged (`make cia` r
 - citro2d text scale 1.0 is **not** the font's pixel size for a custom font, whatever its header says ("native size"): citro2d normalises a font to a 30 px cell, so a BCFNT whose `tglp->cellHeight` is H draws at scale `H / 30` for one texel per pixel (at 1.0 the first attempt came out about 2x too big, 12 px text looked like 25 px). With that scale the measured widths are whole numbers; the cell height, not the line feed, is the divisor (line feed 12 with cell height 13 gave 43.38, not 47). *(Azahar, 2026-12-10)*
 - `romfs:` is not mounted yet when `fs_ui_init` runs (`src/main.c` calls `romfsInit()` after it): fonts loaded inside `fs_ui_init` all failed (`fopen` of `romfs:/cacert.pem` returned NULL too) and every string silently fell back to the system font, so the AFTER screenshot looked identical to BEFORE. Fonts are loaded by `fs_ui_load_fonts` after `romfsInit` succeeds. The fallback log line is the clue (the log directory must exist on the emulated SD to see it: seed `3ds/firmsync/`).
 - `tools/mutation.sh` snapshots `git ls-files`: a new file that is not at least added is missing from the snapshot, and the run stops with "the unmutated tests ... fail". `tests/test_ui_font.c` reads the Makefile from the repo root, which the snapshot has.
+
+## CIA installs: the SD title database already exists (v0.2.1, 2026-12-10)
+
+On the user's console every CIA install (FirmSync's self-update included) stopped at
+`AM_InitializeExternalTitleDatabase(false)` with `0xC8A0802D`: that call *creates* the SD `title.db`/`import.db` and fails when
+they exist, which is the normal case (FBI never calls it). Azahar returns success, so the emulator smoke never saw it. Nothing
+was written (the call comes before `AM_StartCiaInstall`). `fs_cia_install` now asks `AM_QueryAvailableExternalTitleDatabase`
+first and creates the database only when AM says it is not available; never with overwrite. Sources in `docs/RESEARCH.md` § A1.
+
+## A new optional key in state.json locks out older FirmSync versions (2026-12-10)
+
+- The state.json reader refuses unknown keys (no silent "last one wins"), so a FirmSync older than the one that added a key reads
+  a newer file as unreadable: `state_ok` false, the file is never rewritten, installs work but are not recorded. The first such
+  key after the first release is `cia_heads` (v0.2.4; `cias` was already in v0.1.0). Going back to an older version is the user's choice (self-update
+  only installs newer ones); deleting `sdmc:/3ds/firmsync/state.json` then starts the records again. Each such key is written
+  only when it has entries, so files that never needed it stay readable by old versions.

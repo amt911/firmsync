@@ -86,10 +86,11 @@ refine *how* the work is done; they never override the rules in this file. When 
   up locally and the branch is pushed **once, at the end**, after a clean container build (`.3dsx` +
   `.cia`) and the full `make test`. **Unattended mode never starts milestone 6 or 7** (the NAND
   writes) — those need the user's explicit go, in any mode.
-- **"modo pocos tokens"** (low-token mode) — the user's token quota is short (resets Wednesdays 19:00): same quality and
-  gates, fewer tokens, slower is fine. No subagents (the work and a separate self-review pass inline, same skills), terse
-  messages, no exploration beyond the user's priority, batched tool calls, long output to files (read the tail), reports only
-  at milestones. Ends on **"normal mode"**.
+- **"modo pocos tokens"** (low-token mode) — the user's token quota is short (it resets Wednesdays
+  19:00): same quality and gates, fewer tokens, slower is fine. No subagents (the work and a separate
+  self-review pass done inline, with the same skills), terse messages, no exploratory work beyond the
+  priority the user set, batched tool calls, long output to files (read the tail), progress reports
+  only at milestones. Ends on **"normal mode"**.
 
 Confirm the switch briefly when it happens.
 
@@ -128,9 +129,8 @@ A rule is edited in its document, not here and there at once — except for its 
 - **Measured build and test speed** → [docs/agents/test-build-speed.md](docs/agents/test-build-speed.md).
 - **Not applicable here — decided, written so it isn't re-litigated:** web/Compose UI workflow
   (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is native citro2d on the 3DS (style "A · Noche",
-  `src/ui.c`), not a web UI; its look is fixed by the user's mockup. The interface is English by
-  default and switchable to Spanish (`model.lang`, R or the EN/ES chip); fixed labels live in `src/core/ui_text.c`;
-  what the screens show comes from `fs_ui_build_model` (`src/core/ui_view.c`, host-tested) fed by `src/main.c` from `fs_app`.
+  `src/ui.c`), not a web UI; its look is fixed by the user's mockup. Labels: `src/core/ui_text.c` (EN/ES, R or
+  the chip); screen model: `fs_ui_build_model` (`src/core/ui_view.c`, host-tested).
   E2E with Playwright/Maestro — its place is taken by the hardware checklist.
   Deploy/Docker, endpoint permissions, file attachments, Gradle cache — no server, no Android.
 
@@ -171,7 +171,7 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **Every NAND write asks for explicit confirmation on screen**, showing the file, the destination
   and the hash.
 - **Downloads are untrusted until validated**: TLS verification always on (CA bundle in romfs;
-  `CURLOPT_SSL_VERIFYPEER = 0` never appears, even in a debug build); archives are checked for the
+  `CURLOPT_SSL_VERIFYPEER = 0` never appears, not even in a debug build); archives are checked for the
   expected files before anything is copied; an archive entry with `..`, an absolute path or a path
   outside its target folder is refused (zip slip), never "sanitized".
 - **`gm9/`: never delete, never overwrite a file the user changed** — the policy table in the spec,
@@ -184,15 +184,15 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **Milestones 6 and 7 write to NAND: the user's explicit go is required before starting each one**,
   in every mode. Before the first NAND-writing test on hardware, `docs/TESTING.md` reminds the user to
   have a **GodMode9 NAND backup** and an SD with a Luma that boots; the `dry_run` option comes first.
-- **Never claim a hardware result you didn't get from the user.** The agent cannot run the console:
-  "works on hardware" needs the user's report or `log.txt`. The emulator (Azahar) is evidence
+- **Never claim a hardware result you didn't get from the user.** The agent cannot run the console;
+  "works on hardware" needs the user's report (or their `log.txt`). The emulator (Azahar) is evidence
   for UI and navigation only — never for network, battery, or CTRNAND writes.
 
 ## 🧠 Heavy jobs run inside a memory cgroup (MANDATORY)
 
-Builds here are small, but the machine is shared with other agents and often near its RAM limit. Any
-long or parallel job (coverage, mutation, a fan-out) runs under a kernel-enforced ceiling, with the
-tool's own concurrency capped too:
+Builds here are small (a few C files), but the machine is shared with other agents and is often near
+its RAM limit. Any long or parallel job — the coverage run, mutation testing, a fan-out — runs under
+a kernel-enforced ceiling, with the tool's own concurrency capped as well:
 
 ```bash
 systemd-run --user --scope --quiet -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwapMax=0 -- <command>
@@ -202,8 +202,8 @@ systemd-run --user --scope --quiet -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwa
 does not cap the container** — rootless podman starts it under its own conmon scope, outside yours.
 `tools/dkp.sh` therefore passes `--memory` to podman itself. Check that a ceiling reaches the process
 doing the work (`cat /proc/<pid>/cgroup`), never that the wrapper said it applied one. Why this is a
-rule: an uncapped mutation run once took this 31 GB box down (power cycle needed), and its starved
-results were garbage (claude-md template, § *Heavy jobs*).
+rule: an uncapped mutation run once took this 31 GB box down hard enough to need a power cycle, and
+its starved results were inflated garbage (see the claude-md template, § *Heavy jobs*).
 
 ## Licensing & provenance
 
@@ -320,7 +320,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 
 ## Working rules
 
-- **Heavy or parallel jobs run in a memory cgroup** — see above.
+- **Heavy or parallel jobs run inside a memory cgroup** — see above; containers get their own
+  `--memory`.
 - **Use superpowers skills whenever they apply** — invoke via `Skill` before acting; process skills
   before implementation skills.
 - **Code changes in a worktree** under `/home/andres/repos/worktrees/firmsync-<topic>`, branched from

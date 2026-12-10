@@ -120,3 +120,14 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - `mkbcfnt` (devkitPro, in the pinned container `/opt/devkitpro/tools/bin`; no source read, measured): `-s` is a size in **points at 96 dpi**, a fractional value is accepted, and the em in pixels is `s * 4/3`. Measured on Noto Sans Regular: `-s 6` gives line feed 11 and advance of "A" 5; `-s 12` line feed 22 and "A" 10 (0.639 em), i.e. em 8 and 16 px, line feed about 1.362 em. FirmSync therefore bakes N px with `-s N*0.75`. *(verified: linefeed and widths read back from the generated BCFNT, 2026-12-10)*
 - Every `mkbcfnt` output is a single 1024x1024 sheet, 513-525 KB, with 9, 95, 194 or 322 glyphs alike: twelve fonts take the `.3dsx` from 386 KB to 7.7 MB (the `.cia` is 7.3 MB). `-w` takes decimal code points (also read from a list with one per line). The header's alternate glyph index is 0, i.e. the first glyph (the space when the list starts at U+0020). *(verified, 2026-12-10)*
 - citro2d: `C2D_FontGlyphIndexFromCodePoint(font, cp)` returns the font's `alterCharIndex` for a code point it has no glyph for; `C2D_FontGetInfo(font)->alterCharIndex` is that value. Used for the "has every glyph" test in `src/ui.c`.
+
+## CIA head for the status (2026-12-10)
+
+- A CIA's title ID and version are in its head: the 0x2020 header, the certificate chain, the ticket and the TMD, all before the
+  contents. The CIAs of the user's apps.ini (Anemone3DS, Checkpoint, FBI-NH, ftpd, Universal-Updater, netpass and the rest) have heads
+  of 14 580 bytes each (header, certificate, ticket and TMD sizes, aligned to 64), so FirmSync reads the first 64 KiB of the release
+  `.cia` and stops the download there (`cia_head_of` in `src/app.c`, `fs_cia_head_from_bytes` in `src/core/apps.c`). *(measured on the
+  11 CIAs of the latest releases, downloaded 2026-12-10; `fs_cia_head_from_bytes` on their first 64 KiB gives the title IDs and versions
+  in the zip-apps design)*
+- `fs_cia_parse_head` needs the whole file length (the header's section sizes must add up to it): GitHub gives the asset size;
+  for GitLab, which gives none, the Content-Length curl reports through the progress callback is used.
