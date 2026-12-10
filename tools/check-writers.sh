@@ -68,7 +68,7 @@ while IFS= read -r hit; do
     [[ -z "$hit" ]] && continue
     echo "media other than exactly MEDIATYPE_SD: $hit"
     bad=1
-done < <(grep -nHoE 'MEDIATYPE_[A-Za-z0-9_]*' "${files[@]}" | awk -F: '$3 != "MEDIATYPE_SD" {print}' || true)
+done < <(grep -nHoE '\bMEDIATYPE_[A-Za-z0-9_]*' "${files[@]}" | awk -F: '$3 != "MEDIATYPE_SD" {print}' || true)
 # Never firmware, never tickets (FirmSync adds a ticket only as part of a CIA, and never deletes one).
 while IFS= read -r hit; do
     [[ -z "$hit" ]] && continue
@@ -95,6 +95,52 @@ while IFS= read -r hit; do
     bad=1
 done < <(scan '(^|[^"A-Za-z0-9_])AM_[A-Za-z0-9_]+([[:space:]]*[^[:space:](A-Za-z0-9_]|[[:space:]]*$)' src/fsutil.c)
 
+# --- 1c. CTRNAND (milestone 6): the only archive FirmSync ever opens is the CTRNAND root, only from fsutil.c -------------
+# The whitelist of paths lives in core/ctrnand.c; this is the other half: no other archive, no other FS service, no
+# FSUSER_ call outside a short list of what the NAND safe write needs. Comments count on purpose, like MEDIATYPE_ above.
+fsuser_allowed='FSUSER_(OpenArchive|CloseArchive|OpenFile|DeleteFile|RenameFile|CreateFile|CreateDirectory|GetArchiveResource)'
+# Every FSUSER_ identifier is one of the allowed calls (so never OpenFileDirectly, the save-data and format calls, ...).
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "FSUSER_ call that FirmSync never makes (only OpenArchive/CloseArchive/OpenFile/DeleteFile/RenameFile/CreateFile/CreateDirectory/GetArchiveResource): $hit"
+    bad=1
+done < <(grep -nHoE '\bFSUSER_[A-Za-z0-9_]+' "${files[@]}" | awk -F: '$3 !~ /^'"$fsuser_allowed"'$/ {print}' || true)
+# FSUSER_ at all only in fsutil.c.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "FSUSER_ outside src/fsutil.c: $hit"
+    bad=1
+done < <(grep -nHoE '\bFSUSER_[A-Za-z0-9_]+' "${files[@]}" | awk -F: '$1 != "src/fsutil.c" {print}' || true)
+# The one archive: ARCHIVE_NAND_CTR_FS, in fsutil.c only. libarchive's ARCHIVE_OK / ARCHIVE_EOF are zip_reader.c's. Any other
+# ARCHIVE_* name (the other NAND archives, TWL, the FIRM partitions, SD, save data) is refused anywhere.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    file="${hit%%:*}"; name="${hit##*:}"
+    case "$file:$name" in
+        src/fsutil.c:ARCHIVE_NAND_CTR_FS | src/zip_reader.c:ARCHIVE_OK | src/zip_reader.c:ARCHIVE_EOF) ;;
+        *) echo "archive id other than ARCHIVE_NAND_CTR_FS (in fsutil.c): $hit"; bad=1 ;;
+    esac
+done < <(grep -nHoE '\bARCHIVE_[A-Z0-9_]+' "${files[@]}" || true)
+# The archive is opened in exactly this shape, on one line: FSUSER_OpenArchive(&var, ARCHIVE_NAND_CTR_FS, ...).
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    grep -qE '\bFSUSER_OpenArchive[[:space:]]*\([[:space:]]*&[A-Za-z_][A-Za-z0-9_]*[[:space:]]*,[[:space:]]*ARCHIVE_NAND_CTR_FS[[:space:]]*,' <<<"$hit" && continue
+    echo "FSUSER_OpenArchive not in the form (&var, ARCHIVE_NAND_CTR_FS, ...) on one line: $hit"
+    bad=1
+done < <(scan '\bFSUSER_OpenArchive[[:space:]]*\(' "${files[@]}")
+# No raw archive ids as numbers (0x567890AB, 0x1234567D..., 0x2345678x, 0x3456789x), no other FS service or session handle.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "raw archive id number or other FS service: $hit"
+    bad=1
+done < <(scan '0x(1234567|2345678|3456789|567890)[0-9A-Fa-f]*|"fs:|\bfsGetSessionHandle\b|\bFS(PXI|REG|LDR)_[A-Za-z0-9_]+' "${files[@]}")
+# Only the CTRNAND free-space query is a media type here (SYSTEM_MEDIATYPE_ is the archive-resource kind, not AM's MEDIATYPE_).
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "system media other than SYSTEM_MEDIATYPE_CTR_NAND: $hit"
+    bad=1
+done < <(grep -nHoE 'SYSTEM_MEDIATYPE_[A-Za-z0-9_]*' "${files[@]}" | awk -F: '$3 != "SYSTEM_MEDIATYPE_CTR_NAND" {print}' || true)
+
 # --- 2. Linked symbols -----------------------------------------------------------------------------
 if [[ -n "$objects" ]]; then
     command -v "$nm" >/dev/null || { echo "check-writers: $nm not found"; exit 2; }
@@ -103,7 +149,14 @@ if [[ -n "$objects" ]]; then
     for o in "${objs[@]}"; do
         base="$(basename "$o")"
         syms="$("$nm" -u "$o" | awk '{print $NF}')" || { echo "check-writers: $nm failed on $o"; exit 2; }
-        hits="$(grep -xE "($all_fns)" <<<"$syms" || true)"
+        hits="$(grep -xE "($all_fns|FSUSER_[A-Za-z0-9_]+|FSPXI_[A-Za-z0-9_]+|FSREG_[A-Za-z0-9_]+)" <<<"$syms" || true)"
+        if [[ "$base" == fsutil.o ]]; then
+            extra="$(grep -xE '(FSUSER|FSPXI|FSREG)_[A-Za-z0-9_]+' <<<"$syms" | grep -vxE "$fsuser_allowed" || true)"
+            if [[ -n "$extra" ]]; then
+                echo "fsutil.o links against FS calls FirmSync never makes: $(tr '\n' ' ' <<<"$extra")"
+                bad=1
+            fi
+        fi
         case "$base" in
             fsutil.o) ;;
             log.o)

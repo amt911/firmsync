@@ -9,7 +9,7 @@
 .SUFFIXES:
 #---------------------------------------------------------------------------------
 
-HOST_GOALS	:=	test test-% coverage mutation firmcheck venv host-clean check-writers
+HOST_GOALS	:=	test test-% coverage mutation firmcheck venv host-clean check-writers check-writers-selftest
 ifneq ($(strip $(MAKECMDGOALS)),)
 ifeq ($(filter-out $(HOST_GOALS),$(MAKECMDGOALS)),)
 FIRMSYNC_HOST_ONLY := 1
