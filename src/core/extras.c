@@ -134,7 +134,9 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
             return refuse(plan, FS_EXTRAS_BAD_PATH, shortmsg, fs_path_result_message(pr, lang));
         }
         fs_extra_item *it = &plan->items[i];
-        snprintf(it->dest, sizeof(it->dest), SD_PREFIX "%s", f->rel);
+        /* the length was checked above: SD_PREFIX + rel + ".bak.old" fits FS_PATH_MAX */
+        memcpy(it->dest, SD_PREFIX, SD_PREFIX_LEN);
+        memcpy(it->dest + SD_PREFIX_LEN, f->rel, strlen(f->rel) + 1);
         fs_extras_dest_result dr = fs_extras_dest_check(cfg, it->dest);
         if (dr != FS_EXTRAS_DEST_OK) {
             char shortmsg[sizeof(plan->error)];
@@ -179,7 +181,7 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
         memcpy(it->sha256, scan->files[i].sha256, FS_SHA256_SIZE);
         if (!exists) {
             it->action = FS_EXTRA_WRITE;
-            snprintf(it->target, sizeof(it->target), "%s", it->dest);
+            memcpy(it->target, it->dest, sizeof(it->target));
             plan->writes++;
         } else if (memcmp(have, it->sha256, FS_SHA256_SIZE) == 0) {
             it->action = FS_EXTRA_SKIP;
@@ -187,11 +189,12 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, bool fresh, const 
             plan->skipped++;
         } else if (fresh) {
             it->action = FS_EXTRA_REPLACE;
-            snprintf(it->target, sizeof(it->target), "%s", it->dest);
+            memcpy(it->target, it->dest, sizeof(it->target));
             plan->replaced++;
         } else {
             it->action = FS_EXTRA_NEW;
-            snprintf(it->target, sizeof(it->target), "%s.new", it->dest);
+            memcpy(it->target, it->dest, sizeof(it->target));
+            memcpy(it->target + strlen(it->dest), ".new", 5); /* dest is at most FS_PATH_MAX - 9 long */
             plan->conflicts++;
         }
         plan->n = i + 1;
