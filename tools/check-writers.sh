@@ -61,6 +61,18 @@ while IFS= read -r hit; do
     esac
 done < <(scan "\b($all_fns)[[:space:]]*\(" "${files[@]}")
 
+# --- 1a. The log paths log.c may open have one definition each: a second #define could point FS_LOG_PATH elsewhere --------
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    file="${hit%%:*}"
+    name="$(grep -oE 'FS_LOG_(OLD_)?PATH' <<<"${hit#*:*:}" | head -1)"
+    if [[ "$hit" != *undef* ]] && { [[ "$name" == FS_LOG_PATH && "$file" == include/log.h ]] || [[ "$name" == FS_LOG_OLD_PATH && "$file" == include/fsutil.h ]]; }; then
+        continue
+    fi
+    echo "log path redefined outside its header (FS_LOG_PATH: include/log.h, FS_LOG_OLD_PATH: include/fsutil.h): $hit"
+    bad=1
+done < <(grep -nHE '^[[:space:]]*#[[:space:]]*(define|undef)[[:space:]]+FS_LOG_(OLD_)?PATH\b' "${files[@]}" || true)
+
 # --- 1b. AM rules that hold in fsutil.c too ---------------------------------------------------------
 # No grep -v anywhere here: a line that names MEDIATYPE_SD must not excuse another name on the same line.
 # Media: exactly MEDIATYPE_SD. Never NAND, game card or any other name, in any source (comments included, on purpose).

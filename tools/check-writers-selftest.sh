@@ -66,6 +66,34 @@ done
 fresh; plant src/log.c 'static void t(void){ FILE *f = fopen(FS_LOG_PATH, "w"); (void)f; }'
 expect_fail "log.c truncates log.txt" "not allowed in log.c"
 
+# the log paths cannot be redefined to point somewhere else
+fresh; plant src/app.c '#define FS_LOG_PATH "sdmc:/boot.firm"'
+expect_fail "FS_LOG_PATH redefined in app.c" "log path redefined"
+fresh; plant src/log.c '#define FS_LOG_OLD_PATH "sdmc:/boot.firm"'
+expect_fail "FS_LOG_OLD_PATH redefined in log.c" "log path redefined"
+fresh; plant include/log.h '#undef FS_LOG_PATH'
+expect_fail "FS_LOG_PATH undefined in log.h" "log path redefined"
+fresh; plant include/fsutil.h '#define FS_LOG_PATH "sdmc:/x"'
+expect_fail "FS_LOG_PATH defined in fsutil.h" "log path redefined"
+# FS_LOG_PATH with "a" and "r" is what log.c does: it passes, alone on its line
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "a");
+    (void)f; }'
+expect_pass "log.c appends to log.txt"
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "r");
+    (void)f; }'
+expect_pass "log.c reads log.txt"
+# one call per line: a second open, or any other call, on the same line is refused
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "a"); FILE *g = fopen("sdmc:/x", "w");
+    (void)f; (void)g; }'
+expect_fail "log.c: a second fopen on the log line" "not allowed in log.c"
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "a"); remove("sdmc:/x");
+    (void)f; }'
+expect_fail "log.c: remove on the log line" "not allowed in log.c"
+
 fresh; plant src/fsutil.c 'static void t(FS_ArchiveID id){ FS_Archive a; FSUSER_OpenArchive(&a, id, fsMakePath(PATH_EMPTY, "")); }'
 expect_fail "archive id in a variable" "FSUSER_OpenArchive not in the form"
 fresh; plant src/fsutil.c 'static void t(void){ FS_Archive a; FSUSER_OpenArchive(&a,

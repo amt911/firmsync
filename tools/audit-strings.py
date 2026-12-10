@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
-"""Lists every FS_TR(lang, "en", "es") pair under src/ and src/core/ and flags the ones that break the message rules.
+"""Lists every FS_TR(lang, "en", "es") pair under src/ and include/ and flags the ones that break the message rules.
 
   tools/audit-strings.py            all error-like strings, with flags
   tools/audit-strings.py --all      every pair
-  tools/audit-strings.py --selftest   check the check itself
-  tools/audit-strings.py --check    exit 1 if a pair has different printf specifiers in EN and ES, an unbalanced
-                                    inverted question/exclamation mark in ES, or double spaces
+  tools/audit-strings.py --check    exit 1 on a hard flag or when the pairs parsed differ in number from the FS_TR( calls
+                                    found by a plain search (a call the parser cannot read is a failure, not a silence)
+  tools/audit-strings.py --selftest runs the real check over planted source trees and requires the right exit codes
 
-Flags: SPEC (EN and ES specifiers differ), LONG (> 64 chars after the %s are counted as 12: it will not fit the one-line
-message area), NOWHAT (error-like but no %s/%d/%lX: names no file and carries no code), ES? (a Spanish text with a question
-or exclamation mark opened and not closed), SPACE (a double space: layout text uses them on purpose, not a failure). It does not judge the wording: that is a human review (docs/superpowers/plans/
-2026-12-10-error-strings-audit.md).
+Hard flags: SPEC (EN and ES printf specifiers differ, compared in order, `%%` included), PCT (a lone `%` that is not `%%`),
+ES? (a Spanish question or exclamation mark opened and not closed), COUNT (parsed pairs != FS_TR( calls).
+Soft flags: LONG (over 64 characters with each specifier counted as 12: does not fit the one-line message), NOWHAT (error-like,
+no specifier and no mention of the log), SPACE (a double space: layout text does it on purpose).
+It does not judge the wording: that is a human review (docs/superpowers/plans/2026-12-10-error-strings-audit.md).
 """
-import re, sys, pathlib
+import re, sys, pathlib, tempfile, subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIT = r'"(?:[^"\\]|\\.)*"'
-PAIR = re.compile(r'FS_TR\(\s*[^,]+,\s*((?:' + LIT + r'\s*)+),\s*((?:' + LIT + r'\s*)+)\)', re.S)
-ERRWORD = re.compile(r'could not|cannot|can\'t|error|failed|refus|not (a|an|valid|found|allowed|enough)|no se pudo|falló|error|rechaz|no es|no hay|inválid|demasiado', re.I)
-SPEC = re.compile(r'%%|%(?:[-#0 +]*\d*(?:\.\d+)?)(?:l|ll|z)?[sdfuxXc]')
+# a string may be literals and upper-case macros side by side ("..." FIRMSYNC_DIR "..."); the macro text carries no specifier
+PART = r'(?:' + LIT + r'|[A-Z][A-Z0-9_]*)'
+PAIR = re.compile(r'FS_TR\(\s*[^,]+,\s*(' + PART + r'(?:\s*' + PART + r')*),\s*(' + PART + r'(?:\s*' + PART + r')*)\)', re.S)
+CALL = re.compile(r'\bFS_TR\(')
+ERRWORD = re.compile(r'could not|cannot|can\'t|error|failed|refus|not (a|an|valid|found|allowed|enough)|no se pudo|falló|rechaz|no es|no hay|inválid|demasiado', re.I)
+# one printf conversion: %%, or flags (no space flag), width / *, precision, length, conversion
+SPEC = re.compile(r'%(?:%|[-#0+]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|j|t|L)?[diouxXeEgGcsp])')
 
 
 def join(lits):
@@ -26,53 +31,90 @@ def join(lits):
 
 
 def specs(t):
-    """The specifiers in order, `%%` included: printf takes its arguments in order, so a swapped pair is a bug."""
+    """The conversions in order, `%%` included: printf takes its arguments in order, so a swapped pair is a bug."""
     return SPEC.findall(t)
 
 
-def selftest():
-    """Cases the check must flag (or not). Run with --selftest; exit 1 if the check itself is wrong."""
-    must_flag = [("%s: %d", "%d: %s"), ("%d %%", "%d"), ("100 %%", "100 %"), ("%s", "%s %s")]
-    must_pass = [("%s: %d %%", "%s: %d %%"), ("%08lX %s", "%08lX %s"), ("none", "ninguno")]
-    bad = [c for c in must_flag if specs(c[0]) == specs(c[1])] + [c for c in must_pass if specs(c[0]) != specs(c[1])]
-    for c in bad:
-        print("selftest: wrong verdict for", c, file=sys.stderr)
-    sys.exit(1 if bad else 0)
+def lone_percent(t):
+    return "%" in SPEC.sub("", t)
 
 
-def main():
-    if "--selftest" in sys.argv:
-        selftest()
-    show_all = "--all" in sys.argv
-    check = "--check" in sys.argv
+def sources(root):
+    files = sorted(list((root / "src").rglob("*.c")) + list((root / "include").rglob("*.h")))
+    return files
+
+
+def audit(root, show_all=False, check=False, out=sys.stdout, err=sys.stderr):
     bad = 0
     rows = []
-    for f in sorted(list((ROOT / "src").glob("*.c")) + list((ROOT / "src/core").glob("*.c"))):
+    calls = 0
+    for f in sources(root):
         text = f.read_text()
+        calls += sum(len(CALL.findall(line)) for line in text.split("\n") if not line.lstrip().startswith("#define"))
         for m in PAIR.finditer(text):
             en, es = join(m.group(1)), join(m.group(2))
             line = text.count("\n", 0, m.start()) + 1
             flags = []
             if specs(en) != specs(es):
                 flags.append("SPEC")
-            shown = re.sub(r'%[-\d.]*(?:l|ll|z)?[sdxXu]', "x" * 12, en)
+            if lone_percent(en) or lone_percent(es):
+                flags.append("PCT")
+            shown = SPEC.sub(lambda mm: "%" if mm.group(0) == "%%" else "x" * 12, en)
             if len(shown) > 64:
                 flags.append("LONG")
-            if ERRWORD.search(en) and not SPEC.search(en) and "log" not in en.lower():
+            if ERRWORD.search(en) and not specs(en) and "log" not in en.lower():
                 flags.append("NOWHAT")
             if (es.count("¿") != len(re.findall(r"(?<=[\w\)])\?", es))) or (es.count("¡") != es.count("!")):
                 flags.append("ES?")
             if "  " in en or "  " in es:
                 flags.append("SPACE")
-            if {"SPEC", "ES?"} & set(flags):
+            if {"SPEC", "PCT", "ES?"} & set(flags):
                 bad += 1
-            rows.append((f.relative_to(ROOT), line, flags, en, es))
+            rows.append((f.relative_to(root), line, flags, en, es))
+    if len(rows) != calls:
+        bad += 1
+        print(f"COUNT: {calls} FS_TR( calls found by search, {len(rows)} pairs parsed: a call is not in the \"en\", \"es\" literal form", file=err)
     for p, line, flags, en, es in rows:
         if show_all or (ERRWORD.search(en) or flags):
-            print(f"{p}:{line}\t{','.join(flags) or '-'}\t{en}\t{es}")
-    print(f"# {len(rows)} pairs, {bad} with a hard flag", file=sys.stderr)
-    if check and bad:
-        sys.exit(1)
+            print(f"{p}:{line}\t{','.join(flags) or '-'}\t{en}\t{es}", file=out)
+    print(f"# {len(rows)} pairs, {calls} calls, {bad} hard failures", file=err)
+    return 1 if (check and bad) else 0
 
 
-main()
+def selftest():
+    """Plants small source trees and requires the exit code the real check gives on each."""
+    cases = [
+        ("clean file", 'x = FS_TR(l, "a %s: %d", "b %s: %d");\ny = FS_TR(l, "100 %%", "100 %%");\n', 0),
+        ("swapped pair", 'x = FS_TR(l, "a %s: %d", "b %d: %s");\n', 1),
+        ("missing specifier", 'x = FS_TR(l, "a %s %d", "b %s");\n', 1),
+        ("lost %%", 'x = FS_TR(l, "%d %%", "%d %");\n', 1),
+        ("lone % in both", 'x = FS_TR(l, "100 %", "100 %");\n', 1),
+        ("unparsable FS_TR(", 'x = FS_TR(l, en_text, "b");\n', 1),
+        ("length modifier and star", 'x = FS_TR(l, "%08lX %*d %.*s", "%08lX %*d %.*s");\n', 0),
+        ("unclosed Spanish ?", 'x = FS_TR(l, "ok?", "¿ok");\n', 1),
+        ("macro between literals", 'x = FS_TR(l, "in " DIR_X ", own %s", "en " DIR_X ", propio %s");\n', 0),
+        ("a definition is not a call", '#define FS_TR(lang, en, es) ((lang) ? (es) : (en))\nx = FS_TR(l, "a", "b");\n', 0),
+    ]
+    failed = 0
+    for name, body, want in cases:
+        for sub, ext in (("src/core", "c"), ("include", "h")):  # the search covers headers and nested folders too
+            with tempfile.TemporaryDirectory() as d:
+                root = pathlib.Path(d)
+                (root / sub).mkdir(parents=True)
+                (root / sub / f"t.{ext}").write_text(body)
+                with open("/dev/null", "w") as sink:
+                    got = audit(root, check=True, out=sink, err=sink)
+                if got != want:
+                    print(f"selftest: '{name}' in {sub}: exit {got}, wanted {want}", file=sys.stderr)
+                    failed += 1
+    return 1 if failed else 0
+
+
+def main():
+    if "--selftest" in sys.argv:
+        sys.exit(selftest())
+    sys.exit(audit(ROOT, show_all="--all" in sys.argv, check="--check" in sys.argv))
+
+
+if __name__ == "__main__":
+    main()

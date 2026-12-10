@@ -121,6 +121,8 @@ ROWS = [
     ("msg-keep-end", "a shortened path keeps its end (the file name)", "src/core/msgfmt.c", "memcpy(out + head + 3, path + len - tail, tail);", "memcpy(out + head + 3, path, tail);", "test-msgfmt"),
     ("msg-old-file", "the STOPPED text names the old file (bak), not the path", "src/core/msgfmt.c", "p, t, p, b);", "p, t, p, t);", "test-msgfmt"),
     ("msg-show-once", "a long error is shown once per message, not on every action", "src/core/msgfmt.c", "&& seq != shown_seq;", "&& (seq != shown_seq || seq == shown_seq);", "test-msgfmt"),
+    ("audit-count", "an FS_TR call the parser cannot read fails the audit", "src/zip_reader.c", '"El zip no se puede abrir (libarchive %d: %s)."', 'es_text', "audit-strings"),
+    ("audit-lone-pct", "a lone % in a message fails the audit", "src/zip_reader.c", "La descarga puede estar dañada", "La descarga 100 % dañada", "audit-strings"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---
