@@ -23,11 +23,11 @@ risky cases). **This milestone writes the SD only; no CTRNAND write is enabled**
 
 ## Tasks
 
-- [ ] 1. `core/marker.c`: ready marker (tag + per-file SHA-256): build, parse, lookup. Tests: round trip, every malformed field, duplicates.
-- [ ] 2. `core/luma_install.c`: install plan from archive files + SD state + versions + config paths. Tests: each validation, write order, skip identical, nothing-to-do, version rules, second confirmation reasons, not-Luma refusal and force, missing SD `boot.firm`, marker missing/mismatch, bad destinations.
-- [ ] 3. `core/writeplan.c`: step planner for the rename dance of `fs_safe_write` (commit order and recovery) + use it in `fsutil.c`.
-- [ ] 4. `core/logrot.c` (cap decision) + `fs_log_rotate()` in `fsutil.c` (`log.txt` -> `log.old.txt`, one generation), called at start.
-- [ ] 5. Marker written as the last step of the milestone-4 unpack (and dropped before a new download); `fs_app_luma_prepare/install` in `app.c`; `state.json` records tag and hashes.
-- [ ] 6. UI: confirmation texts (core, EN/ES) and flow in `main.c` (listing, second confirmation, refusal, result).
-- [ ] 7. Docs: TESTING, README, ROADMAP 5, FINDINGS, FACTS, AGENTS.md *User decisions*.
-- [ ] 8. Gates: `make test`, `make coverage`, check-writers (source + symbols), sabotage, Azahar flow, clean `make` + `make cia`.
+- [x] 1. `core/marker.c`: ready marker (tag + per-file SHA-256): build, parse, lookup. Tests: round trip, every malformed field, duplicates.
+- [x] 2. `core/luma_install.c`: install plan from archive files + SD state + versions + config paths. Tests: each validation, write order, skip identical, nothing-to-do, version rules, second confirmation reasons, not-Luma refusal and force, missing SD `boot.firm`, marker missing/mismatch, bad destinations.
+- [x] 3. `core/writeplan.c`: step planner for the rename dance of `fs_safe_write` (commit order and recovery) + use it in `fsutil.c`.
+- [x] 4. `core/logrot.c` (cap decision) + `fs_log_rotate()` in `fsutil.c` (`log.txt` -> `log.old.txt`, one generation), called at start.
+- [x] 5. Marker written as the last step of the milestone-4 unpack (and dropped before a new download); `fs_app_luma_prepare/install` in `app.c`; `state.json` records tag and hashes.
+- [x] 6. UI: confirmation texts (core, EN/ES) and flow in `main.c` (listing, second confirmation, refusal, result).
+- [x] 7. Docs: TESTING, README, ROADMAP 5, FINDINGS, FACTS, AGENTS.md *User decisions*.
+- [x] 8. Gates: `make test`, `make coverage`, check-writers (source + symbols), sabotage, Azahar flow, clean `make` + `make cia`.
