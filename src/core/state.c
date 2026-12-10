@@ -271,6 +271,78 @@ static bool read_zip_files(const cJSON *arr, fs_state_t *st, fs_lang lang, char 
     return true;
 }
 
+/* "cia_heads": {"o/n": {"asset": "x.cia", "tag": "v1", "updated": "...", "title_id": "000400000f800100", "title_version": 2145}} */
+static bool read_cia_heads(const cJSON *obj, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
+{
+    if (!cJSON_IsObject(obj)) {
+        return fail(err, errlen, FS_TR(lang, "%s is not an object", "%s no es un objeto"), "cia_heads");
+    }
+    for (const cJSON *entry = obj->child; entry != NULL; entry = entry->next) {
+        const char *repo = entry->string;
+        fs_source_t src;
+        if (st->ncia_heads == FS_APPS_MAX) {
+            return fail(err, errlen, FS_TR(lang, "cia_heads: more than %d repos", "cia_heads: más de %d repos"), FS_APPS_MAX);
+        }
+        if (strlen(repo) >= FS_REPO_MAX || !fs_source_parse(repo, lang, &src, NULL, 0)) {
+            return fail(err, errlen, FS_TR(lang, "cia_heads: invalid repo: %s", "cia_heads: repo no válido: %s"), repo);
+        }
+        for (size_t i = 0; i < st->ncia_heads; i++) {
+            if (fs_github_repo_equal(st->cia_heads[i].repo, repo)) {
+                return fail(err, errlen, FS_TR(lang, "cia_heads: %s appears twice", "cia_heads: %s aparece dos veces"), repo);
+            }
+        }
+        if (!cJSON_IsObject(entry)) {
+            return fail(err, errlen, FS_TR(lang, "cia_heads: %s is not an object", "cia_heads: %s no es un objeto"), repo);
+        }
+        fs_cia_head_record_t *r = &st->cia_heads[st->ncia_heads];
+        strcpy(r->repo, repo);
+        bool seen_asset = false, seen_tag = false, seen_updated = false, seen_id = false, seen_ver = false;
+        for (const cJSON *item = entry->child; item != NULL; item = item->next) {
+            const char *key = item->string;
+            const char *v = cJSON_IsString(item) ? item->valuestring : NULL;
+            if (strcmp(key, "asset") == 0 && !seen_asset) {
+                seen_asset = true;
+                if (v == NULL || v[0] == '\0' || strlen(v) >= FS_ASSET_NAME_MAX) {
+                    return fail(err, errlen, FS_TR(lang, "cia_heads: %s: asset is not a file name", "cia_heads: %s: asset no es un nombre de archivo"), repo);
+                }
+                strcpy(r->asset, v);
+            } else if (strcmp(key, "tag") == 0 && !seen_tag) {
+                seen_tag = true;
+                if (v == NULL || strlen(v) >= FS_STATE_TAG_MAX) {
+                    return fail(err, errlen, FS_TR(lang, "cia_heads: %s: tag is not a short text", "cia_heads: %s: tag no es un texto corto"), repo);
+                }
+                strcpy(r->tag, v);
+            } else if (strcmp(key, "updated") == 0 && !seen_updated) {
+                seen_updated = true;
+                if (v == NULL || strlen(v) >= FS_UPDATED_MAX) {
+                    return fail(err, errlen, FS_TR(lang, "cia_heads: %s: updated is not a short text", "cia_heads: %s: updated no es un texto corto"), repo);
+                }
+                strcpy(r->updated, v);
+            } else if (strcmp(key, "title_id") == 0 && !seen_id) {
+                seen_id = true;
+                if (v == NULL || !parse_title_id(v, &r->title_id)) {
+                    return fail(err, errlen, FS_TR(lang, "cia_heads: %s: invalid title ID", "cia_heads: %s: ID de título no válido"), repo);
+                }
+            } else if (strcmp(key, "title_version") == 0 && !seen_ver) {
+                seen_ver = true;
+                if (!cJSON_IsNumber(item) || item->valuedouble < 0 || item->valuedouble > 65535 ||
+                    item->valuedouble != (double)(int)item->valuedouble) {
+                    return fail(err, errlen, FS_TR(lang, "cia_heads: %s: title_version is not a number from 0 to 65535", "cia_heads: %s: title_version no es un número de 0 a 65535"), repo);
+                }
+                r->title_version = (uint16_t)item->valuedouble;
+            } else {
+                return fail(err, errlen, FS_TR(lang, "cia_heads: %s: unknown or repeated key: %s", "cia_heads: %s: clave desconocida o repetida: %s"), repo, key);
+            }
+        }
+        const char *missing = !seen_asset ? "asset" : !seen_tag ? "tag" : !seen_id ? "title_id" : !seen_ver ? "title_version" : NULL;
+        if (missing != NULL) {
+            return fail(err, errlen, FS_TR(lang, "cia_heads: %s: %s is missing", "cia_heads: %s: falta %s"), repo, missing);
+        }
+        st->ncia_heads++;
+    }
+    return true;
+}
+
 /* "cias": {"000400000f800100": {"repo": "o/n", "tag": "v1", "title_version": 2145, "updated": "..."}, ...} */
 static bool read_cias(const cJSON *obj, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
 {
@@ -347,7 +419,7 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
     if (!cJSON_IsObject(root)) {
         return fail(err, errlen, "%s", FS_TR(lang, "state.json is not a JSON object", "state.json no es un objeto JSON"));
     }
-    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false, seen_zip = false;
+    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false, seen_zip = false, seen_heads = false;
     for (const cJSON *item = root->child; item != NULL; item = item->next) {
         const char *key = item->string;
         if (strcmp(key, "schema") == 0 && !seen_schema) {
@@ -374,6 +446,11 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
         } else if (strcmp(key, "cias") == 0 && !seen_cias) {
             seen_cias = true;
             if (!read_cias(item, st, lang, err, errlen)) {
+                return false;
+            }
+        } else if (strcmp(key, "cia_heads") == 0 && !seen_heads) {
+            seen_heads = true;
+            if (!read_cia_heads(item, st, lang, err, errlen)) {
                 return false;
             }
         } else if (strcmp(key, "zip_files") == 0 && !seen_zip) {
@@ -485,6 +562,20 @@ char *fs_state_serialize(const fs_state_t *st)
                  cJSON_AddStringToObject(entry, "sha256", hex) != NULL && cJSON_AddStringToObject(entry, "tag", r->tag) != NULL &&
                  (r->updated[0] == '\0' || cJSON_AddStringToObject(entry, "updated", r->updated) != NULL);
         }
+    }
+
+    cJSON *heads = ok && st->ncia_heads > 0 ? cJSON_AddObjectToObject(root, "cia_heads") : NULL; /* absent when empty */
+    ok = ok && (st->ncia_heads == 0 || heads != NULL);
+    for (size_t i = 0; ok && i < st->ncia_heads; i++) {
+        const fs_cia_head_record_t *r = &st->cia_heads[i];
+        char hex[17];
+        fs_cia_title_hex(r->title_id, hex);
+        cJSON *entry = cJSON_AddObjectToObject(heads, r->repo);
+        ok = entry != NULL && cJSON_AddStringToObject(entry, "asset", r->asset) != NULL &&
+             cJSON_AddStringToObject(entry, "tag", r->tag) != NULL &&
+             (r->updated[0] == '\0' || cJSON_AddStringToObject(entry, "updated", r->updated) != NULL) &&
+             cJSON_AddStringToObject(entry, "title_id", hex) != NULL &&
+             cJSON_AddNumberToObject(entry, "title_version", r->title_version) != NULL;
     }
 
     char *text = ok ? cJSON_Print(root) : NULL;
@@ -773,6 +864,76 @@ void fs_state_prune_zip(fs_state_t *st, const fs_config_t *cfg)
         memset(&st->zip[i], 0, sizeof(st->zip[i]));
     }
     st->nzip = kept;
+}
+
+const fs_cia_head_record_t *fs_state_find_cia_head(const fs_state_t *st, const char *repo, const char *asset, const char *tag,
+                                                   const char *updated)
+{
+    if (updated == NULL) {
+        updated = "";
+    }
+    for (size_t i = 0; i < st->ncia_heads; i++) {
+        const fs_cia_head_record_t *r = &st->cia_heads[i];
+        if (fs_github_repo_equal(r->repo, repo)) {
+            bool same = strcmp(r->asset, asset) == 0 && strcmp(r->tag, tag) == 0 && strcmp(r->updated, updated) == 0;
+            return same ? r : NULL;
+        }
+    }
+    return NULL;
+}
+
+bool fs_state_set_cia_head(fs_state_t *st, const char *repo, const char *asset, const char *tag, const char *updated,
+                           uint64_t title_id, uint16_t title_version)
+{
+    fs_source_t src;
+    if (updated == NULL) {
+        updated = "";
+    }
+    if (strlen(repo) >= FS_REPO_MAX || !fs_source_parse(repo, FS_LANG_EN, &src, NULL, 0) || asset[0] == '\0' ||
+        strlen(asset) >= FS_ASSET_NAME_MAX || strlen(tag) >= FS_STATE_TAG_MAX || strlen(updated) >= FS_UPDATED_MAX) {
+        return false;
+    }
+    fs_cia_head_record_t *r = NULL;
+    for (size_t i = 0; i < st->ncia_heads && r == NULL; i++) {
+        if (fs_github_repo_equal(st->cia_heads[i].repo, repo)) {
+            r = &st->cia_heads[i];
+        }
+    }
+    if (r == NULL) {
+        if (st->ncia_heads == FS_APPS_MAX) {
+            return false;
+        }
+        r = &st->cia_heads[st->ncia_heads++];
+    }
+    memset(r, 0, sizeof(*r));
+    strcpy(r->repo, repo);
+    strcpy(r->asset, asset);
+    strcpy(r->tag, tag);
+    strcpy(r->updated, updated);
+    r->title_id = title_id;
+    r->title_version = title_version;
+    return true;
+}
+
+void fs_state_prune_cia_heads(fs_state_t *st, const fs_config_t *cfg)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < st->ncia_heads; i++) {
+        bool named = false;
+        for (size_t j = 0; j < cfg->napps && !named; j++) {
+            named = cfg->apps[j].format != FS_APP_FMT_3DSX && fs_github_repo_equal(st->cia_heads[i].repo, cfg->apps[j].repo);
+        }
+        if (named) {
+            if (kept != i) {
+                st->cia_heads[kept] = st->cia_heads[i];
+            }
+            kept++;
+        }
+    }
+    for (size_t i = kept; i < st->ncia_heads; i++) {
+        memset(&st->cia_heads[i], 0, sizeof(st->cia_heads[i]));
+    }
+    st->ncia_heads = kept;
 }
 
 void fs_state_prune_cias(fs_state_t *st, const fs_config_t *cfg)

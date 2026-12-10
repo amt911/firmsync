@@ -119,3 +119,14 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Entry format: one JSON in `source/apps/` with `github` (user/repo), `systems`, `categories`, `image`, `icon` required; the rest comes from the GitHub API through their `generate.py`. *(source: https://github.com/Universal-Team/db README.md "The JSON files in `source/apps`..."; https://github.com/Universal-Team/db/blob/master/generate.py, `title`/`author`/`description`/`license` read from the API at lines ~263-295)*
 - Rules: hardware test required ("testing only on emulators such as Azahar is insufficient"); LLM content must be declared, "minor" only with no LLM-attributed commits and text-only content; LLM-written PR or issue text and LLM-generated assets for Universal-DB itself are prohibited. *(source: https://github.com/Universal-Team/db/blob/master/CONTRIBUTING.md, "Rules" 6-7, "What is minor", "LLM/AI Agent Policy")*
 - FirmSync values: `unique_ids` 1006871 = `APP_UNIQUE_ID 0xF5D17` (Makefile); icon 48x48 and banner 256x128 under `resources/`. The entry is in `docs/universal-db/`; **not submitted**. The field `llm_generation` with values `"no"`, `"minor"` and `"yes"` was read on 2026-12-10 in current entries of https://github.com/Universal-Team/db (master): `source/apps/universal-updater.json:14` (`"no"`, with `unique_ids` at lines 11-13, `github` at 15), `source/apps/3dbbs.json:9` and `source/apps/3ds-alarming-clock.json:12` (`"yes"`); among the first 120 entries 22+1 are `"yes"`, 6 `"minor"`, 12 `"no"`. `generate.py` does not read it.
+
+## CIA head for the status (2026-12-10)
+
+- A CIA's title ID and version are in its head: the 0x2020 header, the certificate chain, the ticket and the TMD, all before the
+  contents. The CIAs of the user's apps.ini (Anemone3DS, Checkpoint, FBI-NH, ftpd, Universal-Updater, netpass and the rest) have heads
+  of 14 580 bytes each (header, certificate, ticket and TMD sizes, aligned to 64), so FirmSync reads the first 64 KiB of the release
+  `.cia` and stops the download there (`cia_head_of` in `src/app.c`, `fs_cia_head_from_bytes` in `src/core/apps.c`). *(measured on the
+  11 CIAs of the latest releases, downloaded 2026-12-10; `fs_cia_head_from_bytes` on their first 64 KiB gives the title IDs and versions
+  in the zip-apps design)*
+- `fs_cia_parse_head` needs the whole file length (the header's section sizes must add up to it): GitHub gives the asset size;
+  for GitLab, which gives none, the Content-Length curl reports through the progress callback is used.

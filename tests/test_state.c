@@ -442,6 +442,127 @@ static void test_cias(void)
     CHECK_EQ_INT(st.cias[2].title_id, 0); /* the freed slot is zeroed */
 }
 
+/* "cia_heads": what the head of a release's .cia said (title ID and version), so it is fetched once per release, not on
+ * every check. Valid only for the same repo, asset, tag and `updated`. */
+static void test_cia_heads(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    CHECK_EQ_INT(st.ncia_heads, 0);
+    CHECK(fs_state_find_cia_head(&st, "a/b", "x.cia", "v1", "") == NULL);
+    CHECK(fs_state_set_cia_head(&st, "a/b", "x.cia", "v1", NULL, 0x000400000F800100ull, 2145)); /* NULL = "" */
+    CHECK(fs_state_set_cia_head(&st, "https://db.universal-team.net/3ds/checkpoint", "Checkpoint.cia", "v5.3.0", "2026-01-01T00:00:00Z",
+                                0x000400000BCFFF00ull, 5168));
+    CHECK_EQ_INT(st.ncia_heads, 2);
+    const fs_cia_head_record_t *h = fs_state_find_cia_head(&st, "A/B", "x.cia", "v1", NULL); /* repo without case; NULL = "" */
+    CHECK(h != NULL);
+    CHECK(h->title_id == 0x000400000F800100ull);
+    CHECK_EQ_INT(h->title_version, 2145);
+    /* another asset, tag or date: not this release */
+    CHECK(fs_state_find_cia_head(&st, "a/b", "y.cia", "v1", "") == NULL);
+    CHECK(fs_state_find_cia_head(&st, "a/b", "X.cia", "v1", "") == NULL);
+    CHECK(fs_state_find_cia_head(&st, "a/b", "x.cia", "v2", "") == NULL);
+    CHECK(fs_state_find_cia_head(&st, "a/b", "x.cia", "v1", "2026-01-01T00:00:00Z") == NULL);
+    CHECK(fs_state_find_cia_head(&st, "c/d", "x.cia", "v1", "") == NULL);
+    /* one per repo: a new release replaces it */
+    CHECK(fs_state_set_cia_head(&st, "a/B", "x.cia", "v2", "", 0x000400000F800100ull, 2146));
+    CHECK_EQ_INT(st.ncia_heads, 2);
+    CHECK(fs_state_find_cia_head(&st, "a/b", "x.cia", "v1", "") == NULL);
+    CHECK_EQ_INT(fs_state_find_cia_head(&st, "a/b", "x.cia", "v2", "")->title_version, 2146);
+
+    char *json = fs_state_serialize(&st);
+    CHECK(json != NULL);
+    CHECK(strstr(json, "\"cia_heads\"") != NULL);
+    CHECK(strstr(json, "\"title_id\":\t\"000400000f800100\"") != NULL);
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.ncia_heads, 2);
+    h = fs_state_find_cia_head(&back, "https://db.universal-team.net/3ds/checkpoint", "Checkpoint.cia", "v5.3.0", "2026-01-01T00:00:00Z");
+    CHECK(h != NULL);
+    CHECK(h->title_id == 0x000400000BCFFF00ull);
+    CHECK_EQ_INT(h->title_version, 5168);
+    CHECK(fs_state_find_cia_head(&back, "a/b", "x.cia", "v2", "") != NULL);
+    free(json);
+
+    /* none: the key is not written (older FirmSync versions load the file) */
+    fs_state_init(&st);
+    json = fs_state_serialize(&st);
+    CHECK(strstr(json, "cia_heads") == NULL);
+    free(json);
+
+    static const char *const bad[] = {
+        "{\"schema\":1,\"cia_heads\":[]}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":5}}",
+        "{\"schema\":1,\"cia_heads\":{\"https://example.com/a\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"title_id\":\"000400000f800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\"}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"F800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000F800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":5,\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":65536}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1.5}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1,\"x\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"asset\":\"y.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1,\"updated\":5}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"0123456789012345678901234567890123\",\"title_id\":\"000400000f800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{\"a/b\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1},\"A/B\":{\"asset\":\"x.cia\",\"tag\":\"v\",\"title_id\":\"000400000f800100\",\"title_version\":1}}}",
+        "{\"schema\":1,\"cia_heads\":{},\"cia_heads\":{}}",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        back.ncia_heads = 7;
+        if (fs_state_parse(bad[i], FS_LANG_EN, &back, err, sizeof(err))) {
+            fprintf(stderr, "  accepted: %s\n", bad[i]);
+        }
+        CHECK(!fs_state_parse(bad[i], FS_LANG_EN, &back, err, sizeof(err)));
+        CHECK_EQ_INT(back.ncia_heads, 0);
+    }
+    /* setters refuse what would not load back */
+    fs_state_init(&st);
+    CHECK(!fs_state_set_cia_head(&st, "https://example.com/a", "x.cia", "v", "", 1, 1));
+    CHECK(!fs_state_set_cia_head(&st, "a/b", "", "v", "", 1, 1));
+    CHECK(!fs_state_set_cia_head(&st, "a/b", "x.cia", "0123456789012345678901234567890123", "", 1, 1));
+    CHECK(!fs_state_set_cia_head(&st, "a/b", "x.cia", "v", "0123456789012345678901234567890123456789", 1, 1));
+    char longname[FS_ASSET_NAME_MAX + 1];
+    memset(longname, 'a', FS_ASSET_NAME_MAX);
+    longname[FS_ASSET_NAME_MAX] = '\0';
+    CHECK(!fs_state_set_cia_head(&st, "a/b", longname, "v", "", 1, 1));
+    longname[FS_ASSET_NAME_MAX - 1] = '\0';
+    CHECK(fs_state_set_cia_head(&st, "a/b", longname, "v", "", 1, 1)); /* the longest name that fits */
+    fs_state_init(&st);
+    for (int i = 0; i < FS_APPS_MAX; i++) {
+        char repo[16];
+        snprintf(repo, sizeof(repo), "a/r%d", i);
+        CHECK(fs_state_set_cia_head(&st, repo, "x.cia", "v", "", 1, 1));
+    }
+    CHECK(!fs_state_set_cia_head(&st, "a/new", "x.cia", "v", "", 1, 1)); /* full */
+    CHECK(fs_state_set_cia_head(&st, "a/r0", "x.cia", "v2", "", 1, 2));  /* but a replacement still works */
+    CHECK_EQ_INT(st.ncia_heads, FS_APPS_MAX);
+
+    /* prune: kept only for an app that installs CIAs, by repo */
+    static fs_config_t cfg;
+    fs_config_defaults(&cfg);
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia_head(&st, "a/b", "x.cia", "v", "", 1, 1));
+    CHECK(fs_state_set_cia_head(&st, "c/d", "x.cia", "v", "", 2, 1));
+    CHECK(fs_state_set_cia_head(&st, "e/f", "x.cia", "v", "", 3, 1));
+    cfg.napps = 3;
+    strcpy(cfg.apps[0].repo, "A/B");
+    cfg.apps[0].format = FS_APP_FMT_CIA;
+    strcpy(cfg.apps[1].repo, "c/d");
+    cfg.apps[1].format = FS_APP_FMT_3DSX;
+    strcpy(cfg.apps[2].repo, "e/f");
+    cfg.apps[2].format = FS_APP_FMT_BOTH;
+    fs_state_prune_cia_heads(&st, &cfg);
+    CHECK_EQ_INT(st.ncia_heads, 2);
+    CHECK(fs_state_find_cia_head(&st, "a/b", "x.cia", "v", "") != NULL);
+    CHECK(fs_state_find_cia_head(&st, "c/d", "x.cia", "v", "") == NULL);
+    CHECK(fs_state_find_cia_head(&st, "e/f", "x.cia", "v", "") != NULL);
+    CHECK(st.cia_heads[2].title_id == 0); /* the freed slot is zeroed */
+}
+
 static void test_ctrnand_files(void)
 {
     fs_component_state_t c;
@@ -608,6 +729,7 @@ int main(void)
     test_prune_apps();
     test_app_rejects();
     test_cias();
+    test_cia_heads();
     test_ctrnand_files();
     test_gm9_and_ctrnand_share_state();
     test_gm9_aux();
