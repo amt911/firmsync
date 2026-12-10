@@ -215,7 +215,7 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
 {
     const fs_release_t *r = &app->self.check.release;
     const char *dest = app->self_argv0;
-    char err[240] = "";
+    char err[384] = "";
     fs_config_error_t derr = {0, ""};
     if (!fs_config_check_self_destination(&app->cfg, dest, app->lang, &derr)) { /* a second look, right before writing */
         return failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), derr.message);
@@ -265,7 +265,7 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
 static bool update_cia(fs_app *app, fs_net_progress progress, void *ctx)
 {
     const fs_release_t *r = &app->self.check.release;
-    char err[260] = "";
+    char err[384] = "";
     sink_t sink;
     sink.w = fs_chunk_open(SELF_TMP_CIA, app->lang, err, sizeof(err));
     if (sink.w == NULL) {

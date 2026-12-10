@@ -43,7 +43,7 @@ typedef struct {
     bool checked;
     fs_release_t latest;
     fs_comp_status status;
-    char error[200];
+    char error[384];
     char tmp_dir[FS_PATH_MAX]; /* where the last download was unpacked */
     int files;                 /* files written there */
 } fs_comp;
@@ -61,7 +61,7 @@ typedef struct {
     bool has_3dsx, has_cia;           /* the app's format wants it and the release has it */
     fs_part_status part3, part_cia;   /* status of each format */
     fs_app_status status;             /* valid when checked: the two combined */
-    char error[200];
+    char error[384];
     /* a CIA downloaded to tmp/ and validated, waiting for the confirmation and the install */
     bool cia_ready;
     bool cia_needs_reinstall;         /* AM refused: same or older version; the user decides */
@@ -96,7 +96,7 @@ typedef struct {
     bool checked;      /* GitHub answered for FirmSync's repository this run */
     bool romfs_lost;   /* romfs did not reopen after the write over the running .3dsx: restart FirmSync */
     char romfs_error[160];
-    char error[200];   /* the check failed: why */
+    char error[384];   /* the check failed: why */
     fs_self_check check;
     bool installed;    /* an update was installed during this run: restart FirmSync */
 } fs_self_rt;
@@ -115,7 +115,7 @@ typedef struct {
     fs_lang lang; /* interface language: config.ini [general] language, English by default */
     fs_config_t cfg;
     bool cfg_ok;
-    char cfg_error[288];
+    char cfg_error[448];
     bool luma_running;
     fs_version_t running;
     fs_comp comps[2]; /* [0] Luma3DS, [1] GodMode9 */
