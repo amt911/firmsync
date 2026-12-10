@@ -1,0 +1,5 @@
+untilframe 120
+clickuntil 563 552 v13.5,  @120
+clickuntil 716 552 plan verdict @120
+pause 2
+shot E-refused-en

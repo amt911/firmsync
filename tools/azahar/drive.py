@@ -9,6 +9,9 @@ steps (one per line, '#' starts a comment):
   shot NAME                  screenshot of the whole screen to OUTDIR/NAME.png
   until TEXT [TIMEOUT_S]     wait until log.txt has a line containing TEXT (default timeout 300); fails the run when it
                              never shows up. Polling, never a fixed sleep.
+  clickuntil X Y TEXT [@S]   click, then wait for the log line; a click the emulator dropped (it does, under load) is
+                             repeated every 12 s until the line shows or the timeout (default 120) ends. Only for
+                             steps that are safe to repeat (never a confirmation's Yes).
   untilframe [TIMEOUT_S]     wait until the emulator window shows something other than black, then 3 s more (input before that is lost)
   untilfile PATH [TIMEOUT_S] the same for a file that must exist
   pause SECONDS              a short fixed pause (a key repeat, an animation); not for waiting on the program
@@ -77,6 +80,19 @@ for ln in open(STEPS).read().splitlines():
             text, t = rest.rsplit(" @", 1)
             timeout = float(t)
         poll(lambda: log_has(text), timeout, f"log line '{text}'")
+    elif p[0] == "clickuntil":
+        x, y = int(p[1]), int(p[2])
+        text, timeout = line.split(None, 3)[3], 120.0
+        if " @" in text:
+            text, t = text.rsplit(" @", 1)
+            timeout = float(t)
+        end = time.time() + timeout
+        while True:
+            click(x, y)
+            if any(log_has(text) or time.sleep(0.5) for _ in range(24)):
+                break
+            if time.time() > end:
+                poll(lambda: False, 0, f"log line '{text}' after clicking")
     elif p[0] == "untilframe":
         poll(frame_drawn, float(p[1]) if len(p) > 1 else 300, "the first frame")
         time.sleep(3)  # the emulator drops input for a moment after the first frame (measured: a click at once is lost)

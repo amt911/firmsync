@@ -625,11 +625,15 @@ int fs_ui_build_luma_confirm(fs_lang lang, const fs_ui_luma_confirm *c, char *ti
     char tmp[512], nv[24], sv[24], rv[24];
     int k = 0;
     version_or_none(lang, p->have_new, &p->new_version, nv, sizeof(nv));
-    snprintf(tmp, sizeof(tmp), p->not_luma_forced ? FS_TR(lang, "Replace the boot.firm with Luma3DS %s?", "¿Reemplazar el boot.firm por Luma3DS %s?")
-                                                   : FS_TR(lang, "Install Luma3DS %s on the SD?", "¿Instalar Luma3DS %s en la SD?"),
+    snprintf(tmp, sizeof(tmp), p->not_luma_forced ? FS_TR(lang, "Replace boot.firm with %s?", "¿Reemplazar boot.firm por %s?")
+                                                   : FS_TR(lang, "Install Luma3DS %s?", "¿Instalar Luma3DS %s?"),
              nv);
     fs_ui_sanitize(tmp, title, tcap);
-    version_or_none(lang, c->have_sd, &c->sd, sv, sizeof(sv));
+    if (!c->have_sd && p->n > 0 && p->steps[p->n - 1].old_exists) {
+        snprintf(sv, sizeof(sv), "%s", FS_TR(lang, "not Luma", "no es Luma")); /* a boot.firm that is not Luma3DS */
+    } else {
+        version_or_none(lang, c->have_sd, &c->sd, sv, sizeof(sv));
+    }
     version_or_none(lang, c->have_running, &c->running, rv, sizeof(rv));
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "On the SD: %s. Running: %s. New: %s.", "En la SD: %s. En marcha: %s. Nueva: %s."), sv, rv, nv);
     fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
@@ -648,7 +652,7 @@ int fs_ui_build_luma_confirm(fs_lang lang, const fs_ui_luma_confirm *c, char *ti
         fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     }
     if (p->not_luma_forced) {
-        fs_ui_sanitize(FS_TR(lang, "The boot.firm on the SD is NOT Luma3DS; its copy is kept as .bak", "El boot.firm de la SD NO es Luma3DS; su copia queda como .bak"), lines[k++],
+        fs_ui_sanitize(FS_TR(lang, "The SD boot.firm is NOT Luma3DS; kept as .bak", "El boot.firm de la SD NO es Luma3DS; queda como .bak"), lines[k++],
                        FS_UI_CONFIRM_LINE_MAX);
     } else if (p->sd_firm_missing) {
         fs_ui_sanitize(FS_TR(lang, "No boot.firm on the SD yet: this adds one (boot.firm last)", "Aún no hay boot.firm en la SD: esto añade uno (boot.firm el último)"), lines[k++],

@@ -32,7 +32,7 @@ static void test_confirm(void)
     fs_luma_plan p = plan3(false, true, false);
     fs_ui_luma_confirm c = {&p, true, {13, 4, 0, 2}, true, {13, 4, 0, 2}, false};
     int n = fs_ui_build_luma_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
-    CHECK_EQ_STR(title, "Install Luma3DS v13.5 on the SD?");
+    CHECK_EQ_STR(title, "Install Luma3DS v13.5?");
     CHECK_EQ_INT(n, 5);
     CHECK_EQ_STR(lines[0], "On the SD: v13.4. Running: v13.4. New: v13.5.");
     CHECK_EQ_STR(lines[1], "sdmc:/boot.3dsx: a0a0a0a0 -> b0b0b0b0");
@@ -47,7 +47,7 @@ static void test_confirm(void)
     CHECK(strstr(lines[1], "same file (b0b0b0b0), skipped") != NULL);
     CHECK_EQ_STR(lines[5], "Dry run: checked, nothing is written");
     n = fs_ui_build_luma_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
-    CHECK_EQ_STR(title, "¿Instalar Luma3DS v13.5 en la SD?");
+    CHECK_EQ_STR(title, "¿Instalar Luma3DS v13.5?");
     CHECK(strstr(lines[0], "En la SD: v13.4") != NULL);
     CHECK(strstr(lines[5], "Simulacro") != NULL);
     /* fresh: no SD file, nothing running */
@@ -60,9 +60,11 @@ static void test_confirm(void)
     CHECK_EQ_INT(n, 5);
     /* forced over a non-Luma boot.firm */
     p = plan3(false, true, true);
+    c.have_sd = false; /* the SD file exists (old hashes) but is not Luma */
     n = fs_ui_build_luma_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
-    CHECK_EQ_STR(title, "Replace the boot.firm with Luma3DS v13.5?");
+    CHECK_EQ_STR(title, "Replace boot.firm with v13.5?");
     CHECK(strstr(lines[4], "NOT Luma3DS") != NULL);
+    CHECK_EQ_STR(lines[0], "On the SD: not Luma. Running: v13.4. New: v13.5.");
     n = fs_ui_build_luma_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
     CHECK(strstr(lines[4], "NO es Luma3DS") != NULL);
     /* every line fits the buffer even with a long destination */
