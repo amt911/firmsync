@@ -957,25 +957,17 @@ bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const
                            : it->action == FS_EXTRA_REPLACE ? FS_TR(lang, "replaced", "reemplazado")
                                                             : FS_TR(lang, "written", "escrito");
         snprintf(res->failed_file, sizeof(res->failed_file), "%s", it->dest);
-        /* The rules once more, right before this write. */
-        fs_extras_dest_result dr = fs_extras_dest_check(cfg, state, it->dest);
-        if (dr != FS_EXTRAS_DEST_OK) {
-            snprintf(err, errlen, FS_TR(lang, "Extras: %s is not allowed (%s).", "Extras: %s no está permitido (%s)."), it->dest, fs_extras_dest_message(dr, lang));
-            res->failed++;
-            log_not_copied(app_name, plan, i, lang);
-            return false;
-        }
-        /* And what is on the SD must still be what the plan saw: never replace bytes it did not plan for. */
-        fs_extras_disk_info dnow = {0}, tnow = {0};
-        if (!fs_extras_disk_state(it->dest, true, &dnow, NULL) || dnow.is_dir ||
-            (it->action == FS_EXTRA_NEW && (!fs_extras_disk_state(it->target, true, &tnow, NULL) || tnow.is_dir))) {
-            snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), it->dest);
-            res->failed++;
-            log_not_copied(app_name, plan, i, lang);
-            return false;
-        }
-        if (fs_extras_state_changed(it, dnow.exists, dnow.sha256, tnow.exists, tnow.sha256)) {
-            snprintf(err, errlen, FS_TR(lang, "Extras: %s changed since the plan; left alone.", "Extras: %s cambió desde el plan; no se toca."), it->dest);
+        /* The rules once more, right before this write, and the SD must still be what the plan saw. */
+        fs_extras_dest_result dr = FS_EXTRAS_DEST_OK;
+        fs_extras_pre_result pre = fs_extras_prewrite(cfg, state, it, fs_extras_disk_state, NULL, &dr);
+        if (pre != FS_EXTRAS_PRE_OK) {
+            if (pre == FS_EXTRAS_PRE_FORBIDDEN) {
+                snprintf(err, errlen, FS_TR(lang, "Extras: %s is not allowed (%s).", "Extras: %s no está permitido (%s)."), it->dest, fs_extras_dest_message(dr, lang));
+            } else if (pre == FS_EXTRAS_PRE_UNREADABLE) {
+                snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), it->dest);
+            } else {
+                snprintf(err, errlen, FS_TR(lang, "Extras: %s changed since the plan; left alone.", "Extras: %s cambió desde el plan; no se toca."), it->dest);
+            }
             res->failed++;
             log_not_copied(app_name, plan, i, lang);
             return false;

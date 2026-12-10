@@ -131,6 +131,18 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
 bool fs_extras_state_changed(const fs_extra_item *it, bool dest_exists, const uint8_t dest_sha[FS_SHA256_SIZE], bool target_exists,
                              const uint8_t target_sha[FS_SHA256_SIZE]);
 
+typedef enum {
+    FS_EXTRAS_PRE_OK = 0,
+    FS_EXTRAS_PRE_FORBIDDEN,  /* the destination rules refuse it (*why says which) */
+    FS_EXTRAS_PRE_UNREADABLE, /* the SD could not be read there, or a folder is where a file goes */
+    FS_EXTRAS_PRE_CHANGED,    /* the SD is not what the plan saw */
+} fs_extras_pre_result;
+
+/* The check made again right before each write of a plan item: fs_extras_dest_check, then the SD (read through `disk`) must
+ * still be what the plan saw (fs_extras_state_changed). One rule for the extras and for zip apps. */
+fs_extras_pre_result fs_extras_prewrite(const fs_config_t *cfg, const fs_state_t *st, const fs_extra_item *it, fs_extras_disk_fn disk, void *ctx,
+                                        fs_extras_dest_result *why);
+
 /* Files that would be written (everything but skips). */
 size_t fs_extras_to_write(const fs_extras_plan *plan);
 
