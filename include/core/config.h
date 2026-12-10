@@ -83,9 +83,10 @@ bool fs_config_parse(const char *text, size_t len, fs_lang lang, fs_config_t *cf
  * inside gm9_folder_path or sdmc:/3ds/firmsync/): used on load and again right before an install. */
 bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang lang, fs_config_error_t *err);
 
-/* Where FirmSync may replace itself: the file it runs from (argv[0]) must be a .3dsx under sdmc:/3ds/ that is not
- * FirmSync's own folder, not inside gm9_folder_path and not a file Luma or GodMode9 own. The one writer of the running
- * binary is the self-update; the apps list never passes this check (fs_app_is_running_binary still blocks it there). */
+/* Where FirmSync may replace itself: the file it runs from (argv[0]) must be a .3dsx under sdmc:/3ds/, not inside
+ * gm9_folder_path and not a file Luma or GodMode9 own. Inside FirmSync's own folder (sdmc:/3ds/firmsync/) only a direct
+ * child is allowed (the HBL layout, sdmc:/3ds/firmsync/FirmSync.3dsx); tmp/, extras/ and the rest never. The one writer
+ * of the running binary is the self-update; the apps list never passes this check (fs_app_is_running_binary blocks it). */
 bool fs_config_check_self_destination(const fs_config_t *cfg, const char *path, fs_lang lang, fs_config_error_t *err);
 
 bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err);

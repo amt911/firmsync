@@ -372,7 +372,11 @@ bool fs_config_check_self_destination(const fs_config_t *cfg, const char *path, 
     if (!fs_path_has_suffix(path, ".3dsx") || !fs_path_inside(path, "sdmc:/3ds")) {
         return fail(err, 0, FS_TR(lang, "FirmSync runs from %s: self-update replaces only a .3dsx under sdmc:/3ds/", "FirmSync se ejecuta desde %s: la autoactualización solo reemplaza un .3dsx dentro de sdmc:/3ds/"), path);
     }
-    if (inside_folder(path, FIRMSYNC_DIR) || inside_folder(path, cfg->gm9.gm9_folder_path)) {
+    /* The HBL layout puts FirmSync.3dsx next to its own data (sdmc:/3ds/firmsync/): a direct child is fine, anything
+     * deeper (tmp/, extras/, fake-self/) is a folder FirmSync keeps other files in. */
+    bool in_own = inside_folder(path, FIRMSYNC_DIR);
+    bool direct_child = in_own && strchr(path + strlen(FIRMSYNC_DIR) + 1, '/') == NULL;
+    if ((in_own && !direct_child) || inside_folder(path, cfg->gm9.gm9_folder_path)) {
         return fail(err, 0, FS_TR(lang, "FirmSync runs from %s, a folder self-update never writes to", "FirmSync se ejecuta desde %s, una carpeta donde la autoactualización nunca escribe"), path);
     }
     named_file files[NFILES];

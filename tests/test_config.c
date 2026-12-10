@@ -809,10 +809,16 @@ static void test_self_destination(void)
     CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/FirmSync.3dsx", FS_LANG_EN, &e));
     CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/Tools/FirmSync.3dsx", FS_LANG_EN, &e));
     CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/firmsync.3DSX", FS_LANG_EN, &e)); /* FAT: case does not matter */
+    /* the HBL layout: a .3dsx that is a direct child of FirmSync's own folder, whatever the case of the folder */
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/FirmSync/FirmSync.3dsx", FS_LANG_EN, &e));
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/firmsync/firmsync.3dsx", FS_LANG_EN, &e));
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/FIRMSYNC/App.3DSX", FS_LANG_EN, &e));
     /* refused: nothing known, not the SD, not a .3dsx, not under 3ds/, FirmSync's folder, gm9/, a file Luma owns */
     static const char *const bad[] = {
         NULL, "", "sdmc:/3ds/FirmSync.cia", "sdmc:/3ds/FirmSync", "sdmc:/3ds/FirmSync.3dsx.bak", "sdmc:/boot.3dsx",
-        "sdmc:/FirmSync.3dsx", "sdmc:/3ds", "sdmc:/3ds/", "sdmc:/3ds/firmsync/FirmSync.3dsx", "sdmc:/3ds/FIRMSYNC/tmp/x.3dsx",
+        "sdmc:/FirmSync.3dsx", "sdmc:/3ds", "sdmc:/3ds/", "sdmc:/3ds/FIRMSYNC/tmp/x.3dsx",
+        "sdmc:/3ds/firmsync/tmp/FirmSync.3dsx", "sdmc:/3ds/firmsync/extras/FirmSync.3dsx", "sdmc:/3ds/firmsync/fake-self/FirmSync.3dsx",
+        "sdmc:/3ds/firmsync/a/b/FirmSync.3dsx", "sdmc:/3ds/firmsync/FirmSync.cia", "sdmc:/3ds/firmsync/.3dsx/",
         "sdmc:/gm9/FirmSync.3dsx", "/boot.firm", "romfs:/FirmSync.3dsx", "sdmc:/3ds/../boot.3dsx", "sdmc:/3ds/a/../../boot.3dsx",
         "sdmc:/3ds/a\n.3dsx", "3ds/FirmSync.3dsx", "sdmc:/3ds/FirmSync.3dsx/",
     };
