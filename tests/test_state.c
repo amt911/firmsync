@@ -320,13 +320,13 @@ static void test_app_rejects(void)
                   "unknown key");
     expect_reject(apps_json("\"sdmc:/3ds/a.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"tag\": \"v2\", \"sha256\": " HX "}"),
                   "tag twice");
-    static char many[4096];
+    static char many[16384];
     size_t n = 0;
     for (int i = 0; i <= FS_APPS_MAX; i++) {
         n += (size_t)snprintf(many + n, sizeof(many) - n, "%s\"sdmc:/a%d.3dsx\": {\"repo\": \"a/b\", \"tag\": \"v1\", \"sha256\": " HX "}",
                               i ? ", " : "", i);
     }
-    expect_reject(apps_json(many), "17 apps");
+    expect_reject(apps_json(many), "one app too many");
 }
 
 static void test_cias(void)

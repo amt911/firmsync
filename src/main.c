@@ -9,6 +9,7 @@
 
 #include "app.h"
 #include "core/text.h"
+#include "core/udb_search.h"
 #include "core/ui_layout.h"
 #include "core/ui_view.h"
 #include "log.h"
@@ -334,6 +335,8 @@ static void build_model(session *s)
     v->app_selected = s->selected;
     v->app_scroll = s->scroll;
     v->apps_error = app->apps_error;
+    v->browser_on = app->cfg.universal_db_browser;
+    v->nmissing = (int)fs_app_missing(app, NULL, 0);
     v->can_check = app->cfg_ok && app->net_ready;
     v->busy = s->busy;
     v->message = s->busy_msg != NULL ? s->busy_msg : app->message;
@@ -536,6 +539,182 @@ static void ui_install_selected(session *s)
     }
 }
 
+static void discard_input(void);
+
+/* ---- Universal-DB browser ------------------------------------------------------------------- */
+
+static void ui_toggle_browser(session *s)
+{
+    fs_app_set_browser(s->app, !s->app->cfg.universal_db_browser);
+}
+
+/* The entry as plain data for the view builders (strings point into `h` and `desc`). */
+static fs_ui_udb_entry udb_entry(const fs_udb_hit *h, const char *desc)
+{
+    fs_ui_udb_entry e = {.title = h->title, .author = h->author, .version = h->version, .has_3dsx = h->has_3dsx, .has_cia = h->has_cia,
+                         .size_3dsx = h->size_3dsx, .size_cia = h->size_cia, .ambiguous = h->ambiguous, .listed = h->listed,
+                         .description = desc};
+    return e;
+}
+
+/* The entry screen; Yes adds the app to apps.ini and goes on to the usual install question. True when it was added and installed
+ * (or the install was declined): the browser is then left. */
+static bool ui_udb_entry(session *s, const fs_udb_t *db, const fs_udb_hit *h)
+{
+    fs_app *app = s->app;
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX], desc[160];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    if (!fs_udb_description(db, h->slug, desc, sizeof(desc))) {
+        desc[0] = '\0';
+    }
+    fs_ui_udb_entry e = udb_entry(h, desc);
+    int n = fs_ui_build_udb_entry_confirm(app->lang, &e, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    build_model(s);
+    if (!fs_ui_confirm(s->ui, &s->model, title, shown, n, false) || h->listed) {
+        return false; /* back to the results */
+    }
+    char name[FS_APP_NAME_MAX];
+    int idx = fs_app_apps_add(app, h->slug, h->title, name);
+    if (idx < 0) {
+        return false; /* the reason is on screen and in the log */
+    }
+    s->selected = idx;
+    begin_busy(s, FS_TR(app->lang, "Checking…", "Comprobando…"), -1);
+    bool ok = fs_app_check_app(app, idx);
+    end_busy(s);
+    if (!ok || !fs_app_install_offered(app, idx)) {
+        fs_app_notice(app, !ok, ok ? FS_TR(app->lang, "Added to apps.ini. Nothing to install right now.", "Añadida a apps.ini. Nada que instalar ahora.")
+                                   : FS_TR(app->lang, "Added to apps.ini, but the check failed: see the log.", "Añadida a apps.ini, pero la comprobación falló: mira el registro."));
+        return true;
+    }
+    ui_install_selected(s);
+    return true;
+}
+
+/* Y on the Apps page: ask for a text, search Universal-DB (downloaded once, freed when this returns), list, entry. */
+static void ui_search(session *s)
+{
+    static fs_udb_results res; /* 16 KB: kept off the stack */
+    static fs_ui_app_row rows[FS_UDB_HITS_MAX];
+    fs_app *app = s->app;
+    char query[128];
+    if (!fs_ui_text_input(s->ui, FS_TR(app->lang, "Search Universal-DB", "Buscar en Universal-DB"), query, sizeof(query))) {
+        return;
+    }
+    progress_ctx p = {s, "Universal-DB", 0};
+    snprintf(s->label, sizeof(s->label), "%s", FS_TR(app->lang, "Downloading Universal-DB…", "Descargando Universal-DB…"));
+    begin_busy(s, FS_TR(app->lang, "Downloading the Universal-DB list.", "Descargando la lista de Universal-DB."), -1);
+    const fs_udb_t *db = fs_app_udb_open(app, on_ui_progress, &p);
+    end_busy(s);
+    if (db == NULL) {
+        return; /* the reason is on screen */
+    }
+    for (;;) {
+        fs_udb_search(db, query, &app->cfg, &res);
+        if (res.n == 0) {
+            char msg[160];
+            snprintf(msg, sizeof(msg), FS_TR(app->lang, "No 3DS apps match \"%s\".", "Ninguna app de 3DS coincide con \"%s\"."), query);
+            fs_app_notice(app, false, msg);
+            break;
+        }
+        for (size_t k = 0; k < res.n; k++) {
+            fs_ui_udb_entry e = udb_entry(&res.hits[k], "");
+            fs_ui_build_udb_row(app->lang, &e, &rows[k]);
+        }
+        char footer[96] = "";
+        if (res.more > 0) {
+            snprintf(footer, sizeof(footer), FS_TR(app->lang, "%u more: search for something longer", "%u más: busca algo más concreto"), (unsigned)res.more);
+        }
+        build_model(s);
+        int pick = fs_ui_pick_list(s->ui, &s->model, query, rows, (int)res.n, footer);
+        if (pick < 0 || ui_udb_entry(s, db, &res.hits[pick])) {
+            break;
+        }
+    }
+    fs_app_udb_close(app);
+    discard_input();
+}
+
+/* B on an app row: remove its section from apps.ini after asking; the installed app stays. */
+static void ui_remove_selected(session *s)
+{
+    fs_app *app = s->app;
+    int i = s->selected;
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return;
+    }
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX], name[FS_APP_NAME_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    snprintf(name, sizeof(name), "%s", app->cfg.apps[i].name);
+    int n = fs_ui_build_remove_confirm(app->lang, name, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    build_model(s);
+    if (!fs_ui_confirm(s->ui, &s->model, title, shown, n, false)) {
+        return;
+    }
+    if (fs_app_apps_remove(app, i)) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), FS_TR(app->lang, "%s removed from the list; the app stays installed.", "%s quitada de la lista; la app sigue instalada."), name);
+        fs_app_notice(app, false, msg);
+    }
+}
+
+/* L on the Apps page: one question listing the missing apps, then one install after another, each with its own result in the log. */
+static void ui_install_all(session *s)
+{
+    fs_app *app = s->app;
+    size_t idx[FS_APPS_MAX];
+    size_t n = fs_app_missing(app, idx, FS_APPS_MAX);
+    if (n == 0) {
+        return;
+    }
+    const char *names[FS_APPS_MAX];
+    for (size_t k = 0; k < n; k++) {
+        names[k] = app->cfg.apps[idx[k]].name;
+    }
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    int nl = fs_ui_build_install_all_confirm(app->lang, names, n, title, sizeof(title), lines);
+    for (int k = 0; k < nl; k++) {
+        shown[k] = lines[k];
+    }
+    build_model(s);
+    if (!fs_ui_confirm(s->ui, &s->model, title, shown, nl, false)) {
+        return;
+    }
+    size_t ok = 0;
+    for (size_t k = 0; k < n; k++) {
+        int i = (int)idx[k];
+        s->selected = i;
+        if (!fs_app_install_offered(app, i)) {
+            continue;
+        }
+        if (fs_app_cia_offered(app, i)) {
+            ui_prepare_cia(s, i);
+            if (!app->apps[i].cia_ready) {
+                fs_log(FS_TR(app->lang, "%s: not installed (see above)", "%s: no se instaló (mira arriba)"), app->cfg.apps[i].name);
+                continue;
+            }
+        }
+        fs_app_plan_extras(app, i);
+        ui_install(s, i);
+        bool done = app->apps[i].status != FS_APP_NOT_INSTALLED;
+        ok += done ? 1 : 0;
+        fs_log(FS_TR(app->lang, "Install everything missing: %s %s", "Instalar lo que falta: %s %s"), app->cfg.apps[i].name,
+               done ? FS_TR(app->lang, "installed", "instalada") : FS_TR(app->lang, "failed", "falló"));
+    }
+    char msg[160];
+    snprintf(msg, sizeof(msg), FS_TR(app->lang, "Install everything missing: %u of %u installed. Details in the log (SELECT).",
+                                     "Instalar lo que falta: %u de %u instaladas. Detalles en el registro (SELECT)."),
+             (unsigned)ok, (unsigned)n);
+    fs_app_notice(app, ok != n, msg);
+}
+
 static void ui_log(session *s)
 {
     enum { MAX_LINES = 60 };
@@ -559,7 +738,7 @@ static void discard_input(void)
 
 static void run_ui(fs_ui *ui, fs_app *app)
 {
-    session s;
+    static session s; /* ~25 KB with 64 app rows: off the stack */
     memset(&s, 0, sizeof(s));
     s.ui = ui;
     s.app = app;
@@ -648,10 +827,29 @@ static void run_ui(fs_ui *ui, fs_app *app)
             }
             break;
         case FS_UI_ACT_UPDATE_GM9:
-            ui_download(&s, 1);
+            if (s.page == 1) {
+                ui_install_all(&s);
+            } else {
+                ui_download(&s, 1);
+            }
             discard_input();
             break;
-        case FS_UI_ACT_SYNC_CTRNAND: /* disabled until milestone 6: fs_ui_poll never returns it */
+        case FS_UI_ACT_SYNC_CTRNAND: /* Apps page, switch on: Y searches Universal-DB (disabled on the Firmware page until milestone 6) */
+            if (s.page == 1) {
+                ui_search(&s);
+                discard_input();
+            }
+            break;
+        case FS_UI_ACT_TOGGLE_BROWSER:
+            ui_toggle_browser(&s);
+            discard_input();
+            break;
+        case FS_UI_ACT_REMOVE:
+            if (s.page == 1) {
+                ui_remove_selected(&s);
+                discard_input();
+            }
+            break;
         case FS_UI_ACT_NONE:
         case FS_UI_ACT_COUNT:
         default:

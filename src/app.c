@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "core/appslist.h"
 #include "core/content.h"
 #include "core/extras.h"
 #include "core/ratelimit.h"
@@ -1148,16 +1149,22 @@ bool fs_app_cia_reinstall(fs_app *app, int i)
     return true;
 }
 
+static void apply_self(fs_app *app, size_t i)
+{
+    fs_app_rt *rt = &app->apps[i];
+    rt->blocked = fs_app_is_running_binary(app->cfg.apps[i].path, app->self_argv0[0] != '\0' ? app->self_argv0 : NULL);
+    if (rt->blocked) {
+        rt->failed = true;
+        snprintf(rt->error, sizeof(rt->error), "%s", FS_TR(app->lang, "This is FirmSync itself", "Es el propio FirmSync"));
+        fs_log(FS_TR(app->lang, "%s: its path is the running FirmSync; never installed over", "%s: su ruta es el FirmSync en ejecución; no se instala encima"), app->cfg.apps[i].name);
+    }
+}
+
 void fs_app_set_self(fs_app *app, const char *argv0)
 {
+    snprintf(app->self_argv0, sizeof(app->self_argv0), "%s", argv0 != NULL ? argv0 : "");
     for (size_t i = 0; i < app->cfg.napps; i++) {
-        fs_app_rt *rt = &app->apps[i];
-        rt->blocked = fs_app_is_running_binary(app->cfg.apps[i].path, argv0);
-        if (rt->blocked) {
-            rt->failed = true;
-            snprintf(rt->error, sizeof(rt->error), "%s", FS_TR(app->lang, "This is FirmSync itself", "Es el propio FirmSync"));
-            fs_log(FS_TR(app->lang, "%s: its path is the running FirmSync; never installed over", "%s: su ruta es el FirmSync en ejecución; no se instala encima"), app->cfg.apps[i].name);
-        }
+        apply_self(app, i);
     }
 }
 
@@ -1175,9 +1182,11 @@ void fs_app_set_language(fs_app *app, fs_lang lang)
         if (out != NULL) {
             fs_config_set_language((const char *)text, len, lang, out, need + 1);
             /* Never save a file that does not load: parse what would be written first. */
-            fs_config_t check;
+            fs_config_t *check = malloc(sizeof(*check)); /* 64 apps: far too big for the stack */
             fs_config_error_t cerr = {0, ""};
-            if (fs_config_parse(out, need, lang, &check, &cerr) && check.language == lang) {
+            bool good = check != NULL && fs_config_parse(out, need, lang, check, &cerr) && check->language == lang;
+            free(check);
+            if (good) {
                 fs_write_req req = {FS_CONFIG_PATH, (const uint8_t *)out, need, FS_KIND_FILE, NULL, false, lang};
                 saved = fs_safe_write(&req, err, sizeof(err));
                 if (saved) {
@@ -1198,4 +1207,211 @@ void fs_app_set_language(fs_app *app, fs_lang lang)
                              "Idioma cambiado, pero no se pudo guardar en config.ini. %s"),
             err);
     }
+}
+
+/* ---- Universal-DB browser -------------------------------------------------------------------- */
+
+bool fs_app_set_browser(fs_app *app, bool on)
+{
+    const fs_lang lang = app->lang;
+    uint8_t *text = NULL;
+    size_t len = 0;
+    char *out = NULL;
+    char err[200] = "";
+    bool saved = false;
+    fs_config_t *check = malloc(sizeof(*check)); /* the parse-before-write copy: 64 apps do not fit on the stack */
+    if (check == NULL) {
+        snprintf(err, sizeof(err), "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
+    } else if (!fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
+        snprintf(err, sizeof(err), FS_TR(lang, "Could not read %s.", "No se pudo leer %s."), FS_CONFIG_PATH);
+    } else {
+        size_t need = fs_config_set_browser((const char *)text, len, on, NULL, 0);
+        out = malloc(need + 1);
+        if (out != NULL) {
+            fs_config_set_browser((const char *)text, len, on, out, need + 1);
+            fs_config_error_t cerr = {0, ""};
+            /* Never save a file that does not load: parse what would be written first. */
+            if (fs_config_parse(out, need, lang, check, &cerr) && check->universal_db_browser == on) {
+                /* an explicit user action: written even under dry_run */
+                fs_write_req req = {FS_CONFIG_PATH, (const uint8_t *)out, need, FS_KIND_FILE, NULL, false, lang};
+                saved = fs_safe_write(&req, err, sizeof(err));
+            } else {
+                snprintf(err, sizeof(err), FS_TR(lang, "config.ini, line %d: %s", "config.ini, línea %d: %s"), cerr.line, cerr.message);
+            }
+        }
+    }
+    free(check);
+    free(out);
+    free(text);
+    if (saved) {
+        app->cfg.universal_db_browser = on;
+        if (!on) {
+            free_udb(app);
+        }
+        say(app, false, "%s", on ? FS_TR(lang, "Universal-DB search is on: Y on the Apps page.", "Búsqueda en Universal-DB activada: Y en la página Apps.")
+                                 : FS_TR(lang, "Universal-DB search is off.", "Búsqueda en Universal-DB desactivada."));
+    } else {
+        say(app, true, FS_TR(lang, "Could not save config.ini. %s", "No se pudo guardar config.ini. %s"), err);
+    }
+    return saved;
+}
+
+const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx)
+{
+    (void)progress;
+    (void)ctx;
+    if (!app->net_ready) {
+        say(app, true, "%s", FS_TR(app->lang, "The network is not available.", "La red no está disponible."));
+        return NULL;
+    }
+    fs_source_t src = {FS_SRC_UDB, ""};
+    char err[200] = "";
+    if (!fetch_udb(app, &src, "Universal-DB", err, sizeof(err))) {
+        say(app, true, "%s", err);
+        free_udb(app); /* a failed download is not remembered: the next search tries again */
+        return NULL;
+    }
+    return app->udb;
+}
+
+void fs_app_udb_close(fs_app *app)
+{
+    free_udb(app);
+}
+
+/* apps.ini's text (an absent file is an empty text): *text is malloc'd, with room for `extra` more bytes. */
+static bool read_apps_text(fs_app *app, size_t extra, uint8_t **text, size_t *len)
+{
+    *text = NULL;
+    *len = 0;
+    if (fs_file_exists(FS_APPS_PATH)) {
+        if (!fs_read_file(FS_APPS_PATH, 64 * 1024, text, len)) {
+            say(app, true, FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_APPS_PATH);
+            return false;
+        }
+    }
+    (void)extra;
+    return true;
+}
+
+/* Every entry's runtime state from scratch (after a change that does not map one to one). */
+static void reset_runtime(fs_app *app)
+{
+    memset(app->apps, 0, sizeof(app->apps));
+    for (size_t i = 0; i < app->cfg.napps; i++) {
+        refresh_app_file(app, (int)i);
+        apply_self(app, i);
+    }
+}
+
+/* Writes `out` as apps.ini (an explicit user action: also under dry_run) and loads it again. */
+static bool save_apps(fs_app *app, const char *out, size_t n)
+{
+    char err[200] = "";
+    fs_write_req req = {FS_APPS_PATH, (const uint8_t *)out, n, FS_KIND_FILE, NULL, false, app->lang};
+    if (!fs_safe_write(&req, err, sizeof(err))) {
+        say(app, true, FS_TR(app->lang, "Could not save apps.ini. %s", "No se pudo guardar apps.ini. %s"), err);
+        return false;
+    }
+    load_apps(app);
+    return true;
+}
+
+int fs_app_apps_add(fs_app *app, const char *slug, const char *title, char name[FS_APP_NAME_MAX])
+{
+    uint8_t *text = NULL;
+    size_t len = 0, outlen = 0;
+    int result = -1;
+    if (!read_apps_text(app, FS_APPSLIST_ADD_MAX, &text, &len)) {
+        return -1;
+    }
+    size_t cap = len + FS_APPSLIST_ADD_MAX;
+    char *out = malloc(cap);
+    fs_appslist_entry e = {slug, title};
+    fs_config_error_t cerr = {0, ""};
+    if (out == NULL) {
+        say(app, true, "%s", FS_TR(app->lang, "Out of memory.", "Sin memoria."));
+    } else if (!fs_appslist_add(&app->cfg, (const char *)text, len, &e, app->lang, out, cap, &outlen, name, &cerr)) {
+        say(app, true, FS_TR(app->lang, "Not added: %s", "No se añadió: %s"), cerr.message);
+    } else {
+        size_t old = app->cfg.napps;
+        if (save_apps(app, out, outlen)) {
+            if (app->apps_error[0] == '\0' && app->cfg.napps == old + 1) {
+                memset(&app->apps[old], 0, sizeof(app->apps[old]));
+                refresh_app_file(app, (int)old);
+                apply_self(app, old);
+            } else {
+                reset_runtime(app);
+            }
+            result = (int)old;
+            fs_log(FS_TR(app->lang, "apps.ini: added [%s] (%s)", "apps.ini: añadida [%s] (%s)"), name, slug);
+        }
+    }
+    free(out);
+    free(text);
+    return result;
+}
+
+bool fs_app_apps_remove(fs_app *app, int i)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    uint8_t *text = NULL;
+    size_t len = 0, outlen = 0;
+    bool ok = false;
+    char name[FS_APP_NAME_MAX];
+    snprintf(name, sizeof(name), "%s", app->cfg.apps[i].name);
+    if (!read_apps_text(app, 0, &text, &len)) {
+        return false;
+    }
+    char *out = malloc(len + 1);
+    fs_config_error_t cerr = {0, ""};
+    if (out == NULL) {
+        say(app, true, "%s", FS_TR(app->lang, "Out of memory.", "Sin memoria."));
+    } else if (!fs_appslist_remove(&app->cfg, (const char *)text, len, name, app->lang, out, len + 1, &outlen, &cerr)) {
+        say(app, true, FS_TR(app->lang, "Not removed: %s", "No se quitó: %s"), cerr.message);
+    } else {
+        size_t old = app->cfg.napps;
+        fs_app_rt *keep = malloc(sizeof(app->apps)); /* the runtime states, kept to shift them (too big for the stack) */
+        if (keep != NULL) {
+            memcpy(keep, app->apps, sizeof(app->apps));
+        }
+        if (save_apps(app, out, outlen)) {
+            if (keep != NULL && app->apps_error[0] == '\0' && app->cfg.napps + 1 == old) {
+                memset(app->apps, 0, sizeof(app->apps));
+                for (size_t k = 0; k < app->cfg.napps; k++) {
+                    app->apps[k] = keep[k < (size_t)i ? k : k + 1];
+                }
+            } else {
+                reset_runtime(app);
+            }
+            ok = true;
+            fs_log(FS_TR(app->lang, "apps.ini: removed [%s] (the app itself stays installed)", "apps.ini: quitada [%s] (la app sigue instalada)"), name);
+        }
+        free(keep);
+    }
+    free(out);
+    free(text);
+    return ok;
+}
+
+bool fs_app_check_app(fs_app *app, int i)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps || !app->cfg_ok || !app->net_ready) {
+        return false;
+    }
+    return check_app(app, i) == FETCH_OK;
+}
+
+size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
+{
+    fs_app_status status[FS_APPS_MAX];
+    bool eligible[FS_APPS_MAX];
+    size_t n = app->cfg.napps < FS_APPS_MAX ? app->cfg.napps : FS_APPS_MAX;
+    for (size_t i = 0; i < n; i++) {
+        status[i] = app->apps[i].status;
+        eligible[i] = app->cfg.apps[i].enabled && !app->apps[i].blocked && app->apps[i].checked && !app->apps[i].failed;
+    }
+    return fs_apps_missing(status, eligible, n, out, outmax);
 }

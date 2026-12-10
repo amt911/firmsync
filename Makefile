@@ -242,8 +242,8 @@ clean:
 # CIA: same ELF as the 3dsx, packed by makerom with a banner and an icon.
 #---------------------------------------------------------------------------------
 cia: all
-	@case "$(CFLAGS_EXTRA)" in *FIRMSYNC_FAKE_AM_REFUSAL*|*FIRMSYNC_AUTORUN*) \
-		echo "make cia: refusing to package a test build (CFLAGS_EXTRA has FIRMSYNC_FAKE_AM_REFUSAL or FIRMSYNC_AUTORUN)"; rm -f $(TARGET).cia; exit 1;; esac
+	@case "$(CFLAGS_EXTRA)" in *FIRMSYNC_FAKE_AM_REFUSAL*|*FIRMSYNC_AUTORUN*|*FIRMSYNC_TEST_QUERY*) \
+		echo "make cia: refusing to package a test build (CFLAGS_EXTRA has FIRMSYNC_FAKE_AM_REFUSAL, FIRMSYNC_AUTORUN or FIRMSYNC_TEST_QUERY)"; rm -f $(TARGET).cia; exit 1;; esac
 	@$(CURDIR)/tools/setup-cia-tools.sh
 	@mkdir -p $(BUILD)/romfs-empty
 	@$(BANNERTOOL) makebanner -i resources/banner.png -a resources/audio.wav -o $(BUILD)/banner.bnr >/dev/null

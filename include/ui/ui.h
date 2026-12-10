@@ -3,6 +3,7 @@
 #define FIRMSYNC_UI_UI_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "ui/model.h"
@@ -38,5 +39,15 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
 
 /* Full-screen log viewer: up/down (D-pad, circle pad) and touch drag scroll, B returns. */
 void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, int nlines);
+
+/* Results list on both screens (top: rows like the Apps page, bottom: hint and "n / total"): D-pad up/down
+ * (held repeats) and left/right (a page), A picks, B goes back. Returns the picked index, or -1 on B or when
+ * the app is closing. `footer` (may be NULL) is a short line under the counter ("12 more results..."). */
+int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs_ui_app_row *rows, int n,
+                    const char *footer);
+
+/* Opens the system keyboard (swkbd) with a hint text; the answer is copied to `out` (UTF-8, cap bytes).
+ * False when cancelled or empty. With -DFIRMSYNC_TEST_QUERY="text" (emulator tests only) it answers that text. */
+bool fs_ui_text_input(fs_ui *ui, const char *hint, char *out, size_t cap);
 
 #endif

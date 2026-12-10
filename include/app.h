@@ -4,6 +4,7 @@
 #define FIRMSYNC_APP_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <time.h>
 
 #include "core/apps.h"
@@ -94,6 +95,7 @@ typedef struct {
     unsigned extras_replaced;    /* of those, existing files an install replaces (each kept once as .bak) */
     unsigned extras_conflicts;
     char extras_error[320];
+    char self_argv0[FS_PATH_MAX]; /* the running FirmSync's path ("" = not an sdmc:/ path), kept so a new apps.ini entry is checked too */
 } fs_app;
 
 void fs_app_init(fs_app *app);
@@ -143,5 +145,32 @@ void fs_app_notice(fs_app *app, bool error, const char *msg);
  * (the rewritten file must parse before it is written). The language changes even when saving
  * fails; the message says so. */
 void fs_app_set_language(fs_app *app, fs_lang lang);
+
+/* ---- Universal-DB browser (config.ini [apps] universal_db_browser) ---- */
+
+/* Turns the browser on or off and saves it in config.ini through the safe-write function (parse before write).
+ * An explicit user action: written even under dry_run. False, with app->message set, when it could not be saved
+ * (the switch is then left as it was). */
+bool fs_app_set_browser(fs_app *app, bool on);
+
+/* Downloads Universal-DB's data file once and keeps the parsed tree (NULL when it fails: app->message says why).
+ * fs_app_udb_close frees it; call it when the browser is left. */
+const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx);
+void fs_app_udb_close(fs_app *app);
+
+/* Appends the Universal-DB entry `slug` to apps.ini (new section named after `title`, copied to `name`), through the
+ * safe-write function after the result parsed; reloads apps.ini. An explicit user action: written even under dry_run.
+ * Returns the index of the new app, or -1 with app->message set. */
+int fs_app_apps_add(fs_app *app, const char *slug, const char *title, char name[FS_APP_NAME_MAX]);
+
+/* Removes app `i`'s section from apps.ini (the installed app stays), same rules; reloads apps.ini. */
+bool fs_app_apps_remove(fs_app *app, int i);
+
+/* Asks the release source about app `i` only (the Universal-DB tree opened above is reused). True when it answered. */
+bool fs_app_check_app(fs_app *app, int i);
+
+/* Indices of the apps "Install everything missing" would install (checked, not installed, offered), in file order;
+ * the return value is the count, even past outmax. */
+size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax);
 
 #endif
