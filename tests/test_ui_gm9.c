@@ -134,12 +134,12 @@ static void test_notgm9(void)
     CHECK(n >= 4 && n <= FS_UI_CONFIRM_MAX_LINES);
     CHECK_EQ_STR(lines[n - 3], "File: sdmc:/luma/payloads/GodMode9.firm");
     CHECK_EQ_STR(lines[n - 2], "Now a0a0a0a0 -> new b0b0b0b0");
-    CHECK_EQ_STR(lines[n - 1], "Detected: no GodMode9 version text. The release is v2.2.3.");
+    CHECK_EQ_STR(lines[n - 1], "Detected: no GodMode9 version. New: v2.2.3.");
     n = fs_ui_build_notgm9_confirm(FS_LANG_ES, &plan, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "El payload no es GodMode9");
     CHECK_EQ_STR(lines[n - 3], "Archivo: sdmc:/luma/payloads/GodMode9.firm");
     CHECK_EQ_STR(lines[n - 2], "Ahora a0a0a0a0 -> nuevo b0b0b0b0");
-    CHECK_EQ_STR(lines[n - 1], "Detectado: sin texto de versión de GodMode9. La nueva es v2.2.3.");
+    CHECK_EQ_STR(lines[n - 1], "Detectado: sin versión de GodMode9. Nueva: v2.2.3.");
 }
 
 static void test_result(void)
@@ -148,11 +148,11 @@ static void test_result(void)
     fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, 0, out, sizeof(out));
     CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed.");
     fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, 2, out, sizeof(out));
-    CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed. Conflicts saved as .new: 2 (see the log).");
+    CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed. Conflicts (.new): 2; see the log.");
     fs_ui_build_gm9_result(FS_LANG_ES, "v2.2.3", true, 2, out, sizeof(out));
-    CHECK_EQ_STR(out, "GodMode9 v2.2.3 instalado. Conflictos guardados como .new: 2 (mira el registro).");
+    CHECK_EQ_STR(out, "GodMode9 v2.2.3 instalado. Conflictos (.new): 2; ver registro.");
     fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", false, 1, out, sizeof(out));
-    CHECK_EQ_STR(out, "GodMode9: gm9/ folder updated. Conflicts saved as .new: 1 (see the log).");
+    CHECK_EQ_STR(out, "GodMode9: gm9/ folder updated. Conflicts (.new): 1; see the log.");
     fs_ui_build_gm9_result(FS_LANG_ES, "v2.2.3", false, 0, out, sizeof(out));
     CHECK_EQ_STR(out, "GodMode9: carpeta gm9/ actualizada.");
     char tiny[12];

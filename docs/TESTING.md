@@ -132,7 +132,7 @@ Antes: **haz la primera prueba con `dry_run = true`**. Si ya tienes scripts prop
    `Dry run: ...`. Sí. Abajo: `Dry run: GodMode9 v2.2.3 would write N files; nothing was written.`
    - PASS: ningún archivo definitivo cambia (SHA-256 igual); puede haber carpetas vacías nuevas (`gm9/scripts/`...).
 2. **Instalación real.** Igual con `dry_run = false`. Abajo: `GodMode9 v2.2.3 installed.` y, si hay conflictos,
-   `Conflicts saved as .new: K (see the log).`
+   `Conflicts (.new): K; see the log.`
    - La política de `gm9/` (por cada archivo de la release): no está en la SD, se copia; está y es igual al de la release
      anterior que anotó `state.json` (no lo tocaste), se sobrescribe (queda `.bak`); está pero es distinto (lo editaste) o
      **no hay estado previo**, no se toca: la versión nueva va a `<archivo>.new` y se lista como conflicto en `log.txt`
@@ -156,7 +156,7 @@ Antes: **haz la primera prueba con `dry_run = true`**. Si ya tienes scripts prop
 ### Emulador: GodMode9
 
 `tools/azahar/gm9-scenarios.sh` (A simulacro, B instalación, C actualización con conflicto en español, D rechazo de un
-payload que no es GodMode9) con el zip real de la release y una compilación `-DFIRMSYNC_FAKE_LUMA_RELEASE`, que lee la
+payload que no es GodMode9, E parada a medias porque `gm9/scripts` es un archivo) con el zip real de la release y una compilación `-DFIRMSYNC_FAKE_LUMA_RELEASE`, que lee la
 release de GodMode9 de `sdmc:/3ds/firmsync/fake-gm9/` si existe `release.json` allí.
 
 ## Apps — instalar y actualizar apps de `apps.ini`

@@ -107,7 +107,7 @@ int fs_ui_build_notgm9_confirm(fs_lang lang, const fs_gm9_plan *p, char *title, 
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "Now %s -> new %s", "Ahora %s -> nuevo %s"), oh, nh);
     fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     version_or_none(lang, p->have_new, &p->new_version, nv, sizeof(nv));
-    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Detected: no GodMode9 version text. The release is %s.", "Detectado: sin texto de versión de GodMode9. La nueva es %s."), nv);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Detected: no GodMode9 version. New: %s.", "Detectado: sin versión de GodMode9. Nueva: %s."), nv);
     fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     return k;
 }
@@ -124,7 +124,7 @@ void fs_ui_build_gm9_result(fs_lang lang, const char *version, bool payload, uns
         snprintf(head, sizeof(head), "%s", FS_TR(lang, "GodMode9: gm9/ folder updated.", "GodMode9: carpeta gm9/ actualizada."));
     }
     if (conflicts > 0) {
-        snprintf(tail, sizeof(tail), FS_TR(lang, " Conflicts saved as .new: %u (see the log).", " Conflictos guardados como .new: %u (mira el registro)."), conflicts);
+        snprintf(tail, sizeof(tail), FS_TR(lang, " Conflicts (.new): %u; see the log.", " Conflictos (.new): %u; ver registro."), conflicts);
     }
     snprintf(out, cap, "%s%s", head, tail);
 }
