@@ -186,6 +186,22 @@ static void test_download_url(void)
     CHECK(fs_self_url_ok("HTTPS://GITHUB.COM/AMT911/FIRMSYNC/RELEASES/DOWNLOAD/v0.2.0/FirmSync.3dsx", REPO, "FirmSync.3dsx"));
     CHECK(!fs_self_url_ok("https://github.com/amt911/firmsync/releases/download/v0.2.0/FirmSync.cia", REPO, "FirmSync.3dsx"));
     CHECK(!fs_self_url_ok(NULL, REPO, "FirmSync.3dsx"));
+    CHECK(!fs_self_url_ok("https://github.com/amt911/firmsync/releases/download/v0.2.0/FirmSync.3dsx", NULL, "FirmSync.3dsx"));
+    CHECK(!fs_self_url_ok("https://github.com/amt911/firmsync/releases/download/v0.2.0/FirmSync.3dsx", REPO, NULL));
+    /* each character rule on its own, inside the tag segment (the asset name at the end is already exact) */
+    static const char *const bad_tags[] = {"..", "v0.2..0", "v0..2", "v0.2.0#x", "v0.2.0\\x", "v0.2.0%2e", "v0.2.0?x", "v0.2.0 x", "v0.2.0\tx", "v0.2.0\x01x",
+                                           "v0.2.0\x7f", "v0.2.\x80", "v0.2.\xc3\xa9", "."};
+    for (size_t i = 0; i < sizeof(bad_tags) / sizeof(bad_tags[0]); i++) {
+        char u[300];
+        snprintf(u, sizeof(u), "https://github.com/amt911/firmsync/releases/download/%s/FirmSync.3dsx", bad_tags[i]);
+        if (fs_self_url_ok(u, REPO, "FirmSync.3dsx")) {
+            fprintf(stderr, "  fs_self_url_ok accepted tag \"%s\"\n", bad_tags[i]);
+            CHECK(false);
+        }
+    }
+    /* an asset name with a slash in it (never ours) cannot smuggle a second segment past the one-tag rule */
+    CHECK(!fs_self_url_ok("https://github.com/amt911/firmsync/releases/download/v0.2.0/x/FirmSync.3dsx", REPO, "x/FirmSync.3dsx"));
+    CHECK(fs_self_url_ok("https://github.com/amt911/firmsync/releases/download/v0.2.0/FirmSync.3dsx", REPO, "FirmSync.3dsx"));
     /* the one good shape, for both assets, any tag segment */
     CHECK_EQ_INT(run("0.1.0", false, release("v0.2.0", "", asset("FirmSync.3dsx", "9", Q(DIG), "https://github.com/amt911/firmsync/releases/download/v0.2.0/"))).state, FS_SELF_AVAILABLE);
     CHECK_EQ_INT(run("0.1.0", true, release("v0.2.0", "", asset("FirmSync.cia", "9", Q(DIG), "https://github.com/amt911/firmsync/releases/download/v0.2.0/"))).state, FS_SELF_AVAILABLE);

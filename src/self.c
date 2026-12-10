@@ -189,11 +189,13 @@ static bool write_over_running(fs_app *app, const fs_write_req *req, char *err, 
 {
     const bool real = !req->dry_run;
     if (real) {
+        fs_log(FS_TR(app->lang, "Self-update: closing romfs before writing over %s", "Autoactualización: se cierra romfs antes de escribir sobre %s"), req->path);
         romfsExit();
     }
     bool ok = fs_safe_write(req, err, errlen); /* on a failure after the backup, it has put the .bak back */
     if (real) {
         Result rc = romfsInit();
+        fs_log(FS_TR(app->lang, "Self-update: romfs reopened: 0x%08lX", "Autoactualización: romfs reabierto: 0x%08lX"), (unsigned long)rc);
         if (R_FAILED(rc)) {
             app->self.romfs_lost = true;
             fs_log("ERROR romfsInit 0x%08lX after the self-update write", (unsigned long)rc);
