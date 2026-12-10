@@ -33,8 +33,11 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 
 ## Next, in the user's order
 
-1. **`v0.2.3`:** long log lines wrapped on the log page (`fix/log-wrap`).
+1. **`v0.2.3`:** long log lines wrapped on the log page (`fix/log-wrap`). Published.
+   **`v0.2.4`:** real Apps status for CIAs installed by other tools, so L installs the missing ones (`fix/app-status`, #23).
 2. **`v0.3.0`:** apps released as a `.zip`, for Nimbus (`docs/superpowers/specs/2026-12-10-zip-apps-design.md`).
 3. **Crisp text:** bundled Noto Sans bitmap fonts drawn 1:1 (`feat/crisp-text`).
 4. **Universal-DB icons:** shown while searching.
 5. **A non-blocking update check:** the app must not look frozen while it checks (user, 2026-12-10: "al final de todo eso").
+6. **Sharper icons, boxes and logo, with animations** (user, 2026-12-10: "los iconos y recuadros, así como el logo dentro de la
+   app, están demasiado pixelados y no tiene animaciones… para el final"). Needs its own design (brainstorming) first.
