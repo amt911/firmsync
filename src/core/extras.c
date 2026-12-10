@@ -1,5 +1,7 @@
 #include "core/extras.h"
 
+#include "core/gm9_policy.h"
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -220,6 +222,13 @@ static fs_extras_result probe_target(const char *target, const char *rel, fs_ext
 fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, const fs_state_t *st, bool fresh, const fs_extras_scan *scan, fs_extras_disk_fn disk,
                                       void *ctx, fs_lang lang, fs_extras_plan *plan)
 {
+    return fs_extras_plan_build_ex(cfg, st, fresh, scan, disk, ctx, NULL, NULL, lang, plan);
+}
+
+fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_t *st, bool fresh, const fs_extras_scan *scan,
+                                         fs_extras_disk_fn disk, void *ctx, fs_extras_prev_fn prev, void *prev_ctx, fs_lang lang,
+                                         fs_extras_plan *plan)
+{
     memset(plan, 0, sizeof(*plan));
     char shortmsg[sizeof(plan->error)];
     if (scan->odd_entry[0] != '\0') {
@@ -345,7 +354,26 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, const fs_state_t *
         memcpy(it->dest_sha, dinfo.sha256, FS_SHA256_SIZE);
 
         bool in_gm9 = fs_path_inside(it->dest, folder);
-        if (!dinfo.exists) {
+        if (prev != NULL) {
+            /* a zip app: the gm9/ policy, keyed on the hash FirmSync wrote here last time */
+            fs_gm9_file_t g = {dinfo.exists, {0}, prev(it->dest, prev_ctx), {0}};
+            memcpy(g.sd_hash, dinfo.sha256, FS_SHA256_SIZE);
+            memcpy(g.new_hash, it->sha256, FS_SHA256_SIZE);
+            switch (fs_gm9_decide(&g)) {
+            case FS_GM9_COPY:
+                it->action = FS_EXTRA_WRITE;
+                break;
+            case FS_GM9_SKIP:
+                it->action = FS_EXTRA_SKIP;
+                break;
+            case FS_GM9_OVERWRITE:
+                it->action = FS_EXTRA_REPLACE;
+                break;
+            case FS_GM9_WRITE_NEW:
+                it->action = FS_EXTRA_NEW;
+                break;
+            }
+        } else if (!dinfo.exists) {
             it->action = FS_EXTRA_WRITE;
         } else if (memcmp(dinfo.sha256, it->sha256, FS_SHA256_SIZE) == 0) {
             it->action = FS_EXTRA_SKIP;
