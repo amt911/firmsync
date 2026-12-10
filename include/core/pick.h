@@ -29,8 +29,9 @@ typedef struct {
     fs_pick_item items[FS_PICK_MAX_ITEMS];
 } fs_pick_set;
 
-/* Appends the files of `c` as `kind`; false (nothing wrong, just no room) when the set is full. */
-bool fs_pick_set_add(fs_pick_set *set, fs_choice_kind kind, const fs_asset_choices *c);
+/* Appends the files of `c` as `kind`, as many as fit. Returns how many did not (0 = all); then set->more is true too, as
+ * it is when `c` itself was cut. */
+size_t fs_pick_set_add(fs_pick_set *set, fs_choice_kind kind, const fs_asset_choices *c);
 
 /* Which format a pattern names: by its suffix. */
 bool fs_pick_kind_of_pattern(const char *name, fs_choice_kind *kind);

@@ -19,7 +19,7 @@ static void test_set(void)
     snprintf(c.items[1].name, sizeof(c.items[1].name), "ftpd-classic.cia");
     c.n = 2;
     c.more = true;
-    CHECK(fs_pick_set_add(&set, FS_CHOICE_CIA, &c));
+    CHECK_EQ_INT(fs_pick_set_add(&set, FS_CHOICE_CIA, &c), 0);
     CHECK_EQ_INT(set.n, 2);
     CHECK_EQ_INT(set.items[0].kind, FS_CHOICE_CIA);
     CHECK_EQ_STR(set.items[1].name, "ftpd-classic.cia");
@@ -29,15 +29,22 @@ static void test_set(void)
     /* a second list is appended */
     c.n = 1;
     c.more = false;
-    CHECK(fs_pick_set_add(&set, FS_CHOICE_3DSX, &c));
+    CHECK_EQ_INT(fs_pick_set_add(&set, FS_CHOICE_3DSX, &c), 0);
     CHECK_EQ_INT(set.n, 3);
     CHECK_EQ_INT(set.items[2].kind, FS_CHOICE_3DSX);
-    /* no room: false, and nothing half added */
+    /* not all fit: what fits is added, the rest is counted and `more` says so */
     set.n = FS_PICK_MAX_ITEMS - 1;
-    c.n = 2;
-    CHECK(!fs_pick_set_add(&set, FS_CHOICE_ZIP, &c));
-    CHECK_EQ_INT(set.n, FS_PICK_MAX_ITEMS - 1);
+    set.more = false;
+    c.n = 3;
+    c.more = false;
+    snprintf(c.items[2].name, sizeof(c.items[2].name), "third.zip");
+    CHECK_EQ_INT(fs_pick_set_add(&set, FS_CHOICE_ZIP, &c), 2);
+    CHECK_EQ_INT(set.n, FS_PICK_MAX_ITEMS);
+    CHECK_EQ_STR(set.items[FS_PICK_MAX_ITEMS - 1].name, "ftpd.cia"); /* the first of the batch took the last place */
+    CHECK_EQ_INT(set.items[FS_PICK_MAX_ITEMS - 1].kind, FS_CHOICE_ZIP);
     CHECK(set.more);
+    CHECK_EQ_INT(fs_pick_set_add(&set, FS_CHOICE_CIA, &c), 3); /* a full set takes none */
+    CHECK_EQ_INT(set.n, FS_PICK_MAX_ITEMS);
     fs_choice_kind k;
     CHECK(fs_pick_kind_of_pattern("*.cia", &k) && k == FS_CHOICE_CIA);
     CHECK(fs_pick_kind_of_pattern("a.3DSX", &k) && k == FS_CHOICE_3DSX);

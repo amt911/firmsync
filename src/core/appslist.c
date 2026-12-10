@@ -223,6 +223,9 @@ bool fs_appslist_remove(const fs_config_t *cfg, const char *apps_text, size_t le
             }
         }
     }
+    if (found && to == len && run != (size_t)-1) {
+        to = run; /* the last section: comments and blank lines after its keys are not its own, as before a next header */
+    }
     if (!found) {
         err->line = 0;
         snprintf(err->message, sizeof(err->message), FS_TR(lang, "apps.ini has no section [%s].", "apps.ini no tiene la sección [%s]."), name);

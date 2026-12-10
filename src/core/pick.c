@@ -4,23 +4,27 @@
 
 _Static_assert(FS_PICK_VISIBLE == FS_UI_APPS_VISIBLE, "the picker scrolls like the Apps list");
 
-bool fs_pick_set_add(fs_pick_set *set, fs_choice_kind kind, const fs_asset_choices *c)
+size_t fs_pick_set_add(fs_pick_set *set, fs_choice_kind kind, const fs_asset_choices *c)
 {
+    size_t dropped = 0;
     if (c->more) {
         set->more = true;
     }
-    if (set->n + c->n > FS_PICK_MAX_ITEMS) {
-        set->more = true;
-        return false;
-    }
     for (size_t i = 0; i < c->n; i++) {
+        if (set->n >= FS_PICK_MAX_ITEMS) {
+            dropped++;
+            continue;
+        }
         fs_pick_item *it = &set->items[set->n++];
         it->kind = kind;
         memcpy(it->name, c->items[i].name, sizeof(it->name));
         it->size = c->items[i].size;
         it->has_size = c->items[i].has_size;
     }
-    return true;
+    if (dropped > 0) {
+        set->more = true;
+    }
+    return dropped;
 }
 
 bool fs_pick_kind_of_pattern(const char *name, fs_choice_kind *kind)
