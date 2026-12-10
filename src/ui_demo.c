@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "core/t3x.h"
+#include "core/ui_text.h"
 #include "core/ui_view.h"
 #include "fsutil.h"
 #include "ui/model.h"
@@ -41,7 +42,10 @@ static void fill_demo_model(fs_ui_model *m, int lang)
 {
     memset(m, 0, sizeof(*m));
     m->lang = lang;
-    snprintf(m->version, sizeof(m->version), "v%s", FIRMSYNC_VERSION);
+    /* Like fs_ui_build_model: a git-describe version can outgrow the field, so cut it instead of truncating in snprintf. */
+    char ver[64];
+    snprintf(ver, sizeof(ver), "v%s", FIRMSYNC_VERSION);
+    fs_ui_sanitize(ver, m->version, sizeof(m->version));
     m->battery_percent = 82;
     m->wifi_bars = 3;
     m->progress_permille = -1;
