@@ -22,13 +22,23 @@ typedef struct {
 int fs_ui_build_gm9_confirm(fs_lang lang, const fs_ui_gm9_confirm *c, char *title, size_t tcap,
                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
-/* The question shown when the SD payload is not GodMode9 (plan verdict FS_GM9_V_NOT_GM9): the sentence, then the file, the
- * old and new short SHA-256 and the version inside the new file. */
+/* The question shown when the SD payload is not GodMode9 (plan verdict FS_GM9_V_NOT_GM9): the file, the old and new short
+ * SHA-256 and the version inside the new file, then the sentence. Returns -1, with nothing to show, when the sentence would
+ * leave no room for those three lines (they are never dropped) or the plan is empty. */
 int fs_ui_build_notgm9_confirm(fs_lang lang, const fs_gm9_plan *p, char *title, size_t tcap,
                                char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+/* The same with the sentence given (the shipped one is fixed; this is how a longer one is tested). */
+int fs_ui_build_notgm9_confirm_text(fs_lang lang, const fs_gm9_plan *p, const char *sentence_text, char *title, size_t tcap,
+                                    char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
-/* The sentence after an install: what was installed (`payload` false: only the gm9/ folder changed) and, when there are
- * conflicts, how many files were saved as .new (the list is in log.txt). */
-void fs_ui_build_gm9_result(fs_lang lang, const char *version, bool payload, unsigned conflicts, char *out, size_t cap);
+/* The sentence after an install: what was installed (`payload` false: only the gm9/ folder changed) and, when the plan has
+ * conflicts (files saved as .new, and files not written because a .bak/.tmp/.new of yours was in the way), how many, the first
+ * three by their gm9/ path and "and K more" (the full list is in log.txt). */
+void fs_ui_build_gm9_result(fs_lang lang, const char *version, bool payload, const fs_gm9_plan *p, char *out, size_t cap);
+
+/* The result of a dry run (`files` would be written), and the message of an install that stopped partway (`what` names the
+ * step and the reason). */
+void fs_ui_build_gm9_dry_result(fs_lang lang, const char *version, unsigned files, char *out, size_t cap);
+void fs_ui_build_gm9_stopped(fs_lang lang, unsigned done, unsigned total, const char *what, char *out, size_t cap);
 
 #endif

@@ -583,6 +583,12 @@ static void ui_gm9(session *s, bool auto_yes)
     }
     if (job->plan.verdict == FS_GM9_V_NOT_GM9) {
         int n = fs_ui_build_notgm9_confirm(app->lang, &job->plan, title, sizeof(title), lines);
+        if (n < 0) { /* the fixed lines and the sentence do not fit: fail loudly, never show a question with lines missing */
+            fs_app_notice(app, true, FS_TR(app->lang, "GodMode9: the question does not fit the screen; nothing was written.", "GodMode9: la pregunta no cabe en la pantalla; no se escribió nada."));
+            fs_app_gm9_job_free(job);
+            free(job);
+            return;
+        }
         for (int k = 0; k < n; k++) {
             shown[k] = lines[k];
         }
@@ -599,8 +605,14 @@ static void ui_gm9(session *s, bool auto_yes)
             return;
         }
     }
+    if (job->plan.verdict == FS_GM9_V_NOTHING) {
+        fs_app_gm9_install(app, job); /* nothing to write: records the tag and hashes (not under a dry run), says so */
+        fs_app_gm9_job_free(job);
+        free(job);
+        return;
+    }
     if (job->plan.verdict != FS_GM9_V_OK) {
-        fs_app_notice(app, job->plan.verdict != FS_GM9_V_NOTHING, fs_gm9_verdict_message(job->plan.verdict, app->lang));
+        fs_app_notice(app, true, fs_gm9_verdict_message(job->plan.verdict, app->lang));
         fs_app_gm9_job_free(job);
         free(job);
         return;
@@ -610,6 +622,8 @@ static void ui_gm9(session *s, bool auto_yes)
     for (int k = 0; k < n; k++) {
         shown[k] = lines[k];
     }
+    /* `auto_yes` is true only in FIRMSYNC_AUTORUN (test) builds: `make cia` refuses them, they draw TEST BUILD and they are never
+     * packaged, so no released build answers these questions by itself. */
     bool go = auto_yes;
     if (!go) {
         build_model(s);

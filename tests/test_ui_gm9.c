@@ -132,32 +132,136 @@ static void test_notgm9(void)
     int n = fs_ui_build_notgm9_confirm(FS_LANG_EN, &plan, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Payload is not GodMode9");
     CHECK(n >= 4 && n <= FS_UI_CONFIRM_MAX_LINES);
-    CHECK_EQ_STR(lines[n - 3], "File: sdmc:/luma/payloads/GodMode9.firm");
-    CHECK_EQ_STR(lines[n - 2], "Now a0a0a0a0 -> new b0b0b0b0");
-    CHECK_EQ_STR(lines[n - 1], "Detected: no GodMode9 version. New: v2.2.3.");
+    /* the fixed lines come first, the sentence after them */
+    CHECK_EQ_STR(lines[0], "File: sdmc:/luma/payloads/GodMode9.firm");
+    CHECK_EQ_STR(lines[1], "Now a0a0a0a0 -> new b0b0b0b0");
+    CHECK_EQ_STR(lines[2], "Detected: no GodMode9 version. New: v2.2.3.");
+    CHECK(strstr(lines[3], "The SD payload is not GodMode9") != NULL);
     n = fs_ui_build_notgm9_confirm(FS_LANG_ES, &plan, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "El payload no es GodMode9");
-    CHECK_EQ_STR(lines[n - 3], "Archivo: sdmc:/luma/payloads/GodMode9.firm");
-    CHECK_EQ_STR(lines[n - 2], "Ahora a0a0a0a0 -> nuevo b0b0b0b0");
-    CHECK_EQ_STR(lines[n - 1], "Detectado: sin versión de GodMode9. Nueva: v2.2.3.");
+    CHECK_EQ_STR(lines[0], "Archivo: sdmc:/luma/payloads/GodMode9.firm");
+    CHECK_EQ_STR(lines[1], "Ahora a0a0a0a0 -> nuevo b0b0b0b0");
+    CHECK_EQ_STR(lines[2], "Detectado: sin versión de GodMode9. Nueva: v2.2.3.");
+    CHECK(strstr(lines[3], "El payload de la SD no es GodMode9") != NULL);
+    /* the shipped sentences leave room in both languages; one that does not fails, and never drops a fixed line */
+    n = fs_ui_build_notgm9_confirm(FS_LANG_EN, &plan, title, sizeof(title), lines);
+    CHECK(n > 3 && n <= FS_UI_CONFIRM_MAX_LINES);
+    const char *longtext = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+                           "seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five";
+    CHECK_EQ_INT(fs_ui_build_notgm9_confirm_text(FS_LANG_EN, &plan, longtext, title, sizeof(title), lines), -1);
+    /* a sentence that just fits keeps all three fixed lines */
+    n = fs_ui_build_notgm9_confirm_text(FS_LANG_EN, &plan, "Short sentence.", title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_STR(lines[3], "Short sentence.");
+    plan.n = 0;
+    CHECK_EQ_INT(fs_ui_build_notgm9_confirm(FS_LANG_EN, &plan, title, sizeof(title), lines), -1);
+}
+
+/* `n` conflicting files named scripts/c0.gm9, scripts/c1.gm9, ... (a .new each), the first `blocked` of them blocked instead */
+static void conflicts_plan(unsigned n, unsigned blocked)
+{
+    mk(1, 0, n, 0, true, true, false);
+    unsigned seen = 0;
+    for (size_t i = 0; i < plan.n; i++) {
+        if (plan.steps[i].action == FS_GM9_WRITE_NEW) {
+            snprintf(plan.steps[i].rel, sizeof(plan.steps[i].rel), "scripts/c%u.gm9", seen);
+            if (seen < blocked) {
+                plan.steps[i].block = FS_GM9_BLOCK_TMP;
+            }
+            seen++;
+        }
+    }
 }
 
 static void test_result(void)
 {
-    char out[200];
-    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, 0, out, sizeof(out));
+    char out[400];
+    mk(2, 0, 0, 0, true, true, false);
+    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, &plan, out, sizeof(out));
     CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed.");
-    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, 2, out, sizeof(out));
-    CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed. Conflicts (.new): 2; see the log.");
-    fs_ui_build_gm9_result(FS_LANG_ES, "v2.2.3", true, 2, out, sizeof(out));
-    CHECK_EQ_STR(out, "GodMode9 v2.2.3 instalado. Conflictos (.new): 2; ver registro.");
-    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", false, 1, out, sizeof(out));
-    CHECK_EQ_STR(out, "GodMode9: gm9/ folder updated. Conflicts (.new): 1; see the log.");
-    fs_ui_build_gm9_result(FS_LANG_ES, "v2.2.3", false, 0, out, sizeof(out));
+    conflicts_plan(2, 0);
+    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, &plan, out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed. Conflicts (2): scripts/c0.gm9, scripts/c1.gm9 (see log.txt).");
+    fs_ui_build_gm9_result(FS_LANG_ES, "v2.2.3", true, &plan, out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9 v2.2.3 instalado. Conflictos (2): scripts/c0.gm9, scripts/c1.gm9 (ver log.txt).");
+    /* exactly three are all named; more are counted */
+    conflicts_plan(3, 0);
+    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, &plan, out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed. Conflicts (3): scripts/c0.gm9, scripts/c1.gm9, scripts/c2.gm9 (see log.txt).");
+    conflicts_plan(7, 0);
+    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, &plan, out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9 v2.2.3 installed. Conflicts (7): scripts/c0.gm9, scripts/c1.gm9, scripts/c2.gm9 and 4 more (see log.txt).");
+    fs_ui_build_gm9_result(FS_LANG_ES, "v2.2.3", true, &plan, out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9 v2.2.3 instalado. Conflictos (7): scripts/c0.gm9, scripts/c1.gm9, scripts/c2.gm9 y 4 más (ver log.txt).");
+    /* blocked files count as conflicts too; copied/identical rows and the payload never do */
+    conflicts_plan(2, 2);
+    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", false, &plan, out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9: gm9/ folder updated. Conflicts (2): scripts/c0.gm9, scripts/c1.gm9 (see log.txt).");
+    mk(0, 0, 0, 0, false, true, false);
+    fs_ui_build_gm9_result(FS_LANG_ES, "v2.2.3", false, &plan, out, sizeof(out));
     CHECK_EQ_STR(out, "GodMode9: carpeta gm9/ actualizada.");
+    /* a very long path is cut, and the end of the sentence survives */
+    conflicts_plan(5, 0);
+    for (size_t i = 0; i < plan.n; i++) {
+        if (plan.steps[i].action == FS_GM9_WRITE_NEW) {
+            memset(plan.steps[i].rel, 'x', 90);
+            plan.steps[i].rel[90] = '\0';
+        }
+    }
+    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, &plan, out, sizeof(out));
+    CHECK(strlen(out) < 260);
+    CHECK(strstr(out, "and 2 more (see log.txt).") != NULL);
     char tiny[12];
-    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, 2, tiny, sizeof(tiny));
+    fs_ui_build_gm9_result(FS_LANG_EN, "v2.2.3", true, &plan, tiny, sizeof(tiny));
     CHECK_EQ_INT(strlen(tiny), 11); /* cut, never overrun */
+}
+
+static void test_dry_and_stopped(void)
+{
+    char out[200];
+    fs_ui_build_gm9_dry_result(FS_LANG_EN, "v2.2.3", 1, out, sizeof(out));
+    CHECK_EQ_STR(out, "Dry run: GodMode9 v2.2.3 would write 1 file; nothing was written.");
+    fs_ui_build_gm9_dry_result(FS_LANG_EN, "v2.2.3", 27, out, sizeof(out));
+    CHECK_EQ_STR(out, "Dry run: GodMode9 v2.2.3 would write 27 files; nothing was written.");
+    fs_ui_build_gm9_dry_result(FS_LANG_ES, "v2.2.3", 1, out, sizeof(out));
+    CHECK_EQ_STR(out, "Simulacro: GodMode9 v2.2.3 escribiría 1 archivo; no se escribió nada.");
+    fs_ui_build_gm9_dry_result(FS_LANG_ES, "v2.2.3", 0, out, sizeof(out));
+    CHECK_EQ_STR(out, "Simulacro: GodMode9 v2.2.3 escribiría 0 archivos; no se escribió nada.");
+    fs_ui_build_gm9_stopped(FS_LANG_EN, 22, 27, "sdmc:/gm9/scripts: boom", out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9: 22 of 27 files written; stopped at sdmc:/gm9/scripts: boom");
+    fs_ui_build_gm9_stopped(FS_LANG_ES, 0, 3, "x", out, sizeof(out));
+    CHECK_EQ_STR(out, "GodMode9: 0 de 3 archivos escritos; se paró en x");
+    char tiny[10];
+    fs_ui_build_gm9_stopped(FS_LANG_EN, 1, 2, "abcdef", tiny, sizeof(tiny));
+    CHECK_EQ_INT(strlen(tiny), 9);
+}
+
+static void test_blocked_and_note(void)
+{
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    mk(3, 1, 2, 4, true, true, false);
+    plan.n_conflict = 1;
+    plan.n_blocked = 1;
+    fs_ui_gm9_confirm c = {&plan, true, {2, 2, 2, 3}, false};
+    int n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 6);
+    CHECK_EQ_STR(lines[4], "Conflicts: 1 as .new, 1 blocked. Same: 4.");
+    n = fs_ui_build_gm9_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[4], "Conflictos: 1 como .new, 1 bloqueados. Iguales: 4.");
+    /* only blocked files: the gm9/ lines are still there */
+    mk(0, 0, 0, 0, true, true, false);
+    plan.n_blocked = 2;
+    n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[4], "Conflicts: 0 as .new, 2 blocked. Same: 0.");
+    /* the payload is identical (skipped): the note does not say it is written last */
+    mk(2, 0, 0, 0, false, true, false);
+    n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[n - 1], "Old files are kept as .bak");
+    n = fs_ui_build_gm9_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[n - 1], "Los viejos quedan como .bak");
+    mk(2, 0, 0, 0, true, true, false);
+    n = fs_ui_build_gm9_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[n - 1], "Old files kept as .bak; payload written last");
 }
 
 int main(void)
@@ -167,5 +271,7 @@ int main(void)
     test_short_destination();
     test_notgm9();
     test_result();
+    test_blocked_and_note();
+    test_dry_and_stopped();
     return CHECK_DONE();
 }

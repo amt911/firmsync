@@ -1015,6 +1015,26 @@ static bool sd_file_hash(const char *path, uint8_t out[FS_SHA256_SIZE])
     return fs_path_check_sd(path) == FS_PATH_OK && fs_file_exists(path) && fs_file_sha256(path, out);
 }
 
+/* What the safe write would rotate or remove around `target`: <target>.tmp, .bak.old and .bak (with its hash). A hash that cannot
+ * be read is a .bak that is not FirmSync's (all zero bytes never match a record). */
+static void sd_aux_facts(const char *target, fs_gm9_aux_in *a)
+{
+    char path[FS_PATH_MAX + 16];
+    memset(a, 0, sizeof(*a));
+    if (snprintf(path, sizeof(path), "%s.tmp", target) < (int)sizeof(path)) {
+        a->tmp = fs_file_exists(path);
+    }
+    if (snprintf(path, sizeof(path), "%s.bak.old", target) < (int)sizeof(path)) {
+        a->bak_old = fs_file_exists(path);
+    }
+    if (snprintf(path, sizeof(path), "%s.bak", target) < (int)sizeof(path)) {
+        a->bak = fs_file_exists(path);
+        if (a->bak && !fs_file_sha256(path, a->bak_sha256)) {
+            memset(a->bak_sha256, 0, sizeof(a->bak_sha256));
+        }
+    }
+}
+
 bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
 {
     memset(job, 0, sizeof(*job));
@@ -1077,7 +1097,12 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
     in.sha_len = job->sha_len;
     in.payload_sd_exists = sd_file_hash(in.payload_dest, in.payload_sd_sha256);
     if (in.payload_sd_exists) {
-        job->have_sd = fs_file_version(in.payload_dest, "GodMode9 v", &job->sd);
+        /* GodMode9 only if the whole file is a valid FIRM and says "GodMode9 v": a text match alone is not enough to be replaced
+         * without the question. A file too big to read is not GodMode9. */
+        uint8_t *sd_bytes = NULL;
+        size_t sd_len = 0;
+        job->have_sd = fs_read_file(in.payload_dest, FS_FIRM_MAX_SIZE, &sd_bytes, &sd_len) && fs_gm9_recognize(sd_bytes, sd_len, &job->sd);
+        free(sd_bytes);
         in.sd_is_gm9 = job->have_sd;
         in.sd_version = job->sd;
     }
@@ -1112,27 +1137,65 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
                 fs_sha256(data, len, f->tmp_sha256);
             }
             free(data);
-            char dest[FS_PATH_MAX + 8];
-            if (snprintf(dest, sizeof(dest), "%s/%s", in.folder_dest, f->rel) < (int)FS_PATH_MAX - 4) {
+            char dest[FS_PATH_MAX + 16];
+            if (snprintf(dest, sizeof(dest), "%s/%s", in.folder_dest, f->rel) < (int)FS_PATH_MAX - 12) { /* room for ".new.bak.old" */
                 f->sd_exists = sd_file_hash(dest, f->sd_sha256);
+                sd_aux_facts(dest, &f->aux_dest);
                 strcat(dest, ".new");
                 f->new_exists = sd_file_hash(dest, f->new_sha256);
+                sd_aux_facts(dest, &f->aux_new);
             }
         }
         in.folder = job->folder;
         in.nfolder = job->nfolder;
     }
     fs_gm9_plan_build(&in, &job->plan);
-    fs_log("GodMode9 %s: plan verdict %d, %u of %u files to write (gm9/: %u copy, %u overwrite, %u conflict, %u same)", c->latest.tag,
+    fs_log("GodMode9 %s: plan verdict %d, %u of %u files to write (gm9/: %u copy, %u overwrite, %u conflict, %u blocked, %u same)", c->latest.tag,
            (int)job->plan.verdict, (unsigned)fs_gm9_plan_writes(&job->plan), (unsigned)job->plan.n, job->plan.n_copy,
-           job->plan.n_overwrite, job->plan.n_conflict, job->plan.n_skip);
+           job->plan.n_overwrite, job->plan.n_conflict, job->plan.n_blocked, job->plan.n_skip);
     return true;
+}
+
+/* The log line of every conflict among the first `upto` steps (a .new written, or a file left unwritten because of a .bak/.tmp/.new
+ * that is not FirmSync's), by release path: the screen only counts and names a few. */
+static void log_gm9_conflicts(const fs_app *app, const fs_gm9_plan *p, size_t upto)
+{
+    char text[700];
+    for (size_t i = 0; i < upto && i < p->n; i++) {
+        fs_gm9_conflict_text(&p->steps[i], app->lang, text, sizeof(text));
+        if (text[0] != '\0') {
+            fs_log(FS_TR(app->lang, "GodMode9: CONFLICT: %s", "GodMode9: CONFLICTO: %s"), text);
+        }
+    }
+}
+
+/* state.json after an install (or a stop): what fs_gm9_record_outcome says is due. */
+static void record_gm9_outcome(fs_app *app, const fs_gm9_plan *p, size_t handled, bool partial, unsigned done, unsigned total)
+{
+    bool wanted = false;
+    char serr[160] = "";
+    bool recorded = fs_gm9_record_outcome(&app->state, app->comps[1].latest.tag, p, app->cfg.dry_run, handled, &wanted) && save_state(app, serr, sizeof(serr));
+    if (partial && wanted) {
+        fs_log(FS_TR(app->lang, "GodMode9: partial state, %u of %u files written (%s)", "GodMode9: estado parcial, %u de %u archivos escritos (%s)"), done, total,
+               recorded ? FS_TR(app->lang, "recorded in state.json", "anotado en state.json") : FS_TR(app->lang, "state.json not updated", "state.json sin actualizar"));
+    } else if (wanted && !recorded) {
+        fs_log(FS_TR(app->lang, "WARNING: state.json was not updated: %s", "AVISO: state.json no se actualizó: %s"), serr[0] ? serr : "?");
+    }
 }
 
 bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
 {
     const fs_gm9_plan *p = &job->plan;
     fs_comp *c = &app->comps[1];
+    if (p->verdict == FS_GM9_V_NOTHING) {
+        /* All identical: record the tag and the release's hashes (not under a dry run), so it is not offered again and the next
+         * update can overwrite the files the user did not touch. */
+        record_gm9_outcome(app, p, p->n, false, 0, 0);
+        read_sd_versions(app);
+        c->status = FS_CS_UP_TO_DATE;
+        say(app, false, "%s", fs_gm9_verdict_message(p->verdict, app->lang));
+        return true;
+    }
     if (p->verdict != FS_GM9_V_OK) {
         return gm9_fail(app, fs_gm9_verdict_message(p->verdict, app->lang));
     }
@@ -1140,21 +1203,36 @@ bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
     dir_safe(c->latest.tag, tag, sizeof(tag));
     snprintf(dir, sizeof(dir), FS_TMP_DIR "/gm9-%s", tag);
     unsigned total = (unsigned)fs_gm9_plan_writes(p), done = 0;
-    char err[380] = "";
+    char err[760] = "", msg[900];
     size_t failed_at = 0; /* index of the step that stopped the install */
     for (size_t i = 0; i < p->n; i++) {
         const fs_gm9_step *s = &p->steps[i];
         failed_at = i;
         if (!s->write) {
-            fs_log(FS_TR(app->lang, "GodMode9: %s is already the new file: skipped", "GodMode9: %s ya es el archivo nuevo: se omite"), s->dest);
+            if (s->block == FS_GM9_BLOCK_NONE) {
+                fs_log(FS_TR(app->lang, "GodMode9: %s is already the new file: skipped", "GodMode9: %s ya es el archivo nuevo: se omite"), s->dest);
+            }
             continue;
         }
-        /* The destination must still be what the plan saw (the SD could have changed during the confirmation). */
-        uint8_t now[FS_SHA256_SIZE];
-        bool exists = fs_file_exists(s->dest);
-        bool have_now = exists && fs_file_sha256(s->dest, now);
-        if (!fs_gm9_dest_unchanged(s, exists, have_now ? now : NULL)) {
+        /* The target must still be what the plan saw, and nothing of the user's may have appeared around it (the SD could have
+         * changed during the confirmation). */
+        fs_gm9_facts now;
+        memset(&now, 0, sizeof(now));
+        now.exists = fs_file_exists(s->dest);
+        now.have_sha = now.exists && fs_file_sha256(s->dest, now.sha256);
+        if (!s->is_payload) {
+            sd_aux_facts(s->dest, &now.aux);
+        }
+        fs_gm9_block why = FS_GM9_BLOCK_NONE;
+        fs_gm9_target_result tr = fs_gm9_check_target(s, &now, app->state_ok ? &app->state : NULL, &why);
+        if (tr == FS_GM9_T_CHANGED) {
             snprintf(err, sizeof(err), FS_TR(app->lang, "%s changed since the plan was made.", "%s cambió desde que se hizo el plan."), s->dest);
+            goto stopped;
+        }
+        if (tr == FS_GM9_T_BLOCKED) {
+            fs_gm9_step late = *s;
+            late.block = why;
+            fs_gm9_conflict_text(&late, app->lang, err, sizeof(err));
             goto stopped;
         }
         /* The bytes: the payload is in memory; a gm9/ file is read from tmp/ now and must have the planned hash. */
@@ -1183,43 +1261,30 @@ bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
                                 : FS_TR(app->lang, "GodMode9: %u of %u written: %s", "GodMode9: %u de %u escritos: %s"),
                done, total, s->dest);
     }
-    /* Every conflict, by its release path, in the log (the screen only counts them). */
-    for (size_t i = 0; i < p->n; i++) {
-        if (!p->steps[i].is_payload && p->steps[i].action == FS_GM9_WRITE_NEW) {
-            fs_log(FS_TR(app->lang, "GodMode9: CONFLICT: gm9/%s was changed (or has no record): kept; the release's version is %s", "GodMode9: CONFLICTO: gm9/%s está cambiado (o sin registro): se conserva; la versión de la release está en %s"),
-                   p->steps[i].rel, p->steps[i].dest);
-        }
-    }
-    char ver[24], text[300];
+    log_gm9_conflicts(app, p, p->n);
+    char ver[24], text[400];
     fs_version_format(&p->new_version, ver, sizeof(ver));
     if (app->cfg.dry_run) {
-        say(app, false, total == 1 ? FS_TR(app->lang, "Dry run: GodMode9 %s would write 1 file; nothing was written.", "Simulacro: GodMode9 %s escribiría 1 archivo; no se escribió nada.")
-                                   : FS_TR(app->lang, "Dry run: GodMode9 %s would write %u files; nothing was written.", "Simulacro: GodMode9 %s escribiría %u archivos; no se escribió nada."),
-            ver, total);
+        fs_ui_build_gm9_dry_result(app->lang, ver, total, text, sizeof(text));
+        say(app, false, "%s", text);
         return true;
     }
-    /* state.json: the release's hash of every gm9/ file handled, the tag and the files left on the SD. */
-    char serr[160] = "";
-    bool recorded = fs_gm9_record_state(&app->state, c->latest.tag, p, p->n) && save_state(app, serr, sizeof(serr));
-    if (!recorded) {
-        fs_log(FS_TR(app->lang, "WARNING: state.json was not updated: %s", "AVISO: state.json no se actualizó: %s"), serr[0] ? serr : "?");
-    }
+    /* state.json: the release's hash of every gm9/ file handled, the tag, the files left on the SD and the .bak/.new made. */
+    record_gm9_outcome(app, p, p->n, false, done, total);
     read_sd_versions(app);
     c->status = FS_CS_UP_TO_DATE;
-    fs_ui_build_gm9_result(app->lang, ver, p->steps[p->n - 1].write, p->n_conflict, text, sizeof(text));
+    fs_ui_build_gm9_result(app->lang, ver, p->steps[p->n - 1].write, p, text, sizeof(text));
     say(app, false, "%s", text);
     return true;
 
 stopped:
-    /* What is on the SD now goes to state.json and the log: the steps before the failed one. Nothing is deleted or undone. */
-    if (!app->cfg.dry_run && failed_at > 0) {
-        char serr[160] = "";
-        bool rec = fs_gm9_record_state(&app->state, c->latest.tag, p, failed_at) && save_state(app, serr, sizeof(serr));
-        fs_log(FS_TR(app->lang, "GodMode9: partial state, %u of %u files written (%s)", "GodMode9: estado parcial, %u de %u archivos escritos (%s)"), done, total,
-               rec ? FS_TR(app->lang, "recorded in state.json", "anotado en state.json") : FS_TR(app->lang, "state.json not updated", "state.json sin actualizar"));
-    }
+    /* What is on the SD now goes to state.json and the log: the steps before the failed one, conflicts included. Nothing is
+     * deleted or undone. */
+    log_gm9_conflicts(app, p, failed_at);
+    record_gm9_outcome(app, p, failed_at, true, done, total);
     read_sd_versions(app);
-    say(app, true, FS_TR(app->lang, "GodMode9: %u of %u files written; stopped at %s", "GodMode9: %u de %u archivos escritos; se paró en %s"), done, total, err);
+    fs_ui_build_gm9_stopped(app->lang, done, total, err, msg, sizeof(msg));
+    say(app, true, "%s", msg);
     return false;
 }
 
