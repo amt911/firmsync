@@ -174,23 +174,23 @@ static void test_remove(void)
         "; header\n[One]\nrepo = a/one\n\n[Two]\nrepo = a/two\nenabled = false\n# note in two\n\n[Three]\nrepo = a/three\n";
     /* the middle section: its lines up to the next header, nothing else */
     CHECK(rem(three, "Two", out, sizeof(out), &n, &err));
-    CHECK_EQ_STR(out, "; header\n[One]\nrepo = a/one\n\n[Three]\nrepo = a/three\n");
+    CHECK_EQ_STR(out, "; header\n[One]\nrepo = a/one\n\n# note in two\n\n[Three]\nrepo = a/three\n"); /* the comment above [Three] is its own */
     CHECK_EQ_INT(n, strlen(out));
     /* the first one: the comment before it stays */
     CHECK(rem(three, "One", out, sizeof(out), &n, &err));
-    CHECK_EQ_STR(out, "; header\n[Two]\nrepo = a/two\nenabled = false\n# note in two\n\n[Three]\nrepo = a/three\n");
+    CHECK_EQ_STR(out, "; header\n\n[Two]\nrepo = a/two\nenabled = false\n# note in two\n\n[Three]\nrepo = a/three\n");
     /* the last one: to the end of the file */
     CHECK(rem(three, "Three", out, sizeof(out), &n, &err));
     CHECK_EQ_STR(out, "; header\n[One]\nrepo = a/one\n\n[Two]\nrepo = a/two\nenabled = false\n# note in two\n\n");
     /* the name ignores case; spaces inside the brackets, CRLF and a BOM are read as the parser does */
     CHECK(rem("\xEF\xBB\xBF[ One ]\r\nrepo = a/one\r\n[Two]\r\nrepo = a/two\r\n", "one", out, sizeof(out), &n, &err));
-    CHECK_EQ_STR(out, "[Two]\r\nrepo = a/two\r\n");
+    CHECK_EQ_STR(out, "\xEF\xBB\xBF[Two]\r\nrepo = a/two\r\n"); /* the BOM stays */
     /* the only section: an empty file loads (no apps) */
     CHECK(rem("[One]\nrepo = a/one\n", "One", out, sizeof(out), &n, &err));
     CHECK_EQ_STR(out, "");
     /* a header-looking comment or value is not a section */
     CHECK(rem("[One]\nrepo = a/one\n; [Two]\n[Two]\nrepo = a/two\n", "One", out, sizeof(out), &n, &err));
-    CHECK_EQ_STR(out, "[Two]\nrepo = a/two\n");
+    CHECK_EQ_STR(out, "; [Two]\n[Two]\nrepo = a/two\n");
     /* no such section: refused */
     CHECK(!rem(three, "Four", out, sizeof(out), &n, &err));
     CHECK(strstr(err.message, "[Four]") != NULL);
@@ -214,10 +214,71 @@ static void test_remove(void)
     CHECK_EQ_STR(again, "[Two]\nrepo = a/two\n\n[One]\nrepo = https://db.universal-team.net/3ds/one\n");
 }
 
+static void test_review_fixes(void)
+{
+    fs_config_defaults(&cfg);
+    char out[4096], name[FS_APP_NAME_MAX];
+    size_t n = 0;
+    fs_config_error_t err;
+    const char *URL = "repo = https://db.universal-team.net/3ds/new";
+
+    /* CRLF files get CRLF everywhere, with or without the final line ending, and an existing blank CRLF line counts */
+    CHECK(add("[One]\r\nrepo = a/one\r\n", "new", "New", out, sizeof(out), &n, name, &err));
+    CHECK_EQ_STR(out, "[One]\r\nrepo = a/one\r\n\r\n[New]\r\n" "repo = https://db.universal-team.net/3ds/new\r\n");
+    CHECK(add("[One]\r\nrepo = a/one", "new", "New", out, sizeof(out), &n, name, &err));
+    CHECK_EQ_STR(out, "[One]\r\nrepo = a/one\r\n\r\n[New]\r\nrepo = https://db.universal-team.net/3ds/new\r\n");
+    CHECK(add("[One]\r\nrepo = a/one\r\n\r\n", "new", "New", out, sizeof(out), &n, name, &err));
+    CHECK_EQ_STR(out, "[One]\r\nrepo = a/one\r\n\r\n[New]\r\nrepo = https://db.universal-team.net/3ds/new\r\n");
+    /* LF file without a final newline */
+    CHECK(add("[One]\nrepo = a/one", "new", "New", out, sizeof(out), &n, name, &err));
+    CHECK_EQ_STR(out, "[One]\nrepo = a/one\n\n[New]\nrepo = https://db.universal-team.net/3ds/new\n");
+    CHECK(strstr(out, URL) != NULL);
+    /* a BOM file: the BOM stays, the header is still read on line 1 */
+    CHECK(add("\xEF\xBB\xBF[New]\nrepo = a/x\n", "new", "New", out, sizeof(out), &n, name, &err));
+    CHECK_EQ_STR(name, "New 2");
+
+    /* names differing only in case are the same name */
+    CHECK(add("[anemone3ds]\nrepo = a/x\n", "anemone3ds", "Anemone3DS", out, sizeof(out), &n, name, &err));
+    CHECK_EQ_STR(name, "Anemone3DS 2");
+
+    /* \v and \f around a header are not trimmed by the parser, so neither the file nor the rewriters accept them */
+    CHECK(!add("[One]\nrepo = a/one\n\v[Two]\nrepo = a/two\n", "new", "New", out, sizeof(out), &n, name, &err));
+    CHECK(!rem("[One]\nrepo = a/one\n\f[Two]\nrepo = a/two\n", "Two", out, sizeof(out), &n, &err));
+    CHECK(strstr(err.message, "[Two]") != NULL);
+
+    /* every " 2".." 999" taken: no name is handed back, and add says so */
+    static char big[16 * 1024];
+    size_t bn = (size_t)snprintf(big, sizeof(big), "[X]\nrepo = a/x\n");
+    for (int k = 2; k < 1000; k++)
+        bn += (size_t)snprintf(big + bn, sizeof(big) - bn, "[X %d]\n", k);
+    CHECK(!fs_appslist_unique_name("X", big, bn, name));
+    CHECK(fs_appslist_unique_name("Y", big, bn, name));
+    CHECK_EQ_STR(name, "Y");
+    CHECK(!add(big, "x", "X", out, sizeof(out), &n, name, &err));
+    CHECK(strstr(err.message, "Too many") != NULL);
+
+    /* a hostile slug is refused before anything is formatted */
+    static const char *const BAD[] = {"a\n[x]", "a/b", "..", "a%2fb", "a%2Fb", "", "a b", "x]\nrepo = evil", "a\r\n[y]"};
+    for (size_t i = 0; i < sizeof(BAD) / sizeof(BAD[0]); i++) {
+        strcpy(out, "untouched");
+        n = 77;
+        CHECK(!add("[One]\nrepo = a/one\n", BAD[i], "New", out, sizeof(out), &n, name, &err));
+        CHECK_EQ_STR(out, "untouched");
+        CHECK_EQ_INT(n, 77);
+    }
+    char longslug[100];
+    memset(longslug, 'a', sizeof(longslug));
+    longslug[65] = '\0';
+    CHECK(!add(NULL, longslug, "New", out, sizeof(out), &n, name, &err)); /* 65 > 64 */
+    longslug[64] = '\0';
+    CHECK(add(NULL, longslug, "New", out, sizeof(out), &n, name, &err));
+}
+
 int main(void)
 {
     test_names();
     test_add();
     test_remove();
+    test_review_fixes();
     return CHECK_DONE();
 }

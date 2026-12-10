@@ -222,6 +222,56 @@ static void test_system_filter_and_prefix_rank(void)
     fs_udb_free(db);
 }
 
+static void test_review_fixes(void)
+{
+    static fs_udb_results r;
+    char json[4096], slug64[80], slug65[80];
+    memset(slug64, 's', 64);
+    slug64[64] = '\0';
+    memset(slug65, 's', 65);
+    slug65[65] = '\0';
+    char e31[100] = "";
+    for (int i = 0; i < 31; i++)
+        strcat(e31, "\xC3\xA9");
+    snprintf(json, sizeof(json),
+             "["
+             "{\"slug\":\"dup\",\"title\":\"First %s\",\"author\":\"a\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"dup\",\"title\":\"Second %s\",\"author\":\"a\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"evil\\n[x]\",\"title\":\"%s hostile\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"a/b\",\"title\":\"%s hostile\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"x%%2fy\",\"title\":\"%s hostile\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"..\",\"title\":\"%s hostile\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"%s\",\"title\":\"%s long\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"%s\",\"title\":\"%s long\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}}"
+             "]",
+             "zzz", "zzz", e31, e31, e31, e31, slug64, e31, slug65, e31);
+    fs_udb_t *db = open_db(json);
+    /* a repeated slug: the first entry is kept, once */
+    fs_udb_search(db, "zzz", NULL, &r);
+    CHECK_EQ_INT((int)r.n, 1);
+    int firsts = 0, seconds = 0;
+    for (size_t i = 0; i < r.n; i++) {
+        firsts += strncmp(r.hits[i].title, "First", 5) == 0;
+        seconds += strncmp(r.hits[i].title, "Second", 6) == 0;
+    }
+    CHECK_EQ_INT(firsts + seconds, 1);
+    CHECK_EQ_INT(firsts, 1);
+    /* hostile slugs never reach the results, the 64-byte one does, the 65-byte one does not */
+    fs_udb_search(db, "hostile", NULL, &r);
+    CHECK_EQ_INT((int)r.n, 0);
+    fs_udb_search(db, "long", NULL, &r);
+    CHECK_EQ_INT((int)r.n, 1);
+    CHECK_EQ_STR(r.hits[0].slug, slug64);
+    CHECK_EQ_INT((int)sizeof(r.hits[0].slug), 65);
+    /* a long query is cut on a character boundary, not in the middle of one (31 chars of 2 bytes fit in 63 bytes) */
+    char q[200] = "";
+    for (int i = 0; i < 40; i++)
+        strcat(q, "\xC3\xA9");
+    fs_udb_search(db, q, NULL, &r);
+    CHECK(r.n >= 1);
+    fs_udb_free(db);
+}
+
 int main(void)
 {
     test_filters();
@@ -230,5 +280,6 @@ int main(void)
     test_limit();
     test_text();
     test_system_filter_and_prefix_rank();
+    test_review_fixes();
     return CHECK_DONE();
 }

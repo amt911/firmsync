@@ -758,6 +758,40 @@ static void test_apps_example(void)
     free(text);
 }
 
+static void check_language(const char *in, fs_lang lang, const char *expected)
+{
+    char out[512];
+    size_t need = fs_config_set_language(in, strlen(in), lang, out, sizeof(out));
+    CHECK_EQ_INT((int)need, (int)strlen(expected));
+    CHECK_EQ_STR(out, expected);
+}
+
+static void test_rewriter_bom_eol_sections(void)
+{
+    /* a BOM before the first header: the header is still found on line 1 */
+    check_browser("\xEF\xBB\xBF[apps]\nuniversal_db_browser = false\n", true, "\xEF\xBB\xBF[apps]\nuniversal_db_browser = true\n");
+    check_browser("\xEF\xBB\xBF[apps]\n", true, "\xEF\xBB\xBF[apps]\nuniversal_db_browser = true\n");
+    check_language("\xEF\xBB\xBF[general]\ndry_run = true\n", FS_LANG_ES, "\xEF\xBB\xBF[general]\nlanguage = es\ndry_run = true\n");
+    check_language("\xEF\xBB\xBF[general]\nlanguage = en\n", FS_LANG_ES, "\xEF\xBB\xBF[general]\nlanguage = es\n");
+    /* no [general] at all: the new one goes after the BOM, not before it */
+    check_language("\xEF\xBB\xBF; mine\n[luma]\n", FS_LANG_ES, "\xEF\xBB\xBF[general]\nlanguage = es\n\n; mine\n[luma]\n");
+    /* CRLF: everything the rewriter adds ends in CRLF */
+    check_browser("[general]\r\ndry_run = false\r\n", true, "[general]\r\ndry_run = false\r\n\r\n[apps]\r\nuniversal_db_browser = true\r\n");
+    check_browser("[general]\r\ndry_run = false", true, "[general]\r\ndry_run = false\r\n\r\n[apps]\r\nuniversal_db_browser = true\r\n");
+    check_browser("[general]\r\n\r\n", true, "[general]\r\n\r\n[apps]\r\nuniversal_db_browser = true\r\n");
+    check_browser("[apps]\r\n[luma]\r\n", true, "[apps]\r\nuniversal_db_browser = true\r\n[luma]\r\n");
+    check_language("[luma]\r\nenabled = true\r\n", FS_LANG_ES, "[general]\r\nlanguage = es\r\n\r\n[luma]\r\nenabled = true\r\n");
+    /* LF without a final newline */
+    check_browser("[luma]\nenabled = true", true, "[luma]\nenabled = true\n\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("[apps]", true, "[apps]\nuniversal_db_browser = true\n");
+    /* "[apps]" in a comment is not a section; the same key in another section is not the one */
+    check_browser("; [apps]\nuniversal_db_browser = false\n[luma]\n", true,
+                  "; [apps]\nuniversal_db_browser = false\n[luma]\n\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("[luma]\nuniversal_db_browser = false\n[apps]\n", true, "[luma]\nuniversal_db_browser = false\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("[luma]\nuniversal_db_browser = false\n[apps]\nuniversal_db_browser = false\n", true,
+                  "[luma]\nuniversal_db_browser = false\n[apps]\nuniversal_db_browser = true\n");
+}
+
 int main(void)
 {
     test_defaults();
@@ -781,5 +815,6 @@ int main(void)
     test_app_destination_conflicts();
     test_app_messages();
     test_apps_example();
+    test_rewriter_bom_eol_sections();
     return CHECK_DONE();
 }

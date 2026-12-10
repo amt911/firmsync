@@ -1,4 +1,5 @@
 #include "core/config.h"
+#include "core/ini.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -105,16 +106,9 @@ static bool is_space(char c)
     return c == ' ' || c == '\t';
 }
 
-/* Trims spaces and tabs at both ends of [*s, *s + *n). */
 static void trim(const char **s, size_t *n)
 {
-    while (*n > 0 && is_space(**s)) {
-        (*s)++;
-        (*n)--;
-    }
-    while (*n > 0 && is_space((*s)[*n - 1])) {
-        (*n)--;
-    }
+    fs_ini_trim(s, n);
 }
 
 static bool equals(const char *s, size_t n, const char *word)
@@ -633,39 +627,16 @@ static bool parse_into(const char *text, size_t len, bool apps_file, fs_lang lan
 }
 
 /* One line of the file: [s, s + n) without its ending; `end` is where the next line starts. */
-typedef struct {
-    const char *s;
-    size_t n;
-    size_t start, end;
-} ini_line;
-
-static bool next_line(const char *text, size_t len, size_t *pos, ini_line *l)
-{
-    if (*pos >= len) {
-        return false;
-    }
-    l->start = *pos;
-    l->s = text + *pos;
-    const char *nl = memchr(l->s, '\n', len - *pos);
-    l->n = nl ? (size_t)(nl - l->s) : len - *pos;
-    *pos += l->n + (nl ? 1 : 0);
-    l->end = *pos;
-    if (l->n > 0 && l->s[l->n - 1] == '\r') {
-        l->n--;
-    }
-    return true;
-}
+typedef fs_ini_line ini_line;
 
 /* 1 = this line is the header of section `want`, 0 = another section header, -1 = not a section header. */
-static int section_header(const char *s, size_t n, const char *want)
+static int section_header(const ini_line *l, const char *want)
 {
-    trim(&s, &n);
-    if (n < 2 || s[0] != '[' || s[n - 1] != ']') {
+    const char *name;
+    size_t nn;
+    if (!fs_ini_header(l, &name, &nn)) {
         return -1;
     }
-    const char *name = s + 1;
-    size_t nn = n - 2;
-    trim(&name, &nn);
     return equals(name, nn, want) ? 1 : 0;
 }
 
@@ -700,8 +671,8 @@ fs_lang fs_config_peek_language(const char *text, size_t len)
     size_t pos = 0;
     ini_line l;
     bool in_general = false;
-    while (next_line(text, len, &pos, &l)) {
-        int h = section_header(l.s, l.n, "general");
+    while (fs_ini_next_line(text, len, &pos, &l)) {
+        int h = section_header(&l, "general");
         if (h >= 0) {
             in_general = h == 1;
             continue;
@@ -733,15 +704,17 @@ static size_t set_key(const char *text, size_t len, const char *section, const c
     char setting[64];
     snprintf(setting, sizeof(setting), "%s = %s", key, value);
     size_t vlen = strlen(value);
+    const char *eol = fs_ini_eol(text, len);
+    size_t eoln = strlen(eol);
 
     /* First pass: where the setting goes. */
     size_t pos = 0;
-    ini_line l, header = {NULL, 0, 0, 0}, target = {NULL, 0, 0, 0};
+    ini_line l, header = {NULL, 0, 0, 0, 0}, target = {NULL, 0, 0, 0, 0};
     const char *old_value = NULL; /* the target's value inside `text` */
     size_t old_len = 0;
     bool in_section = false, have_header = false, have_target = false;
-    while (!have_target && next_line(text, len, &pos, &l)) {
-        int h = section_header(l.s, l.n, section);
+    while (!have_target && fs_ini_next_line(text, len, &pos, &l)) {
+        int h = section_header(&l, section);
         const char *v;
         size_t vn;
         if (h >= 0) {
@@ -769,34 +742,39 @@ static size_t set_key(const char *text, size_t len, const char *section, const c
         put(out, n, &used, setting, strlen(setting));
         put(out, n, &used, target.s + target.n, len - (target.start + target.n));
     } else if (have_header) { /* new line right after the header, with the same ending */
-        size_t ending = header.end - header.start - header.n;
+        size_t ending = header.end - header.start - header.n - header.bom;
         put(out, n, &used, text, header.end);
         if (ending == 0) {
-            put(out, n, &used, "\n", 1);
+            put(out, n, &used, eol, eoln);
         }
         put(out, n, &used, setting, strlen(setting));
-        put(out, n, &used, ending ? header.s + header.n : "\n", ending ? ending : 1);
+        put(out, n, &used, ending ? header.s + header.n : eol, ending ? ending : eoln);
         put(out, n, &used, text + header.end, len - header.end);
-    } else if (top) { /* no section: one goes at the top */
+    } else if (top) { /* no section: one goes at the top (after a BOM, if any) */
+        size_t bom = len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+        put(out, n, &used, text, bom);
         put(out, n, &used, "[", 1);
         put(out, n, &used, section, strlen(section));
-        put(out, n, &used, "]\n", 2);
+        put(out, n, &used, "]", 1);
+        put(out, n, &used, eol, eoln);
         put(out, n, &used, setting, strlen(setting));
-        put(out, n, &used, "\n\n", 2);
-        put(out, n, &used, text, len);
+        put(out, n, &used, eol, eoln);
+        put(out, n, &used, eol, eoln);
+        put(out, n, &used, text + bom, len - bom);
     } else { /* no section: at the end, after a blank line */
         put(out, n, &used, text, len);
         if (len > 0 && text[len - 1] != '\n') {
-            put(out, n, &used, "\n", 1);
+            put(out, n, &used, eol, eoln);
         }
-        if (len > 0) {
-            put(out, n, &used, "\n", 1);
+        if (len > 0 && !fs_ini_ends_blank(text, len)) {
+            put(out, n, &used, eol, eoln);
         }
         put(out, n, &used, "[", 1);
         put(out, n, &used, section, strlen(section));
-        put(out, n, &used, "]\n", 2);
+        put(out, n, &used, "]", 1);
+        put(out, n, &used, eol, eoln);
         put(out, n, &used, setting, strlen(setting));
-        put(out, n, &used, "\n", 1);
+        put(out, n, &used, eol, eoln);
     }
     if (n > 0) {
         out[used < n ? used : n - 1] = '\0';

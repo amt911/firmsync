@@ -128,6 +128,19 @@ static bool read_entry(const cJSON *e, fs_udb_hit *h)
     return true;
 }
 
+/* An earlier entry with the same slug that is usable too: only the first of them is listed. */
+static bool earlier_same_slug(const cJSON *root, const cJSON *e, const char *slug)
+{
+    for (const cJSON *p = root->child; p != NULL && p != e; p = p->next) {
+        const cJSON *ps = cJSON_GetObjectItemCaseSensitive(p, "slug");
+        fs_udb_hit other;
+        if (cJSON_IsString(ps) && strcmp(ps->valuestring, slug) == 0 && read_entry(p, &other)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Is `a` before `b`: prefix matches first, then by title, then by slug. */
 static bool before(const fs_udb_hit *a, int ra, const fs_udb_hit *b, int rb)
 {
@@ -153,6 +166,14 @@ void fs_udb_search(const fs_udb_t *db, const char *query, const fs_config_t *cfg
     for (; *query != '\0' && qn + 1 < sizeof(q); query++) {
         q[qn++] = lower(*query);
     }
+    if (*query != '\0') { /* cut: not in the middle of a character */
+        while (qn > 0 && ((unsigned char)q[qn - 1] & 0xC0) == 0x80) {
+            qn--;
+        }
+        if (qn > 0 && (unsigned char)q[qn - 1] >= 0xC0) {
+            qn--;
+        }
+    }
     while (qn > 0 && q[qn - 1] == ' ') {
         qn--;
     }
@@ -165,7 +186,7 @@ void fs_udb_search(const fs_udb_t *db, const char *query, const fs_config_t *cfg
     cJSON_ArrayForEach(e, fs_udb_root(db))
     {
         fs_udb_hit h;
-        if (!read_entry(e, &h)) {
+        if (!read_entry(e, &h) || earlier_same_slug(fs_udb_root(db), e, h.slug)) {
             continue;
         }
         const cJSON *title = cJSON_GetObjectItemCaseSensitive(e, "title");

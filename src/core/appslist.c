@@ -1,4 +1,6 @@
 #include "core/appslist.h"
+#include "core/ini.h"
+#include "core/source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,11 +12,6 @@ static bool name_char(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '_' ||
            c == '+' || c == '-';
-}
-
-static bool is_blank(char c)
-{
-    return c == ' ' || c == '\t';
 }
 
 void fs_appslist_base_name(const char *title, size_t suffix_room, char out[FS_APP_NAME_MAX])
@@ -41,61 +38,6 @@ void fs_appslist_base_name(const char *title, size_t suffix_room, char out[FS_AP
     out[n] = '\0';
 }
 
-/* One line of the file without its ending. */
-typedef struct {
-    const char *s;
-    size_t n;
-    size_t start, end; /* [start, end): the line with its ending */
-} line_t;
-
-static bool next_line(const char *text, size_t len, size_t *pos, line_t *l)
-{
-    if (*pos >= len) {
-        return false;
-    }
-    l->start = *pos;
-    l->s = text + *pos;
-    const char *nl = memchr(l->s, '\n', len - *pos);
-    l->n = nl ? (size_t)(nl - l->s) : len - *pos;
-    *pos += l->n + (nl ? 1 : 0);
-    l->end = *pos;
-    if (l->n > 0 && l->s[l->n - 1] == '\r') {
-        l->n--;
-    }
-    return true;
-}
-
-/* The section name of a header line, else false: the same reading as the parser (trimmed, not a comment). */
-static bool header_name(const line_t *l, bool first, const char **name, size_t *nn)
-{
-    const char *s = l->s;
-    size_t n = l->n;
-    if (first && n >= 3 && memcmp(s, "\xEF\xBB\xBF", 3) == 0) {
-        s += 3;
-        n -= 3;
-    }
-    while (n > 0 && is_blank(*s)) {
-        s++, n--;
-    }
-    while (n > 0 && is_blank(s[n - 1])) {
-        n--;
-    }
-    if (n < 2 || s[0] != '[' || s[n - 1] != ']') {
-        return false;
-    }
-    s++;
-    n -= 2;
-    while (n > 0 && is_blank(*s)) {
-        s++, n--;
-    }
-    while (n > 0 && is_blank(s[n - 1])) {
-        n--;
-    }
-    *name = s;
-    *nn = n;
-    return true;
-}
-
 static bool same_name(const char *a, size_t an, const char *b)
 {
     if (strlen(b) != an) {
@@ -119,27 +61,25 @@ static bool same_name(const char *a, size_t an, const char *b)
 static bool has_section(const char *text, size_t len, const char *name)
 {
     size_t pos = 0;
-    line_t l;
-    bool first = true;
-    while (next_line(text, len, &pos, &l)) {
+    fs_ini_line l;
+    while (fs_ini_next_line(text, len, &pos, &l)) {
         const char *nm;
         size_t nn;
-        if (header_name(&l, first, &nm, &nn) && same_name(nm, nn, name)) {
+        if (fs_ini_header(&l, &nm, &nn) && same_name(nm, nn, name)) {
             return true;
         }
-        first = false;
     }
     return false;
 }
 
-void fs_appslist_unique_name(const char *title, const char *apps_text, size_t len, char out[FS_APP_NAME_MAX])
+bool fs_appslist_unique_name(const char *title, const char *apps_text, size_t len, char out[FS_APP_NAME_MAX])
 {
     if (apps_text == NULL) {
         len = 0;
     }
     fs_appslist_base_name(title, 0, out);
     if (!has_section(apps_text, len, out)) {
-        return;
+        return true;
     }
     for (unsigned k = 2; k < 1000; k++) {
         char suffix[8];
@@ -150,9 +90,10 @@ void fs_appslist_unique_name(const char *title, const char *apps_text, size_t le
         memcpy(out, base, bl);
         memcpy(out + bl, suffix, (size_t)sn + 1);
         if (!has_section(apps_text, len, out)) {
-            return;
+            return true;
         }
     }
+    return false; /* every " 2" to " 999" is taken */
 }
 
 /* Parses `text` as apps.ini over a copy of cfg (parsing replaces the apps of the config it is given). */
@@ -177,29 +118,55 @@ static bool too_small(fs_lang lang, fs_config_error_t *err)
     return false;
 }
 
+/* The slug must be one the address parser takes back unchanged as a Universal-DB name: a newline, a bracket, a "/",
+ * ".." or "%2f" in it could write another section or another address into apps.ini. */
+static bool slug_ok(const char *slug, fs_lang lang)
+{
+    char url[sizeof(UDB_BASE) + 80];
+    fs_source_t src;
+    if (slug == NULL || strlen(slug) > 64) {
+        return false;
+    }
+    snprintf(url, sizeof(url), UDB_BASE "%s", slug);
+    return fs_source_parse(url, lang, &src, NULL, 0) && src.kind == FS_SRC_UDB && strcmp(src.path, slug) == 0;
+}
+
+static bool fail_msg(fs_config_error_t *err, const char *msg)
+{
+    err->line = 0;
+    snprintf(err->message, sizeof(err->message), "%s", msg);
+    return false;
+}
+
 bool fs_appslist_add(const fs_config_t *cfg, const char *apps_text, size_t len, const fs_appslist_entry *e, fs_lang lang, char *out,
                      size_t cap, size_t *outlen, char name[FS_APP_NAME_MAX], fs_config_error_t *err)
 {
     if (apps_text == NULL) {
         len = 0;
     }
-    fs_appslist_unique_name(e->title, apps_text, len, name);
+    if (!slug_ok(e->slug, lang)) {
+        return fail_msg(err, FS_TR(lang, "That is not a Universal-DB name.", "Ese no es un nombre de Universal-DB."));
+    }
+    if (!fs_appslist_unique_name(e->title, apps_text, len, name)) {
+        return fail_msg(err, FS_TR(lang, "Too many apps with that name in apps.ini.", "Demasiadas apps con ese nombre en apps.ini."));
+    }
     static const char HEADER[] =
         "; FirmSync apps: one [name] section per app. Apps added from the Universal-DB browser are appended here.\n"
         "; Copy this file to the SD of a new console and use \"Install everything missing\" on the Apps page.\n"
         "\n";
+    const char *eol = fs_ini_eol(apps_text, len);
+    size_t eoln = strlen(eol);
     char section[FS_APP_NAME_MAX + 64 + 200];
-    int sn = snprintf(section, sizeof(section), "[%s]\nrepo = " UDB_BASE "%s\n", name, e->slug);
+    int sn = snprintf(section, sizeof(section), "[%s]%srepo = " UDB_BASE "%s%s", name, eol, e->slug, eol);
     if (sn < 0 || (size_t)sn >= sizeof(section)) {
         return too_small(lang, err);
     }
     size_t used = 0;
     bool fresh = len == 0;
-    size_t glue = 0; /* the newline and blank line that go between the old text and the new section */
+    bool ends_nl = !fresh && apps_text[len - 1] == '\n';
+    size_t glue = 0; /* the line ending and blank line that go between the old text and the new section */
     if (!fresh) {
-        bool ends_nl = apps_text[len - 1] == '\n';
-        bool blank = ends_nl && len >= 2 && apps_text[len - 2] == '\n';
-        glue = (ends_nl ? 0u : 1u) + (blank ? 0u : 1u);
+        glue = ends_nl ? (fs_ini_ends_blank(apps_text, len) ? 0 : eoln) : 2 * eoln;
     }
     if (len + (fresh ? sizeof(HEADER) - 1 : glue) + (size_t)sn + 1 > cap) {
         return too_small(lang, err);
@@ -210,11 +177,9 @@ bool fs_appslist_add(const fs_config_t *cfg, const char *apps_text, size_t len, 
     } else {
         memcpy(out, apps_text, len);
         used = len;
-        if (out[used - 1] != '\n') {
-            out[used++] = '\n';
-        }
-        if (glue > 0 && !(used >= 2 && out[used - 2] == '\n')) {
-            out[used++] = '\n'; /* a blank line before the new section */
+        for (size_t k = 0; k < glue; k += eoln) {
+            memcpy(out + used, eol, eoln);
+            used += eoln;
         }
     }
     memcpy(out + used, section, (size_t)sn);
@@ -230,23 +195,28 @@ bool fs_appslist_add(const fs_config_t *cfg, const char *apps_text, size_t len, 
 bool fs_appslist_remove(const fs_config_t *cfg, const char *apps_text, size_t len, const char *name, fs_lang lang, char *out,
                         size_t cap, size_t *outlen, fs_config_error_t *err)
 {
-    size_t pos = 0, from = 0, to = len;
-    bool found = false, first = true;
-    line_t l;
-    while (next_line(apps_text, len, &pos, &l)) {
+    size_t pos = 0, from = 0, to = len, run = (size_t)-1;
+    bool found = false;
+    fs_ini_line l;
+    while (fs_ini_next_line(apps_text, len, &pos, &l)) {
         const char *nm;
         size_t nn;
-        if (header_name(&l, first, &nm, &nn)) {
+        if (fs_ini_header(&l, &nm, &nn)) {
             if (found) {
-                to = l.start; /* the next section starts here */
+                to = run != (size_t)-1 ? run : l.start; /* comments and blank lines right above the next header are its own */
                 break;
             }
             if (same_name(nm, nn, name)) {
                 found = true;
-                from = l.start;
+                from = l.start + l.bom; /* a BOM on this line stays */
+            }
+        } else if (found) {
+            if (!fs_ini_blank_or_comment(&l)) {
+                run = (size_t)-1;
+            } else if (run == (size_t)-1) {
+                run = l.start;
             }
         }
-        first = false;
     }
     if (!found) {
         err->line = 0;

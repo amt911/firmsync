@@ -15,7 +15,7 @@
 void fs_appslist_base_name(const char *title, size_t suffix_room, char out[FS_APP_NAME_MAX]);
 
 /* A section name that no section of `apps_text` has (names ignore case): the base name, else "<base> 2", "<base> 3"... */
-void fs_appslist_unique_name(const char *title, const char *apps_text, size_t len, char out[FS_APP_NAME_MAX]);
+bool fs_appslist_unique_name(const char *title, const char *apps_text, size_t len, char out[FS_APP_NAME_MAX]);
 
 /* The text a section needs, for the file `apps_text` (NULL or empty: a new file, with the header comment). */
 typedef struct {

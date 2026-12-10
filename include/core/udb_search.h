@@ -12,7 +12,7 @@
 #define FS_UDB_HITS_MAX 50
 
 typedef struct {
-    char slug[FS_SOURCE_PATH_MAX];
+    char slug[65]; /* a Universal-DB slug is at most 64 bytes (the address parser's cap) */
     char title[48];  /* cut at a character boundary */
     char author[32];
     char version[FS_TAG_MAX];
