@@ -78,30 +78,11 @@ int fs_log_tail(char **lines, int max_lines)
     int n_cur = read_tail(fc, cur, max_lines);
     /* a log that has just rotated is short: the history is in log.old.txt */
     FILE *fo = NULL;
-    if (n_cur < max_lines) {
+    if (fs_logtail_old_wanted(n_cur, max_lines) > 0) {
         fo = fopen(FS_LOG_OLD_PATH, "r");
     }
-    int n_old = read_tail(fo, old, max_lines - n_cur);
+    int n_old = read_tail(fo, old, fs_logtail_old_wanted(n_cur, max_lines));
     int n = fs_logtail_merge(old, n_old, cur, n_cur, max_lines, lines);
-    /* free what the page does not show */
-    for (int i = 0; i < n_old; i++) {
-        bool used = false;
-        for (int k = 0; k < n; k++) {
-            used = used || lines[k] == old[i];
-        }
-        if (!used) {
-            free(old[i]);
-        }
-    }
-    for (int i = 0; i < n_cur; i++) {
-        bool used = false;
-        for (int k = 0; k < n; k++) {
-            used = used || lines[k] == cur[i];
-        }
-        if (!used) {
-            free(cur[i]);
-        }
-    }
     free(cur);
     free(old);
     return n;

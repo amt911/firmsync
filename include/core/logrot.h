@@ -11,9 +11,12 @@
 bool fs_logrot_needed(int64_t size, int64_t cap);
 
 /* The log page shows the last `max` lines of log.old.txt followed by log.txt, so a log that has just rotated (a few lines
- * in log.txt) still shows the history. old[0..n_old) and cur[0..n_cur) are each in file order (at most `max` kept by the
- * caller); out[] gets the last `max` of the two joined, oldest first. Returns how many (<= max). Pointers are copied, not the
- * text. */
-int fs_logtail_merge(char *const *old, int n_old, char *const *cur, int n_cur, int max, char **out);
+ * in log.txt) still shows the history. How many lines to read from log.old.txt once log.txt gave `n_cur`: */
+int fs_logtail_old_wanted(int n_cur, int max);
+
+/* old[0..n_old) and cur[0..n_cur) are malloc'd lines, each file in order. out[] gets the last `max` of the two joined, oldest
+ * first, and returns how many (<= max). The caller owns the lines in out[]; this function frees every other line, and the
+ * old[] and cur[] arrays themselves stay the caller's. */
+int fs_logtail_merge(char **old, int n_old, char **cur, int n_cur, int max, char **out);
 
 #endif
