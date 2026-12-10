@@ -27,7 +27,7 @@ static void copy_cut(const char *full, char *buf, size_t n)
 void fs_check_step_label(fs_lang lang, const char *name, int done, int total, char *buf, size_t n)
 {
     char tmp[512];
-    snprintf(tmp, sizeof tmp, FS_TR(lang, "Checking %s (%d/%d)\xE2\x80\xA6", "Comprobando %s (%d/%d)\xE2\x80\xA6"), name, done, total);
+    snprintf(tmp, sizeof tmp, FS_TR(lang, "Checking %s (%d/%d)\xE2\x80\xA6", "Comprobando %s (%d/%d)\xE2\x80\xA6"), name ? name : "", done, total);
     copy_cut(tmp, buf, n);
 }
 

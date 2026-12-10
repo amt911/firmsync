@@ -19,6 +19,13 @@ static void test_label(void)
     CHECK_EQ_STR(b, "Comprobando Luma3DS (1/14)\xE2\x80\xA6");
 }
 
+static void test_label_null_name(void)
+{
+    char b[128];
+    fs_check_step_label(FS_LANG_EN, NULL, 2, 5, b, sizeof b);
+    CHECK_EQ_STR(b, "Checking  (2/5)\xE2\x80\xA6");
+}
+
 static void test_label_cut(void)
 {
     char b[128];
@@ -82,6 +89,7 @@ int main(void)
 {
     test_total();
     test_label();
+    test_label_null_name();
     test_label_cut();
     test_summary();
     test_permille();
