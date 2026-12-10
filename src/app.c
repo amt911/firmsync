@@ -59,7 +59,7 @@ static void load_config(fs_app *app)
         fs_log(FS_TR(app->lang, "created %s with the defaults", "creado %s con los valores por defecto"), FS_CONFIG_PATH);
     }
     if (!fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
-        snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_CONFIG_PATH);
+        snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not read %s (missing, too big or the SD card is unreadable).", "No se pudo leer %s (falta, es demasiado grande o la SD no se lee)."), FS_CONFIG_PATH);
         return;
     }
     app->lang = fs_config_peek_language((const char *)text, len); /* errors below already in it */
@@ -83,7 +83,7 @@ static void load_apps(fs_app *app)
         return;
     }
     if (!fs_read_file(FS_APPS_PATH, 64 * 1024, &text, &len)) {
-        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_APPS_PATH);
+        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "Could not read %s (too big or the SD card is unreadable).", "No se pudo leer %s (es demasiado grande o la SD no se lee)."), FS_APPS_PATH);
         fs_log("ERROR %s", app->apps_error);
         return;
     }

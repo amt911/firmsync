@@ -155,27 +155,39 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
 
 typedef struct {
     const char *path, *tmp, *bak, *old_bak;
+    int err; /* errno of the last failed rename */
 } rename_ctx;
+
+/* One step of core/writeplan.c on the real file system. */
+static bool rename_step(rename_ctx *c, const char *from, const char *to)
+{
+    if (rename(from, to) == 0) {
+        return true;
+    }
+    c->err = errno;
+    fs_log("ERROR rename %s -> %s: errno %d", from, to, c->err); /* the same text in both languages: a path and a code */
+    return false;
+}
 
 /* One step of core/writeplan.c on the real file system. */
 static bool rename_exec(fs_ws_step step, void *vctx)
 {
-    const rename_ctx *c = vctx;
+    rename_ctx *c = vctx;
     switch (step) {
     case FS_WS_DROP_STALE_OLD:
     case FS_WS_DROP_OLD:
         remove(c->old_bak);
         return true;
     case FS_WS_BAK_TO_OLD:
-        return rename(c->bak, c->old_bak) == 0;
+        return rename_step(c, c->bak, c->old_bak);
     case FS_WS_PATH_TO_BAK:
-        return rename(c->path, c->bak) == 0;
+        return rename_step(c, c->path, c->bak);
     case FS_WS_TMP_TO_PATH:
-        return rename(c->tmp, c->path) == 0;
+        return rename_step(c, c->tmp, c->path);
     case FS_WS_UNDO_PATH_TO_BAK:
-        return rename(c->bak, c->path) == 0;
+        return rename_step(c, c->bak, c->path);
     case FS_WS_UNDO_BAK_TO_OLD:
-        return rename(c->old_bak, c->bak) == 0;
+        return rename_step(c, c->old_bak, c->bak);
     }
     return false;
 }
@@ -220,7 +232,8 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     /* Parent folders are created even under dry_run: a dry run does everything but the final rename (it writes and verifies
      * <path>.tmp, which needs the folder), so it can leave EMPTY folders such as config/ssl/ behind; never a file. */
     if (!fs_make_parents(req->path)) {
-        snprintf(err, errlen, "%s", FS_TR(req->lang, "Could not create the destination folder.", "No se pudo crear la carpeta de destino."));
+        int mk_errno = errno;
+        snprintf(err, errlen, FS_TR(req->lang, "Could not create the folder for %s (errno %d). Is the SD card full or locked?", "No se pudo crear la carpeta de %s (errno %d). ¿La SD está llena o bloqueada?"), req->path, mk_errno);
         if (io_failed != NULL) {
             *io_failed = true;
         }
@@ -235,7 +248,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
 
     /* 3. Write the temporary file. */
     if (!write_all(tmp, req->data, req->len)) {
-        snprintf(err, errlen, FS_TR(req->lang, "Error writing %s.", "Error al escribir %s."), tmp);
+        snprintf(err, errlen, FS_TR(req->lang, "Could not write %s (errno %d). Is the SD card full or locked?", "No se pudo escribir %s (errno %d). ¿La SD está llena o bloqueada?"), tmp, errno);
         goto out_remove_tmp;
     }
 
@@ -243,7 +256,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     uint8_t *back = NULL;
     size_t back_len = 0;
     if (!fs_read_file(tmp, req->len, &back, &back_len)) {
-        snprintf(err, errlen, FS_TR(req->lang, "Could not read %s back.", "No se pudo releer %s."), tmp);
+        snprintf(err, errlen, FS_TR(req->lang, "Could not read %s back (errno %d). The SD card may be faulty.", "No se pudo releer %s (errno %d). Puede que la SD falle."), tmp, errno);
         goto out_remove_tmp;
     }
     uint8_t back_digest[FS_SHA256_SIZE];
@@ -270,7 +283,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
             fs_sha256_to_hex(od, old_hex);
         }
     }
-    rename_ctx rc = {req->path, tmp, bak, old_bak};
+    rename_ctx rc = {req->path, tmp, bak, old_bak, 0};
     fs_ws_result wr = fs_writeplan_run(target_exists, target_exists && fs_file_exists(bak), rename_exec, &rc);
     if (wr.status != FS_WS_OK) {
         if (wr.status == FS_WS_STRANDED) {
@@ -286,9 +299,9 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
                 fs_log(FS_TR(req->lang, "ERROR: the previous backup stays as %s", "ERROR: la copia anterior queda como %s"), old_bak);
             }
             if (wr.failed == FS_WS_TMP_TO_PATH) {
-                snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place.", "No se pudo colocar %s."), req->path);
+                snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place (errno %d); the old file is kept.", "No se pudo colocar %s (errno %d); se conserva el archivo anterior."), req->path, rc.err);
             } else {
-                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
+                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s (errno %d); nothing was replaced.", "No se pudo guardar la copia %s (errno %d); no se reemplazó nada."), bak, rc.err);
             }
         }
         goto out_remove_tmp;
@@ -1258,7 +1271,7 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     Result rc = nand_open_archive(&c.arch);
     if (R_FAILED(rc)) {
         nand_log_rc(lang, "open archive", "", rc);
-        snprintf(err, errlen, FS_TR(lang, "Could not open CTRNAND (0x%08lX).", "No se pudo abrir CTRNAND (0x%08lX)."), (unsigned long)rc);
+        snprintf(err, errlen, FS_TR(lang, "Could not open CTRNAND (0x%08lX); nothing was written.", "No se pudo abrir CTRNAND (0x%08lX); no se escribió nada."), (unsigned long)rc);
         goto out_apt;
     }
     arch_open = true;

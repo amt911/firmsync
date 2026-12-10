@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "app.h"
+#include "core/ctrnand_text.h"
 #include "core/text.h"
 #include "core/udb_search.h"
 #include "core/ui_layout.h"
@@ -224,6 +225,7 @@ typedef struct {
     char sd[2][24];
     char running[24];
     char ctrnand[2][64]; /* the CTRNAND line of each card (milestone 6) */
+    char shown_msg[400]; /* the last long error already shown in full */
     char source_label[FS_UI_MAX_APPS][24]; /* "GitHub 3DSX+CIA" per app row */
     char label[64];
     const char *busy_msg; /* shown instead of app->message while an operation runs */
@@ -458,16 +460,9 @@ static bool cn_ask(void *vs, const char *title, const char *const *lines, int n,
     return fs_ui_confirm(s->ui, &s->model, title, lines, n, danger);
 }
 
-static void cn_show(void *vs, const char *const *lines, int n)
-{
-    session *s = vs;
-    build_model(s);
-    fs_ui_show_log(s->ui, &s->model, lines, n);
-}
-
 static void ui_sync_ctrnand(session *s)
 {
-    fs_app_cn_sync(s->app, cn_ask, cn_show, s); /* checks again, asks per file, writes, and says the result in the app message */
+    fs_app_cn_sync(s->app, cn_ask, NULL, s); /* checks again, asks per file, writes, and says the result in the app message */
 }
 
 static void ui_download(session *s, int i)
@@ -988,6 +983,28 @@ static void discard_input(void)
     hidScanInput();
 }
 
+/* The message line is one short line: an error that does not fit it (the renderer would shrink it to nothing) is also shown in
+ * full, wrapped, on the log screen (B returns). Once per message. */
+#define LONG_MESSAGE 64
+static void show_long_error(session *s)
+{
+    const fs_app *app = s->app;
+    if (!app->message_is_error || strlen(app->message) <= LONG_MESSAGE || strcmp(app->message, s->shown_msg) == 0) {
+        return;
+    }
+    snprintf(s->shown_msg, sizeof(s->shown_msg), "%s", app->message);
+    char lines[16][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[16];
+    int n = fs_cn_wrap(app->message, 46, 16, lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    if (n > 0) {
+        build_model(s);
+        fs_ui_show_log(s->ui, &s->model, shown, n);
+    }
+}
+
 static void run_ui(fs_ui *ui, fs_app *app)
 {
     static session s; /* ~25 KB with 64 app rows: off the stack */
@@ -1113,6 +1130,9 @@ static void run_ui(fs_ui *ui, fs_app *app)
         case FS_UI_ACT_COUNT:
         default:
             break;
+        }
+        if (act != FS_UI_ACT_NONE && act != FS_UI_ACT_LOG && act != FS_UI_ACT_TOGGLE_LANG) {
+            show_long_error(&s);
         }
         present(&s);
     }
