@@ -639,7 +639,7 @@ static fetch_result check_app(fs_app *app, int i)
         rt->latest = rt->latest_cia = lz; /* a zip's CIA is recorded as that release (install_cia reads latest_cia) */
         rt->present = false;
         const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset, fs_apps_cia_sections(&app->cfg, e->repo) == 1);
-        uint64_t id = fs_cia_status_title(rec, &lz);
+        uint64_t id = fs_cia_status_title(rec, &lz, NULL); /* a zip's CIA is not a release file: no head */
         fs_am_title am = {false, false, 0};
         if (id != 0) {
             am = fs_am_query_title(id);
