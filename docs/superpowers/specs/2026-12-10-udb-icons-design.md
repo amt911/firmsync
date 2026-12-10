@@ -60,9 +60,23 @@ app's graphics look too pixelated (roadmap item 6).
     - the compression header's type, and its output size equal to the texture's size.
 
     A sheet that fails a check is not used. The reason is logged, and the browser shows placeholders.
-  - The decompression itself is libctru's, given a buffer of exactly the texture's size. Before relying on this, the
-    builder reads libctru's decompressor source and cites it in `docs/FACTS.md`. If that check finds it unsafe on hostile
-    input, the builder stops and reports.
+  - **The decompression itself is libctru's, and it is not safe on hostile input by itself.** Checked on 2026-12-10, in
+    libctru v2.7.1 `libctru/source/util/decompress/decompress.c` as called by citro3d v1.7.1 `source/tex3ds.c:144`/`:189`:
+    - **Bounded:** writes are capped at the output buffer's size (`len` is clipped to what is left), and reads stop at the
+      end of the input (`buffer_get` on a memory buffer).
+    - **Not checked:** an LZ11 back-reference may reach further back than the bytes already written. `iov_sub`
+      (`:257-274`) has only an `assert`, so a crafted sheet can crash the app or copy memory from before the buffer into
+      the texture.
+
+    So `fs_t3x_check` walks the whole compressed stream itself before libctru ever sees it:
+    - only LZ11 (type `0x11`) is accepted;
+    - the size in the stream's header must equal the texture's size;
+    - every back-reference must stay within the bytes produced so far;
+    - the input must never be read past its end;
+    - the output must be exactly the texture's size.
+
+    The bytes that were checked are the bytes that are loaded (`C2D_SpriteSheetLoadFromMem`), never the file a second
+    time.
 - **Memory:** the textures take about 5 MB of linear memory (4 MB + 1 MB).
   - They are loaded only while the browser is open: `linearSpaceFree()` is checked first, and placeholders are used if
     there is not enough.
