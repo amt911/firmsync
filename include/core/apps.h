@@ -50,8 +50,14 @@ typedef struct {
  * out->known false, when they are too few or anything is wrong. */
 bool fs_cia_head_from_bytes(const uint8_t *bytes, size_t len, uint64_t file_len, fs_cia_head *out);
 
-/* Is the head worth fetching? With no record, yes; with a record, only when AM has another version than the record
- * (the title changed outside FirmSync). Not when AM could not be asked: the head alone decides nothing. */
+/* The length of the whole .cia, which fs_cia_head_from_bytes checks the head against: the source's asset size when it gives
+ * one, else the Content-Length the download reported, else the bytes read when the whole file came (`complete`); 0 = unknown
+ * (the head is then not read). */
+uint64_t fs_cia_head_file_len(bool has_size, uint32_t asset_size, uint64_t reported, bool complete, size_t got);
+
+/* Is the head worth fetching? With no record, always: the head gives the title ID to ask AM about (and AM is asked again
+ * with it). With a record, only when AM answered that the title is installed with another version than the record (the
+ * title changed outside FirmSync); not when AM could not be asked or says it is not installed. */
 bool fs_cia_head_wanted(const fs_cia_record_t *rec, const fs_am_title *am);
 
 /* The title ID to ask AM about: the CIA record's, else the head's (when known), else the one Universal-DB's

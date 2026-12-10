@@ -484,12 +484,12 @@ static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_re
     size_t got = 0;
     bool done = fs_net_download(lc->asset_url, fs_asset_size_cap(lc->asset_name), cia_head_progress, &s, cia_head_chunk, &s, &got, app->lang, err,
                                 sizeof(err));
-    uint64_t file_len = lc->has_size ? lc->asset_size : s.total;
-    if (done && file_len == 0) {
-        file_len = s.len; /* the whole file came, and nothing said its length */
-    }
+    uint64_t file_len = fs_cia_head_file_len(lc->has_size, lc->asset_size, s.total, done, s.len);
     if (!done && s.len < CIA_HEAD_FETCH_MAX) {
         fs_log(FS_TR(app->lang, "%s: could not read the .cia header: %s", "%s: no se pudo leer la cabecera del .cia: %s"), e->name, err);
+    } else if (file_len == 0) {
+        fs_log(FS_TR(app->lang, "%s: the size of the .cia of %s is not known, so its header cannot be checked", "%s: no se sabe el tamaño del .cia de %s, así que su cabecera no se puede comprobar"),
+               e->name, lc->tag);
     } else if (!fs_cia_head_from_bytes(s.buf, s.len, file_len, &h)) {
         fs_log(FS_TR(app->lang, "%s: the .cia header of %s does not say its title (not a valid CIA head)", "%s: la cabecera del .cia de %s no dice su título (no es una cabecera de CIA válida)"),
                e->name, lc->tag);

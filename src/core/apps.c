@@ -83,6 +83,17 @@ bool fs_cia_head_from_bytes(const uint8_t *bytes, size_t len, uint64_t file_len,
     return true;
 }
 
+uint64_t fs_cia_head_file_len(bool has_size, uint32_t asset_size, uint64_t reported, bool complete, size_t got)
+{
+    if (has_size) {
+        return asset_size;
+    }
+    if (reported > 0) {
+        return reported;
+    }
+    return complete ? got : 0;
+}
+
 bool fs_cia_head_wanted(const fs_cia_record_t *rec, const fs_am_title *am)
 {
     if (rec == NULL) {

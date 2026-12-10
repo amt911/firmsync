@@ -369,6 +369,18 @@ static void test_cia_head_bytes(void)
     CHECK(!fs_cia_head_from_bytes(NULL, 10, 10, &h));
 }
 
+/* The length the head is checked against: the source's size, else curl's Content-Length, else the whole file read; 0 unknown. */
+static void test_cia_head_file_len(void)
+{
+    CHECK(fs_cia_head_file_len(true, 8287168, 0, false, 65536) == 8287168);
+    CHECK(fs_cia_head_file_len(true, 8287168, 9999999, true, 65536) == 8287168); /* the source's size wins */
+    CHECK(fs_cia_head_file_len(false, 0, 8287168, false, 65536) == 8287168);     /* GitLab: Content-Length */
+    CHECK(fs_cia_head_file_len(false, 0, 30000, true, 30000) == 30000);
+    CHECK(fs_cia_head_file_len(false, 0, 0, true, 30000) == 30000);             /* all of it came, no length said */
+    CHECK(fs_cia_head_file_len(false, 0, 0, false, 65536) == 0);                /* stopped early, nothing said: unknown */
+    CHECK(fs_cia_head_file_len(false, 0, 0, true, 0) == 0);
+}
+
 static fs_cia_head head(uint64_t id, uint16_t version)
 {
     fs_cia_head h = {true, id, version};
@@ -509,6 +521,7 @@ int main(void)
     test_running_binary();
     test_cia_status();
     test_cia_head_bytes();
+    test_cia_head_file_len();
     test_cia_status_head();
     test_cia_head_wanted();
     test_combine();

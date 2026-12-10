@@ -317,3 +317,11 @@ On the user's console every CIA install (FirmSync's self-update included) stoppe
 they exist, which is the normal case (FBI never calls it). Azahar returns success, so the emulator smoke never saw it. Nothing
 was written (the call comes before `AM_StartCiaInstall`). `fs_cia_install` now asks `AM_QueryAvailableExternalTitleDatabase`
 first and creates the database only when AM says it is not available; never with overwrite. Sources in `docs/RESEARCH.md` § A1.
+
+## A new optional key in state.json locks out older FirmSync versions (2026-12-10)
+
+- The state.json reader refuses unknown keys (no silent "last one wins"), so a FirmSync older than the one that added a key reads
+  a newer file as unreadable: `state_ok` false, the file is never rewritten, installs work but are not recorded. The first such
+  key after the first release is `cia_heads` (v0.2.4; `cias` was already in v0.1.0). Going back to an older version is the user's choice (self-update
+  only installs newer ones); deleting `sdmc:/3ds/firmsync/state.json` then starts the records again. Each such key is written
+  only when it has entries, so files that never needed it stay readable by old versions.
