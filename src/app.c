@@ -2179,10 +2179,11 @@ static bool zip_apply_files(fs_app *app, int i, bool *recorded, char *notes, siz
     char part[200] = "";
     size_t pn = 0;
     const unsigned counts[4] = {r.written, r.replaced, r.conflicts, r.skipped};
-    const char *en[4] = {"written", "replaced", "kept as .new", "identical"}, *es[4] = {"escritos", "reemplazados", "guardados como .new", "idénticos"};
+    const char *labels[4] = {FS_TR(app->lang, "written", "escritos"), FS_TR(app->lang, "replaced", "reemplazados"),
+                             FS_TR(app->lang, "kept as .new", "guardados como .new"), FS_TR(app->lang, "identical", "idénticos")};
     for (int k = 0; k < 4; k++) {
         if (counts[k] > 0) {
-            pn += (size_t)snprintf(part + pn, sizeof(part) - pn, "%s%u %s", pn ? ", " : "", counts[k], FS_TR(app->lang, en[k], es[k]));
+            pn += (size_t)snprintf(part + pn, sizeof(part) - pn, "%s%u %s", pn ? ", " : "", counts[k], labels[k]);
         }
     }
     if (pn == 0) {

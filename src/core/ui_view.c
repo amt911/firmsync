@@ -275,16 +275,12 @@ int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *titl
     if (files > 0) {
         char parts[200] = "";
         size_t u = 0;
-        const struct {
-            unsigned v;
-            const char *en, *es;
-        } kinds[4] = {{c->nwrite, "new", "nuevos"},
-                      {c->nreplace, "replaced with .bak", "reemplazados con .bak"},
-                      {c->nconflict, "as .new", "como .new"},
-                      {c->nidentical, "identical", "idénticos"}};
+        const unsigned counts[4] = {c->nwrite, c->nreplace, c->nconflict, c->nidentical};
+        const char *labels[4] = {FS_TR(lang, "new", "nuevos"), FS_TR(lang, "replaced with .bak", "reemplazados con .bak"), FS_TR(lang, "as .new", "como .new"),
+                                 FS_TR(lang, "identical", "idénticos")};
         for (int k = 0; k < 4; k++) {
-            if (kinds[k].v > 0 && u < sizeof(parts)) {
-                u += (size_t)snprintf(parts + u, sizeof(parts) - u, "%s%s: %u", u > 0 ? ", " : "", FS_TR(lang, kinds[k].en, kinds[k].es), kinds[k].v);
+            if (counts[k] > 0 && u < sizeof(parts)) {
+                u += (size_t)snprintf(parts + u, sizeof(parts) - u, "%s%s: %u", u > 0 ? ", " : "", labels[k], counts[k]);
             }
         }
         snprintf(tmp, sizeof(tmp), FS_TR(lang, "Files: %u (%s)", "Archivos: %u (%s)"), files, parts);
