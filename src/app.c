@@ -195,6 +195,32 @@ void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const f
     snprintf(out, outlen, FS_TR(lang, "%s answered HTTP %ld.", "%s respondió HTTP %ld."), fs_source_label(kind), status);
 }
 
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+/* Emulator tests only (refused by make cia, drawn as TEST BUILD): Luma3DS's release JSON and its archive come from
+ * sdmc:/3ds/firmsync/fake-luma/ instead of GitHub. Everything after the fetch (size, digest, zip, plan, marker, the
+ * install) is the real code. */
+#define FAKE_LUMA_DIR FS_APP_DIR "/fake-luma"
+static bool fake_luma_get(const char *file, size_t max_len, fs_net_response *resp)
+{
+    char path[FS_PATH_MAX];
+    uint8_t *data = NULL;
+    size_t len = 0;
+    memset(resp, 0, sizeof(*resp));
+    if (snprintf(path, sizeof(path), FAKE_LUMA_DIR "/%s", file) >= (int)sizeof(path) || !fs_read_file(path, max_len, &data, &len)) {
+        return false;
+    }
+    resp->body = realloc(data, len + 1);
+    if (resp->body == NULL) {
+        free(data);
+        return false;
+    }
+    resp->body[len] = '\0';
+    resp->len = len;
+    resp->status = 200;
+    return true;
+}
+#endif
+
 typedef enum { FETCH_OK, FETCH_FAIL, FETCH_RATE_LIMITED } fetch_result;
 
 static void log_check_error(const fs_app *app, const char *name, const char *err)
@@ -289,6 +315,17 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         return FETCH_FAIL;
     }
     fs_net_response resp;
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+    if (strcmp(name, "Luma3DS") == 0) {
+        if (!fake_luma_get("release.json", API_MAX, &resp)) {
+            snprintf(err, errlen, "%s", "fake-luma/release.json missing");
+            return FETCH_FAIL;
+        }
+        gr[0] = parse_one(app, src, (const char *)resp.body, list, pattern, out);
+        fs_net_free(&resp);
+        return FETCH_OK;
+    }
+#endif
     if (!fs_net_get(url, src->kind == FS_SRC_GITHUB ? "application/vnd.github+json" : "application/json", false, API_MAX, NULL,
                     NULL, &resp, app->lang, neterr, sizeof(neterr))) {
         snprintf(err, errlen, "%s", neterr);
@@ -589,6 +626,13 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
 
     /* 1. Download and check size and GitHub's digest. */
     fs_net_response resp;
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+    if (c->kind == FS_COMPONENT_LUMA) {
+        if (!fake_luma_get(c->latest.asset_name, FS_ASSET_MAX_SIZE, &resp)) {
+            return fail(app, c, "fake-luma archive missing");
+        }
+    } else
+#endif
     if (!fs_net_get(c->latest.asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
         return fail(app, c, err);
     }
