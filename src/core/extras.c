@@ -395,6 +395,11 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
             }
             memcpy(it->target, it->dest, strlen(it->dest) + 1);
             memcpy(it->target + strlen(it->dest), ".new", 5);
+            fs_extras_dest_result tr = fs_extras_dest_check(cfg, st, it->target); /* the .new file is a write of its own */
+            if (tr != FS_EXTRAS_DEST_OK) {
+                msgf(shortmsg, sizeof(shortmsg), FS_TR(lang, "Extras: %s.new not allowed; none copied.", "Extras: %s.new no permitido; no se copia nada."), rel);
+                return refuse(plan, FS_EXTRAS_FORBIDDEN, shortmsg, fs_extras_dest_message(tr, lang));
+            }
             fs_extras_disk_info tinfo;
             r = probe_target(it->target, rel, disk, ctx, lang, plan, &tinfo);
             if (r != FS_EXTRAS_OK) {
@@ -445,6 +450,9 @@ fs_extras_pre_result fs_extras_prewrite(const fs_config_t *cfg, const fs_state_t
                                         fs_extras_dest_result *why)
 {
     *why = fs_extras_dest_check(cfg, st, it->dest);
+    if (*why == FS_EXTRAS_DEST_OK && it->action == FS_EXTRA_NEW) {
+        *why = fs_extras_dest_check(cfg, st, it->target);
+    }
     if (*why != FS_EXTRAS_DEST_OK) {
         return FS_EXTRAS_PRE_FORBIDDEN;
     }

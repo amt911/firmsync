@@ -1,6 +1,7 @@
 /* fs_extras_prewrite: the check made again right before each write (destination rules, then "the SD is still what the
  * plan saw"). Expected values by hand. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "check.h"
@@ -98,5 +99,36 @@ int main(void)
     sd.unreadable = "sdmc:/3ds/nimbus/update/a.bin.new";
     it = item(FS_EXTRA_NEW, "sdmc:/3ds/nimbus/update/a.bin", "old");
     CHECK_EQ_INT(fs_extras_prewrite(&cfg, &st, &it, disk_fn, &sd, &why), FS_EXTRAS_PRE_UNREADABLE);
+
+    /* the .new target goes through the destination rules too (an app whose path is "<file>.new") */
+    fs_config_t *c2 = malloc(sizeof(*c2));
+    fs_config_defaults(c2);
+    c2->napps = 1;
+    c2->apps[0].format = FS_APP_FMT_3DSX;
+    snprintf(c2->apps[0].path, sizeof(c2->apps[0].path), "sdmc:/3ds/Foo.3dsx.new");
+    sd.unreadable = NULL;
+    sd.n = 1;
+    sd.files[0] = (sd_file){"sdmc:/3ds/Foo.3dsx", "old"};
+    it = item(FS_EXTRA_NEW, "sdmc:/3ds/Foo.3dsx", "old");
+    CHECK_EQ_INT(fs_extras_prewrite(c2, &st, &it, disk_fn, &sd, &why), FS_EXTRAS_PRE_FORBIDDEN);
+    CHECK_EQ_INT(why, FS_EXTRAS_DEST_APP_PATH);
+    /* the same at plan time: the update would send the extra to that path as .new */
+    static fs_extras_scan scan;
+    static fs_extras_plan plan;
+    memset(&scan, 0, sizeof(scan));
+    scan.n = 1;
+    snprintf(scan.files[0].rel, sizeof(scan.files[0].rel), "3ds/Foo.3dsx");
+    scan.files[0].size = 3;
+    fs_sha256((const uint8_t *)"new", 3, scan.files[0].sha256);
+    CHECK_EQ_INT(fs_extras_plan_build(c2, &st, false, &scan, disk_fn, &sd, FS_LANG_EN, &plan), FS_EXTRAS_FORBIDDEN);
+    /* another app's own path is refused for a file of any app, a zip app's included (zip apps have no path of their own) */
+    c2->napps = 2;
+    c2->apps[0].format = FS_APP_FMT_ZIP;
+    c2->apps[0].path[0] = '\0';
+    c2->apps[1].format = FS_APP_FMT_BOTH;
+    snprintf(c2->apps[1].path, sizeof(c2->apps[1].path), "sdmc:/3ds/Other.3dsx");
+    CHECK_EQ_INT(fs_extras_dest_check(c2, &st, "sdmc:/3ds/Other.3dsx"), FS_EXTRAS_DEST_APP_PATH);
+    CHECK_EQ_INT(fs_extras_dest_check(c2, &st, "sdmc:/3ds/Fine.bin"), FS_EXTRAS_DEST_OK);
+    free(c2);
     return CHECK_DONE();
 }

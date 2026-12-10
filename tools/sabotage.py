@@ -88,6 +88,13 @@ ROWS = [
      "&& fs_pick_marked(s) > 0) {", ") {", "test-pick"),
     ("pick-cancel-wins", "B cancels even when START is pressed in the same frame", "src/core/pick.c",
      "    if (down & FS_UI_KEY_B) {\n        return FS_PICK_EV_CANCEL; /* wins over everything else of the frame */\n    }\n", "", "test-pick"),
+    ("extras-target-plan", "a .new target goes through the destination rules at plan time", "src/core/extras.c",
+     "            fs_extras_dest_result tr = fs_extras_dest_check(cfg, st, it->target); /* the .new file is a write of its own */\n            if (tr != FS_EXTRAS_DEST_OK) {",
+     "            fs_extras_dest_result tr = fs_extras_dest_check(cfg, st, it->target); /* the .new file is a write of its own */\n            if (tr != FS_EXTRAS_DEST_OK && false) {", "test-extras_prewrite"),
+    ("extras-target-apply", "a .new target goes through the destination rules before the write", "src/core/extras.c",
+     "    if (*why == FS_EXTRAS_DEST_OK && it->action == FS_EXTRA_NEW) {", "    if (*why == FS_EXTRAS_DEST_OK && it->action == FS_EXTRA_NEW && false) {", "test-extras_prewrite"),
+    ("extras-app-path", "no extra lands on another app's install path", "src/core/extras.c",
+     "&& fs_path_same(dest, cfg->apps[a].path)) {", "&& fs_path_same(dest, cfg->apps[a].path) && false) {", "test-extras_prewrite"),
     # --- compare ---
     ("cmp-unreadable", "a failed read is never 'same' or 'missing'", "src/core/ctrnand.c",
      "    case FS_CN_READ_FAILED:\n        return FS_CN_UNREADABLE;\n", "    case FS_CN_READ_FAILED:\n        return FS_CN_MISSING;\n", "test-ctrnand"),
