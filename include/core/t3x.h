@@ -8,14 +8,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/i18n.h"
+
 typedef struct {
     int nsub, width, height;
     size_t tex_bytes; /* decompressed texture: width * height * 4 */
     size_t trailing;  /* bytes after the LZ11 stream */
 } fs_t3x_info;
 
-/* Checks `len` bytes at `b`. On failure returns false and, when `err` is not NULL, writes the reason (English,
- * for the log) into err[errlen]. `out` may be NULL. */
-bool fs_t3x_check(const uint8_t *b, size_t len, fs_t3x_info *out, char *err, size_t errlen);
+/* Checks `len` bytes at `b`. On failure returns false and, when `err` is not NULL, writes the reason in `lang` into err[errlen]. `out` may be NULL. */
+bool fs_t3x_check(fs_lang lang, const uint8_t *b, size_t len, fs_t3x_info *out, char *err, size_t errlen);
 
 #endif

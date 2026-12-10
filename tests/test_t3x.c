@@ -6,7 +6,7 @@
 
 /* A sheet is built here from hand-written parts: header, sub-image table, LZ11 blocks. */
 typedef struct {
-    uint8_t d[16384];
+    uint8_t d[40000];
     size_t n;
     size_t flags_at; /* where the current flags byte is; 0 = none open */
     int bits;
@@ -109,7 +109,7 @@ static bool run(const sheet *s, size_t len, fs_t3x_info *i, char *err)
         return false;
     }
     memcpy(copy, s->d, len);
-    bool ok = fs_t3x_check(copy, len, i, err, 128);
+    bool ok = fs_t3x_check(FS_LANG_EN, copy, len, i, err, 128);
     free(copy);
     return ok;
 }
@@ -138,7 +138,7 @@ static void test_valid(void)
     CHECK_EQ_INT(i.height, 8);
     CHECK_EQ_INT(i.tex_bytes, 256);
     CHECK_EQ_INT(i.trailing, 0);
-    CHECK(fs_t3x_check(s.d, s.n, NULL, NULL, 0));
+    CHECK(fs_t3x_check(FS_LANG_EN, s.d, s.n, NULL, NULL, 0));
     s.d[s.n] = 1;
     s.d[s.n + 1] = 2;
     s.d[s.n + 2] = 3;
@@ -152,7 +152,7 @@ static void test_short(void)
     valid(&s);
     rejected(&s, 0, "len 0");
     rejected(&s, 4, "len < 5");
-    CHECK(!fs_t3x_check(NULL, 100, NULL, NULL, 0));
+    CHECK(!fs_t3x_check(FS_LANG_EN, NULL, 100, NULL, NULL, 0));
     rejected(&s, 5 + 12, "shorter than the table");
     rejected(&s, 5 + 24 + 3, "no room for the stream header");
 }
@@ -203,6 +203,8 @@ static void test_header_fields(void)
 static void test_sub_images(void)
 {
     sheet s;
+    fs_t3x_info i;
+    char err[128];
     valid(&s);
     s.d[5] = 9;
     rejected(&s, s.n, "9 wide in an 8 wide texture");
@@ -210,29 +212,139 @@ static void test_sub_images(void)
     s.d[7] = 9;
     rejected(&s, s.n, "9 high in an 8 high texture");
     valid(&s); /* exactly as wide and high as the texture: accepted */
-    fs_t3x_info i8;
-    char err8[128];
-    CHECK(run(&s, s.n, &i8, err8));
-    valid(&s);
-    valid(&s);
-    s.d[7] = 0;
-    s.d[5 + 12 + 2] = 0;
-    s.d[5 + 12 + 3] = 0;
-    rejected(&s, s.n, "0 high");
-    valid(&s);
-    s.d[5 + 8] = 0x01;
-    s.d[5 + 9] = 0x04; /* right 1025 */
-    rejected(&s, s.n, "right 1025");
-    valid(&s);
-    s.d[5 + 8] = 0x00;
-    s.d[5 + 9] = 0x04; /* right 1024 is fine */
-    fs_t3x_info i;
-    char err[128];
     CHECK(run(&s, s.n, &i, err));
     valid(&s);
-    s.d[5 + 6] = 0x01; /* left 1025 */
-    s.d[5 + 7] = 0x04;
-    rejected(&s, s.n, "left 1025");
+    s.d[5] = 0;
+    s.d[6] = 0;
+    rejected(&s, s.n, "0 wide");
+    valid(&s);
+    s.d[7] = 0;
+    s.d[8] = 0;
+    rejected(&s, s.n, "0 high");
+    /* each coordinate (left, top, right, bottom) at 1025 is refused, at 1024 accepted */
+    const char *names[4] = {"left 1025", "top 1025", "right 1025", "bottom 1025"};
+    for (int k = 0; k < 4; k++) {
+        valid(&s);
+        s.d[5 + 4 + 2 * k] = 0x01;
+        s.d[5 + 5 + 2 * k] = 0x04;
+        rejected(&s, s.n, names[k]);
+        valid(&s);
+        s.d[5 + 4 + 2 * k] = 0x00;
+        s.d[5 + 5 + 2 * k] = 0x04;
+        CHECK(run(&s, s.n, &i, err));
+    }
+}
+
+/* packed 0x01: 16 wide, 8 high (width and height are not swapped) */
+static void wide(sheet *s, unsigned sw, unsigned sh)
+{
+    header(s, 1, 0x01, 0, 0);
+    sub(s, sw, sh, 0, 0, 1024, 1024);
+    stream_head(s, 0x11, 512);
+    lit(s, 1);
+    ref(s, 2, 511, 1);
+}
+
+static void test_non_square(void)
+{
+    sheet s;
+    fs_t3x_info i;
+    char err[128];
+    wide(&s, 16, 8);
+    CHECK(run(&s, s.n, &i, err));
+    CHECK_EQ_INT(i.width, 16);
+    CHECK_EQ_INT(i.height, 8);
+    CHECK_EQ_INT(i.tex_bytes, 512);
+    wide(&s, 17, 8);
+    rejected(&s, s.n, "17 wide in a 16 wide texture");
+    wide(&s, 16, 9);
+    rejected(&s, s.n, "9 high in an 8 high texture (16 x 8)");
+    /* 8 x 16 (packed 0x08): a 9 wide sub-image is refused, a 16 high one accepted */
+    header(&s, 1, 0x08, 0, 0);
+    sub(&s, 8, 16, 0, 0, 1024, 1024);
+    stream_head(&s, 0x11, 512);
+    lit(&s, 1);
+    ref(&s, 2, 511, 1);
+    CHECK(run(&s, s.n, &i, err));
+    CHECK_EQ_INT(i.width, 8);
+    CHECK_EQ_INT(i.height, 16);
+    header(&s, 1, 0x08, 0, 0);
+    sub(&s, 9, 16, 0, 0, 1024, 1024);
+    stream_head(&s, 0x11, 512);
+    lit(&s, 1);
+    ref(&s, 2, 511, 1);
+    rejected(&s, s.n, "9 wide in an 8 x 16 texture");
+}
+
+static void test_reserved_bit(void)
+{
+    sheet s;
+    valid(&s);
+    s.d[2] = 0x80;
+    rejected(&s, s.n, "header bit 7");
+}
+
+static void test_error_language(void)
+{
+    sheet s;
+    char en[128] = "", es[128] = "";
+    valid(&s);
+    s.d[3] = 1;
+    CHECK(!fs_t3x_check(FS_LANG_EN, s.d, s.n, NULL, en, sizeof en));
+    CHECK(!fs_t3x_check(FS_LANG_ES, s.d, s.n, NULL, es, sizeof es));
+    CHECK_EQ_STR(en, "texture format is not RGBA8");
+    CHECK_EQ_STR(es, "el formato de la textura no es RGBA8");
+}
+
+/* Back-reference displacement in all three block forms, on a 64 x 64 texture (16384 bytes): `p` bytes are produced
+ * first (one literal and a run at distance 1), then one probe block of `form` copies from `dist` back. */
+static void fill(sheet *s, unsigned p)
+{
+    header(s, 1, 0x1B, 0, 0); /* 64 x 64 */
+    sub(s, 64, 64, 0, 0, 1024, 1024);
+    stream_head(s, 0x11, 16384);
+    lit(s, 0);
+    unsigned left = p - 1;
+    while (left > 0) {
+        unsigned n = left > 65000 ? 65000 : left;
+        ref(s, n <= 16 ? 0 : n <= 272 ? 1 : 2, n, 1);
+        left -= n;
+    }
+}
+
+static void probe(sheet *s, int form, unsigned dist)
+{
+    ref(s, form, form == 0 ? 5 : form == 1 ? 20 : 294, dist);
+    ref(s, 2, 16384, 1); /* the rest, clipped */
+}
+
+static void test_displacement(void)
+{
+    static const unsigned produced[] = {255, 256, 257, 300, 1000, 4095, 4096};
+    fs_t3x_info i;
+    char err[128];
+    sheet *s = malloc(sizeof *s);
+    CHECK(s != NULL);
+    if (s == NULL) {
+        return;
+    }
+    for (int form = 0; form < 3; form++) {
+        for (size_t k = 0; k < sizeof produced / sizeof produced[0]; k++) {
+            unsigned p = produced[k];
+            fill(s, p);
+            probe(s, form, p); /* dist == produced: accepted */
+            if (!run(s, s->n, &i, err)) {
+                fprintf(stderr, "  form %d: dist == produced == %u refused\n", form, p);
+            }
+            CHECK(run(s, s->n, &i, err));
+            if (p < 4096) {
+                fill(s, p);
+                probe(s, form, p + 1); /* one byte too far: refused */
+                rejected(s, s->n, "dist == produced + 1");
+            }
+        }
+    }
+    free(s);
 }
 
 static void test_stream_head(void)
@@ -319,6 +431,32 @@ static void test_truncated(void)
     rejected(&s, s.n, "8 literals, then no flags byte");
 }
 
+static void test_normal_length(void)
+{
+    sheet s;
+    fs_t3x_info i;
+    char err[128];
+    /* 4 literals, normal block 4, extended block 247: 255 bytes, one short of 256 */
+    header(&s, 1, 0x00, 0, 0);
+    sub(&s, 8, 8, 0, 0, 1024, 1024);
+    stream_head(&s, 0x11, 256);
+    for (unsigned k = 0; k < 4; k++) {
+        lit(&s, k);
+    }
+    ref(&s, 0, 4, 4);
+    ref(&s, 1, 247, 4);
+    rejected(&s, s.n, "normal block 4 + extended 247 = 255");
+    header(&s, 1, 0x00, 0, 0);
+    sub(&s, 8, 8, 0, 0, 1024, 1024);
+    stream_head(&s, 0x11, 256);
+    for (unsigned k = 0; k < 4; k++) {
+        lit(&s, k);
+    }
+    ref(&s, 0, 4, 4);
+    ref(&s, 1, 248, 4);
+    CHECK(run(&s, s.n, &i, err));
+}
+
 static void test_forms(void)
 {
     sheet s;
@@ -378,5 +516,10 @@ int main(void)
     test_back_reference_boundary();
     test_truncated();
     test_forms();
+    test_normal_length();
+    test_non_square();
+    test_reserved_bit();
+    test_error_language();
+    test_displacement();
     return CHECK_DONE();
 }
