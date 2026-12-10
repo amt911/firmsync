@@ -76,6 +76,11 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Azahar: an app with extras installed (`extras: 2 written`), updated (`1 written, 1 kept as .new`; the edited file kept its SHA-256) and dry-run (nothing written) as in `docs/TESTING.md` § extras. *(verified: autorun builds on the emulated SD, 2026-12-10)*
 - Under `gm9/` an extra never replaces a different file: it goes to `<file>.new` even on install; a file GodMode9's release tracks in `state.json` is refused. Extras names: ASCII only, no `~` + digit, no leading space; at most 4 MiB per file; peak memory about 8 MiB per extra (`docs/FINDINGS.md`).
 
+## GodMode9 on the SD
+
+- Release v2.2.3 (`GodMode9-v2.2.3-20260331144941.zip`, SHA-256 `3673b862...beca`, 5 310 686 bytes unpacked, 50 entries): the plan keeps `GodMode9.firm` (SHA-256 `596a3d5a...c9cc`), its 32-byte `.sha` and 26 files under `gm9/` (`languages/` 23, `scripts/` 2, `support/` 2 zero-byte `.here` files), 28 in all; `GodMode9_dev.firm`, `ntrboot/`, `elf/`, `sample/`, `README.md` and `lua-doc.md` are not unpacked. *(verified: Azahar scenario B on the real zip, 2026-12-10)*
+- Writing that release to an empty emulated SD: 27 writes (26 + the payload last), `state.json` `godmode9.gm9_release` has the 26 release hashes. *(verified: Azahar, 2026-12-10)*
+
 ## Universal-DB browser
 
 - `data/full.json` has 473 entries (2026-12-10), 2.3 MB raw; `anemone3ds` and `checkpoint` each have a `.3dsx` and a `.cia` under `downloads`; `ftpd` has four files (two `.3dsx`, two `.cia`): the "ambiguous" case. *(verified: parsed it, 2026-12-10)*

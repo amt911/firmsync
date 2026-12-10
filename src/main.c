@@ -14,6 +14,7 @@
 #include "core/udb_search.h"
 #include "core/ui_layout.h"
 #include "core/ui_view.h"
+#include "core/ui_view_gm9.h"
 #include "log.h"
 #include "ui/ui.h"
 #include "version.h"
@@ -559,6 +560,99 @@ static void ui_luma(session *s, bool auto_yes)
     free(job);
 }
 
+/* "Download GodMode9": download, then (when everything validated) one confirmation and the install on the SD: the gm9/ files
+ * first, the payload last. The second question and the refusal work as in ui_luma. `auto_yes` (test builds only) answers
+ * the install questions itself, never the refusal. */
+static void ui_gm9(session *s, bool auto_yes)
+{
+    fs_app *app = s->app;
+    ui_download(s, 1);
+    if (app->comps[1].status != FS_CS_DOWNLOADED) {
+        return; /* the reason is on the bottom screen */
+    }
+    fs_gm9_job *job = calloc(1, sizeof(*job)); /* holds the plan and the payload: off the stack */
+    if (job == NULL) {
+        fs_app_notice(app, true, FS_TR(app->lang, "GodMode9: out of memory.", "GodMode9: sin memoria."));
+        return;
+    }
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    if (!fs_app_gm9_prepare(app, false, job)) {
+        free(job);
+        return;
+    }
+    if (job->plan.verdict == FS_GM9_V_NOT_GM9) {
+        int n = fs_ui_build_notgm9_confirm(app->lang, &job->plan, title, sizeof(title), lines);
+        if (n < 0) { /* the fixed lines and the sentence do not fit: fail loudly, never show a question with lines missing */
+            fs_app_notice(app, true, FS_TR(app->lang, "GodMode9: the question does not fit the screen; nothing was written.", "GodMode9: la pregunta no cabe en la pantalla; no se escribió nada."));
+            fs_app_gm9_job_free(job);
+            free(job);
+            return;
+        }
+        for (int k = 0; k < n; k++) {
+            shown[k] = lines[k];
+        }
+        build_model(s);
+        if (auto_yes || !fs_ui_confirm(s->ui, &s->model, title, shown, n, true)) {
+            fs_app_notice(app, true, fs_gm9_verdict_message(FS_GM9_V_NOT_GM9, app->lang));
+            fs_app_gm9_job_free(job);
+            free(job);
+            return;
+        }
+        fs_app_gm9_job_free(job);
+        if (!fs_app_gm9_prepare(app, true, job)) {
+            free(job);
+            return;
+        }
+    }
+    if (job->plan.verdict == FS_GM9_V_NOTHING) {
+        fs_app_gm9_install(app, job); /* nothing to write: records the tag and hashes (not under a dry run), says so */
+        fs_app_gm9_job_free(job);
+        free(job);
+        return;
+    }
+    if (job->plan.verdict != FS_GM9_V_OK) {
+        fs_app_notice(app, true, fs_gm9_verdict_message(job->plan.verdict, app->lang));
+        fs_app_gm9_job_free(job);
+        free(job);
+        return;
+    }
+    fs_ui_gm9_confirm c = {&job->plan, job->have_sd, job->sd, app->cfg.dry_run};
+    int n = fs_ui_build_gm9_confirm(app->lang, &c, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    /* `auto_yes` is true only in FIRMSYNC_AUTORUN (test) builds: `make cia` refuses them, they draw TEST BUILD and they are never
+     * packaged, so no released build answers these questions by itself. */
+    bool go = auto_yes;
+    if (!go) {
+        build_model(s);
+        go = fs_ui_confirm(s->ui, &s->model, title, shown, n, job->plan.not_gm9_forced);
+    }
+    if (go && job->plan.ask != FS_GM9_ASK_NONE && !auto_yes) {
+        char question[256];
+        fs_gm9_ask_text(&job->plan, app->lang, question, sizeof(question));
+        n = fs_ui_build_sentence_confirm(FS_TR(app->lang, "Are you sure?", "¿Seguro?"), question, title, sizeof(title), lines);
+        for (int k = 0; k < n; k++) {
+            shown[k] = lines[k];
+        }
+        build_model(s);
+        go = fs_ui_confirm(s->ui, &s->model, title, shown, n, true);
+    }
+    if (!go) {
+        fs_app_notice(app, false, FS_TR(app->lang, "GodMode9: cancelled, nothing was written to the SD.", "GodMode9: cancelado, no se escribió nada en la SD."));
+    } else {
+        snprintf(s->label, sizeof(s->label), FS_TR(app->lang, "Installing GodMode9…", "Instalando GodMode9…"));
+        begin_busy(s, FS_TR(app->lang, "Writing to the SD. Do not turn off the console.", "Escribiendo en la SD. No apagues la consola."), -1);
+        if (fs_app_gm9_install(app, job) && !app->cfg.dry_run) {
+            fs_app_cn_check(app); /* the SD payload changed: the CTRNAND comparison is read again (read-only) */
+        }
+        end_busy(s);
+    }
+    fs_app_gm9_job_free(job);
+    free(job);
+}
+
 #ifdef FIRMSYNC_AUTORUN
 static void ui_download_pending(session *s)
 {
@@ -571,7 +665,11 @@ static void ui_download_pending(session *s)
                 ui_luma(s, true); /* NO confirmation in an autorun build: never ship one */
 #endif
             } else {
-                ui_download(s, i);
+#ifdef FIRMSYNC_AUTORUN_CONFIRM
+                ui_gm9(s, false); /* screenshots: stops at the questions */
+#else
+                ui_gm9(s, true); /* NO confirmation in an autorun build: never ship one */
+#endif
             }
         }
     }
@@ -1083,7 +1181,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
             if (s.page == 1) {
                 ui_install_all(&s);
             } else {
-                ui_download(&s, 1);
+                ui_gm9(&s, false);
             }
             discard_input();
             break;

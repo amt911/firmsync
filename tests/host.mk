@@ -70,7 +70,9 @@ $(VENV)/.installed: tools/requirements-dev.txt
 # (gcovr's --fail-under-* applies to the total of its filter, so those get one call per file).
 # Built without sanitizers and at -O0: their instrumentation adds branches gcov would count.
 COV_CRITICAL	:=	firm paths gm9_policy ctrnand
-GCOVR_ARGS	:=	--root . --object-directory $(COV_BUILD) --exclude-unreachable-branches
+# SHA-256's rotr runs over 100 million times in the plan tests (every plan hashes the payload): gcovr takes that for the gcov bug
+# 68080 unless its limit is raised. Real counts here stay far below 10^10.
+GCOVR_ARGS	:=	--root . --object-directory $(COV_BUILD) --exclude-unreachable-branches --gcov-suspicious-hits-threshold 10000000000
 
 coverage: venv
 	rm -rf $(COV_BUILD)

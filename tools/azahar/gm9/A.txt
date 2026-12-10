@@ -1,0 +1,9 @@
+untilframe 120
+clickuntil 563 552 v2.2.3,  @120
+clickuntil 716 631 plan verdict @120
+pause 2
+shot A-confirm-en
+click 566 691
+until would write 27 files @120
+pause 1
+shot A-result-en

@@ -1,0 +1,8 @@
+untilframe 120
+clickuntil 563 552 v2.2.3,  @120
+clickuntil 716 631 plan verdict @120
+pause 2
+shot D-refusal-es
+click 714 691
+pause 2
+shot D-notice-es

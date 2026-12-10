@@ -1,0 +1,8 @@
+untilframe 120
+clickuntil 563 552 v2.2.3,  @120
+clickuntil 716 631 plan verdict @120
+pause 2
+click 566 691
+until files written; stopped at @120
+pause 1
+shot E-result-en

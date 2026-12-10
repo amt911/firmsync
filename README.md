@@ -15,6 +15,12 @@ de la SD que no sea Luma se rechaza salvo que lo fuerces. **Sincronizar con CTRN
 **Escribe en la NAND**: necesita una copia de la NAND hecha con GodMode9 y una SD con un Luma que arranque. Prueba primero con `dry_run = true`;
 pasos en [`docs/TESTING.md`](docs/TESTING.md).
 
+**Instalar GodMode9 en la SD (hito 7):** el botón **L** descarga la release, comprueba el FIRM y su `.sha` y, tras una
+confirmación, escribe primero los archivos de `gm9/` y el último el payload (`GodMode9.firm`, con su `.bak`). En `gm9/`: lo
+que no está se copia, lo que no has tocado se sobrescribe, lo que has modificado (o si no hay estado previo) se deja y la
+versión nueva va a `<archivo>.new`, que se lista como conflicto. Nunca borra nada de `gm9/`, nunca instala
+`GodMode9_dev.firm` ni `ntrboot/`. La copia del payload a CTRNAND es el hito 6.
+
 > ⚠️ **En desarrollo. Todavía no hace nada útil: no la uses en tu consola.** Escribir en la NAND es
 > delicado; la seguridad va por delante de las funciones. El estado de cada hito está en
 > [`docs/ROADMAP.md`](docs/ROADMAP.md).
