@@ -402,9 +402,9 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
     }
 #endif
     if (!fs_net_get(url, src->kind == FS_SRC_GITHUB ? "application/vnd.github+json" : "application/json", false, API_MAX,
-                    app->check_net, app->check_ctx, &resp, app->lang, neterr, sizeof(neterr))) {
+                    app->check_active ? app->check_net : NULL, app->check_active ? app->check_ctx : NULL, &resp, app->lang, neterr, sizeof(neterr))) {
         snprintf(err, errlen, "%s", neterr);
-        if (!app->check_cancelled) { /* B aborted the request: not an error, nothing to log */
+        if (!(app->check_active && app->check_cancelled)) { /* B aborted the request: not an error, nothing to log */
             log_check_error(app, name, neterr);
         }
         return FETCH_FAIL;
@@ -770,7 +770,7 @@ static void cancel_reset(fs_app *app, int done)
     app->self.error[0] = '\0';
 }
 
-void fs_app_check(fs_app *app)
+static void check_all(fs_app *app)
 {
     if (!app->cfg_ok || !app->net_ready) {
         say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available. Turn Wi-Fi on and try again.", "La red no está disponible. Activa el Wi-Fi e inténtalo de nuevo.") : app->cfg_error);
@@ -787,7 +787,7 @@ void fs_app_check(fs_app *app)
         apps_enabled += app->cfg.apps[i].enabled;
     }
     const int total = fs_check_total(comps_enabled, apps_enabled, app->self.repo_ok);
-    int done = 0; /* items fully handled so far */
+    int done = 0; /* announced steps finished so far; not guaranteed to reach total at the end (self-check), the UI must not rely on it */
     app->check_cancelled = false;
     free_udb(app);
     for (int i = 0; i < 2; i++) {
@@ -898,6 +898,13 @@ void fs_app_check(fs_app *app)
     } else {
         say(app, false, "%s", FS_TR(app->lang, "Everything is up to date.", "Todo está al día."));
     }
+}
+
+void fs_app_check(fs_app *app)
+{
+    app->check_active = true; /* the hook fields are read only while this runs; one exit point */
+    check_all(app);
+    app->check_active = false;
 }
 
 /* Tags go into a directory name: keep [A-Za-z0-9._-]. */

@@ -133,11 +133,12 @@ typedef struct {
     bool net_ready;
     /* Step hook of fs_app_check: called before each item with its 1-based number, the total and its name; false = cancel.
      * check_net / check_ctx go to the release queries (false aborts the request; the callback sets check_cancelled first).
-     * All NULL / false by default: every other caller behaves as before. */
+     * All NULL / false by default; read only while fs_app_check runs (check_active), so every other caller behaves as before. */
     fs_check_step_fn check_step;
     fs_net_progress check_net;
     void *check_ctx;
     bool check_cancelled;
+    bool check_active;  /* true only inside fs_app_check: the hook fields above are read only then */
     unsigned message_seq; /* bumped by every say(): the UI shows a long error once per message, even when the text repeats */
     char message[FS_MSG_MAX];
     bool message_is_error;
