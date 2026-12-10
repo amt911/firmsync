@@ -121,13 +121,33 @@ while IFS= read -r hit; do
         *) echo "archive id other than ARCHIVE_NAND_CTR_FS (in fsutil.c): $hit"; bad=1 ;;
     esac
 done < <(grep -nHoE '\bARCHIVE_[A-Z0-9_]+' "${files[@]}" || true)
-# The archive is opened in exactly this shape, on one line: FSUSER_OpenArchive(&var, ARCHIVE_NAND_CTR_FS, ...).
+# The archive is opened in exactly this shape, on one line: FSUSER_OpenArchive(&var, ARCHIVE_NAND_CTR_FS, ...). Every call
+# is checked on its own (grep -o gives one match per call): two calls on a line cannot hide a bad one behind a good one.
 while IFS= read -r hit; do
     [[ -z "$hit" ]] && continue
-    grep -qE '\bFSUSER_OpenArchive[[:space:]]*\([[:space:]]*&[A-Za-z_][A-Za-z0-9_]*[[:space:]]*,[[:space:]]*ARCHIVE_NAND_CTR_FS[[:space:]]*,' <<<"$hit" && continue
+    call="${hit#*:*:}"
+    grep -qE '^FSUSER_OpenArchive[[:space:]]*\([[:space:]]*&[A-Za-z_][A-Za-z0-9_]*[[:space:]]*,[[:space:]]*ARCHIVE_NAND_CTR_FS[[:space:]]*,' <<<"$call" && continue
     echo "FSUSER_OpenArchive not in the form (&var, ARCHIVE_NAND_CTR_FS, ...) on one line: $hit"
     bad=1
-done < <(scan '\bFSUSER_OpenArchive[[:space:]]*\(' "${files[@]}")
+done < <(grep -nHoE '\bFSUSER_OpenArchive[[:space:]]*\([^;]*' "${files[@]}" || true)
+# FS handles are called, never aliased: outside fsutil.c no FSFILE_/FSDIR_ name at all (a #define, a function pointer or an
+# assignment would hide a call from the scans above); inside it each FSUSER_/FSFILE_/FSDIR_ name is directly followed by '('.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "FSFILE_/FSDIR_ name outside src/fsutil.c: $hit"
+    bad=1
+done < <(grep -nHoE '\b(FSFILE|FSDIR)_[A-Za-z0-9_]+' "${files[@]}" | awk -F: '$1 != "src/fsutil.c" && $1 != "include/fsutil.h" {print}' || true)
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "FSUSER_/FSFILE_/FSDIR_ name not directly called (a #define, alias or function pointer) in fsutil.c: $hit"
+    bad=1
+done < <(scan '(^|[^"A-Za-z0-9_])(FSUSER|FSFILE|FSDIR)_[A-Za-z0-9_]+([[:space:]]*[^[:space:](A-Za-z0-9_]|[[:space:]]*$)' src/fsutil.c)
+# Raw IPC to the FS (or any) service: nothing in FirmSync talks to a service by hand.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "raw service or IPC access (srvGetServiceHandle, svcSendSyncRequest, IPC_MakeHeader, command buffer): $hit"
+    bad=1
+done < <(scan '\b(srvGetServiceHandle[A-Za-z]*|svcSendSyncRequest[A-Za-z]*|IPC_MakeHeader|getThreadCommandBuffer)\b' "${files[@]}")
 # No raw archive ids as numbers (0x567890AB, 0x1234567D..., 0x2345678x, 0x3456789x), no other FS service or session handle.
 while IFS= read -r hit; do
     [[ -z "$hit" ]] && continue

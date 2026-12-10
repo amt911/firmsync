@@ -73,6 +73,46 @@ expect_pass "CTRNAND free-space media"
 fresh; plant src/fsutil.c 'static int t = MEDIATYPE_NAND;'
 expect_fail "AM media NAND still refused (the SYSTEM_ rule did not loosen it)" "media other than exactly MEDIATYPE_SD"
 
+# every construct the script claims to ban, planted once
+fresh; plant src/fsutil.c 'static void t(void){ FS_Archive a; FSUSER_OpenArchive(&a, ARCHIVE_NAND_CTR_FS, p); FSUSER_OpenArchive(&a, ARCHIVE_NAND_RW, p); }'
+expect_fail "two OpenArchive calls on one line, the second bad" "archive id other than ARCHIVE_NAND_CTR_FS"
+fresh; plant src/fsutil.c 'static void t(void){ FS_Archive a; FSUSER_OpenArchive(&a, ARCHIVE_NAND_CTR_FS, p); FSUSER_OpenArchive(&a, id, p); }'
+expect_fail "two OpenArchive calls on one line, the second with a variable id" "FSUSER_OpenArchive not in the form"
+fresh; plant src/fsutil.c 'static void t(void){ FS_Archive a; FSUSER_OpenArchive(&a, ARCHIVE_NAND_CTR_FS, p); FSUSER_OpenArchive(&a, ARCHIVE_NAND_CTR_FS, p); }'
+expect_pass "two good OpenArchive calls on one line"
+fresh; plant src/fsutil.c '#define OPEN_ANY FSUSER_OpenFile'
+expect_fail "#define of an FSUSER_ name in fsutil.c" "not directly called"
+fresh; plant src/fsutil.c 'static void t(void){ Result (*f)() = FSUSER_DeleteFile; (void)f; }'
+expect_fail "function pointer to an FSUSER_ call" "not directly called"
+fresh; plant src/fsutil.c 'static void t(void){ Result (*f)() = &FSFILE_Write; (void)f; }'
+expect_fail "function pointer to FSFILE_Write" "not directly called"
+fresh; plant src/app.c '#define FILE_OPEN FSUSER_OpenFile'
+expect_fail "#define of an FSUSER_ name outside fsutil.c" "FSUSER_ outside src/fsutil.c"
+fresh; plant src/app.c '#define W FSFILE_Write'
+expect_fail "#define of FSFILE_Write outside fsutil.c" "FSFILE_/FSDIR_ name outside src/fsutil.c"
+fresh; plant src/main.c 'static void t(void){ FSFILE_Close(h); }'
+expect_fail "FSFILE_Close outside fsutil.c" "FSFILE_/FSDIR_ name outside src/fsutil.c"
+fresh; plant src/ui.c 'static void t(void){ FSDIR_Read(h, &n, 1, e); }'
+expect_fail "FSDIR_Read outside fsutil.c" "FSFILE_/FSDIR_ name outside src/fsutil.c"
+fresh; plant src/net.c 'static void t(void){ Handle h; srvGetServiceHandle(&h, "fs:USER"); }'
+expect_fail "srvGetServiceHandle" "raw service or IPC access"
+fresh; plant src/fsutil.c 'static void t(void){ svcSendSyncRequest(h); }'
+expect_fail "svcSendSyncRequest" "raw service or IPC access"
+fresh; plant src/fsutil.c 'static void t(void){ u32 *c = getThreadCommandBuffer(); c[0] = IPC_MakeHeader(1, 0, 0); }'
+expect_fail "IPC_MakeHeader and the command buffer" "raw service or IPC access"
+for fn in FSREG_Register FSLDR_OpenArchive FSPXI_OpenArchive; do
+    fresh; plant src/fsutil.c "static void t(void){ $fn(0); }"
+    expect_fail "$fn" "raw archive id number or other FS service"
+done
+fresh; plant src/fsutil.c 'static void t(void){ Handle h; fsGetSessionHandle(); }'
+expect_fail "fsGetSessionHandle" "raw archive id number or other FS service"
+for fn in DeleteFile RenameFile CreateFile CreateDirectory DeleteDirectory RenameDirectory; do
+    fresh; plant src/app.c "static void t(void){ FSUSER_$fn(a, p); }"
+    expect_fail "FSUSER_$fn outside fsutil.c" "FSUSER_ outside src/fsutil.c"
+done
+fresh; plant src/fsutil.c 'static void t(void){ FSUSER_DeleteFile(a, p); FSUSER_FormatSaveData(1); }'
+expect_fail "an allowed and a forbidden FSUSER_ call on one line" "FSUSER_ call that FirmSync never makes"
+
 # Linked symbols: fake nm over fake object files.
 fresh; mkdir -p "$work/t/objs"; : >"$work/t/objs/fsutil.o"; : >"$work/t/objs/app.o"; : >"$work/t/objs/log.o"
 cat >"$work/t/fakenm.sh" <<'NMEOF'

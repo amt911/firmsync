@@ -45,7 +45,7 @@ bool fs_cn_sibling(fs_cn_comp comp, const char *path, fs_cn_sibling_kind kind, c
  * (any other code, an error while reading, a short read) is FAILED, which blocks the write. Unknown means failed. */
 typedef enum { FS_CN_READ_OK = 0, FS_CN_READ_ABSENT, FS_CN_READ_FAILED } fs_cn_read;
 #define FS_CN_RESULT_NOT_FOUND 0xC8804478u
-/* open_ok / open_result: FSUSER_OpenFile; hashed_ok: the whole file was read and hashed (only meaningful when open_ok). */
+/* open_ok / open_result: the open call and its Result; hashed_ok: the whole file was read and hashed (only meaningful when open_ok). */
 fs_cn_read fs_cn_read_class(bool open_ok, uint32_t open_result, bool hashed_ok);
 
 typedef struct {
