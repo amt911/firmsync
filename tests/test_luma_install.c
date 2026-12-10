@@ -643,6 +643,37 @@ static void test_configured_paths(void)
     CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_BAD_DEST);
 }
 
+/* The mapping field by field, with every flag different from its neighbours, both ways round. */
+static void test_input_from_config_fields(void)
+{
+    for (int variant = 0; variant < 2; variant++) {
+        bool a = variant == 0, b = !a; /* a: boot.3dsx, b: cacert */
+        fs_config_t c;
+        char text[400];
+        snprintf(text, sizeof(text),
+                 "[luma]\nsd_path = sdmc:/p1.firm\nboot3dsx_path = sdmc:/p2.3dsx\ncacert_path = sdmc:/p3.pem\n"
+                 "update_boot3dsx = %s\nupdate_cacert = %s\n",
+                 a ? "true" : "false", b ? "true" : "false");
+        c = cfg_of(text);
+        fs_luma_input in;
+        memset(&in, 0, sizeof(in));
+        fs_luma_input_from_config(&in, &c);
+        CHECK_EQ_STR(in.files[FS_LUMA_FILE_FIRM].dest, "sdmc:/p1.firm");
+        CHECK_EQ_STR(in.files[FS_LUMA_FILE_3DSX].dest, "sdmc:/p2.3dsx");
+        CHECK_EQ_STR(in.files[FS_LUMA_FILE_CACERT].dest, "sdmc:/p3.pem");
+        CHECK_EQ_INT(in.files[FS_LUMA_FILE_3DSX].wanted, a);
+        CHECK_EQ_INT(in.files[FS_LUMA_FILE_CACERT].wanted, b);
+        CHECK(in.files[FS_LUMA_FILE_FIRM].wanted);
+    }
+    /* boot.firm is wanted even when both optional files are switched off */
+    fs_config_t c = cfg_of("[luma]\nupdate_boot3dsx = false\nupdate_cacert = false\n");
+    fs_luma_input in;
+    memset(&in, 0, sizeof(in));
+    fs_luma_input_from_config(&in, &c);
+    CHECK(in.files[FS_LUMA_FILE_FIRM].wanted);
+    CHECK(!in.files[FS_LUMA_FILE_3DSX].wanted && !in.files[FS_LUMA_FILE_CACERT].wanted);
+}
+
 int main(void)
 {
     len_new = make_firm(firm_new, "13.5", 1);
@@ -661,5 +692,6 @@ int main(void)
     test_dest_recheck();
     test_messages();
     test_configured_paths();
+    test_input_from_config_fields();
     return CHECK_DONE();
 }

@@ -145,6 +145,7 @@ La carpeta `gm9/` (`gm9_folder_path`) sigue esta política, archivo por archivo,
 | Situación del archivo en la SD | Qué hace FirmSync |
 | --- | --- |
 | No existe | Lo copia. |
+| Existe y es idéntico al nuevo | Lo omite. |
 | Existe y no lo has tocado desde la última instalación de FirmSync | Lo sobrescribe con el nuevo (queda su `.bak`). |
 | Existe y lo has modificado (o FirmSync no tiene registro previo) | Lo deja como está y escribe la versión nueva al lado como `<archivo>.new`; sale en la lista de conflictos. |
 | Está en la SD pero ya no en la release | Lo deja. |

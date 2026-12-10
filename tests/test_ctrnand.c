@@ -746,6 +746,30 @@ static void test_configured_ctrnand_paths(void)
     CHECK(fs_cn_dest_check(FS_CN_GM9, "/boot.firm") != FS_PATH_OK);
 }
 
+/* fs_cn_paths_from_config, every field of both components, with the two sync flags different both ways round. */
+static void test_paths_from_config_fields(void)
+{
+    for (int variant = 0; variant < 2; variant++) {
+        bool l = variant == 0, g = !l;
+        char text[500];
+        snprintf(text, sizeof(text),
+                 "[luma]\nsd_path = sdmc:/l.firm\nctrnand_sync = %s\n[godmode9]\nsd_payload_path = sdmc:/g.firm\n"
+                 "ctrnand_payload_path = /rw/luma/payloads/g.firm\nctrnand_payload_sync = %s\n",
+                 l ? "true" : "false", g ? "true" : "false");
+        fs_config_t c;
+        fs_config_error_t e;
+        CHECK(fs_config_parse(text, strlen(text), FS_LANG_EN, &c, &e));
+        fs_cn_config_paths lp = fs_cn_paths_from_config(&c, FS_CN_LUMA);
+        fs_cn_config_paths gp = fs_cn_paths_from_config(&c, FS_CN_GM9);
+        CHECK_EQ_STR(lp.sd_src, "sdmc:/l.firm");
+        CHECK_EQ_STR(lp.dest, "/boot.firm");
+        CHECK_EQ_INT(lp.sync_enabled, l);
+        CHECK_EQ_STR(gp.sd_src, "sdmc:/g.firm");
+        CHECK_EQ_STR(gp.dest, "/rw/luma/payloads/g.firm");
+        CHECK_EQ_INT(gp.sync_enabled, g);
+    }
+}
+
 int main(void)
 {
     test_dest_check();
@@ -768,5 +792,6 @@ int main(void)
     test_messages();
     test_free_with_tmp_and_postcheck();
     test_configured_ctrnand_paths();
+    test_paths_from_config_fields();
     return CHECK_DONE();
 }

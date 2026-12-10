@@ -112,6 +112,12 @@ ROWS = [
     ("map-dest", "the config's boot.3dsx path is what the plan input gets", "src/core/luma_install.c", "[FS_LUMA_FILE_3DSX] = {cfg->luma.boot3dsx_path,", "[FS_LUMA_FILE_3DSX] = {cfg->luma.cacert_path,", "test-luma_install"),
     ("logtail-wanted", "the old log is read only for the lines the current one left free", "src/core/logrot.c", "? max - n_cur : 0;", "? max : 0;", "test-logrot"),
     ("cn-map-dest", "the Luma CTRNAND destination comes from the config, not a constant", "src/core/ctrnand.c", "cfg->luma.sd_path, cfg->luma.ctrnand_path,", "cfg->luma.sd_path, cfg->luma.sd_path,", "test-ctrnand"),
+    ("map-cacert-wanted", "cacert's wanted flag is update_cacert", "src/core/luma_install.c", "[FS_LUMA_FILE_CACERT] = {cfg->luma.cacert_path, cfg->luma.update_cacert}", "[FS_LUMA_FILE_CACERT] = {cfg->luma.cacert_path, cfg->luma.update_boot3dsx}", "test-luma_install"),
+    ("map-firm-wanted", "boot.firm is wanted whatever the optional flags say", "src/core/luma_install.c", "[FS_LUMA_FILE_FIRM] = {cfg->luma.sd_path, true}", "[FS_LUMA_FILE_FIRM] = {cfg->luma.sd_path, cfg->luma.update_cacert}", "test-luma_install"),
+    ("cn-map-gm9-sync", "the GodMode9 CTRNAND sync flag is its own key", "src/core/ctrnand.c", "cfg->gm9.ctrnand_payload_path, cfg->gm9.ctrnand_payload_sync}", "cfg->gm9.ctrnand_payload_path, cfg->luma.ctrnand_sync}", "test-ctrnand"),
+    ("gm9-map-payload", "the GodMode9 payload destination is sd_payload_path", "src/core/gm9_install.c", 'cfg->gm9.sd_payload_path);', 'cfg->gm9.gm9_folder_path);', "test-gm9_install"),
+    ("gm9-map-folder", "the gm9/ folder destination is gm9_folder_path", "src/core/gm9_install.c", '"%s", cfg->gm9.gm9_folder_path);', '"%s", cfg->gm9.sd_payload_path);', "test-gm9_install"),
+    ("gm9-map-wanted", "update_gm9_folder switches the folder", "src/core/gm9_install.c", "in->folder_wanted = cfg->gm9.update_gm9_folder;", "in->folder_wanted = true;", "test-gm9_install"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

@@ -1441,6 +1441,62 @@ static void test_record_outcome(void)
     CHECK(wanted);
 }
 
+/* Configurable paths, end to end: config.ini values reach the destinations the plan writes, through fs_gm9_input_from_config
+ * (the function src/app.c calls); renamed payloads (start_GodMode9.firm, x_GodMode9.firm) and a moved gm9/ folder work, and what
+ * must be refused still is. */
+static void load_config(const char *text, fs_config_t *c)
+{
+    fs_config_error_t e;
+    CHECK(fs_config_parse(text, strlen(text), FS_LANG_EN, c, &e));
+}
+
+static void test_configured_paths(void)
+{
+    static const char *payloads[] = {"sdmc:/luma/payloads/start_GodMode9.firm", "sdmc:/luma/payloads/x_GodMode9.firm",
+                                     "sdmc:/backup/GM9.firm"};
+    for (size_t k = 0; k < sizeof(payloads) / sizeof(payloads[0]); k++) {
+        char text[256];
+        snprintf(text, sizeof(text), "[godmode9]\nsd_payload_path = %s\ngm9_folder_path = sdmc:/tools/gm9/\n", payloads[k]);
+        fs_config_t c;
+        load_config(text, &c);
+        fresh_release();
+        fs_gm9_input_from_config(&in, &c);
+        CHECK(in.folder_wanted);
+        fs_gm9_plan_build(&in, &plan);
+        CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
+        CHECK_EQ_STR(step_of("scripts/alpha.gm9")->dest, "sdmc:/tools/gm9/scripts/alpha.gm9"); /* trailing "/" dropped by the loader */
+        const fs_gm9_step *ps = payload();
+        CHECK_EQ_STR(ps->dest, payloads[k]); /* the payload, last, at the configured name and nowhere else */
+        for (size_t i = 0; i < plan.n; i++) {
+            CHECK(strcmp(plan.steps[i].dest, "sdmc:/luma/payloads/GodMode9.firm") != 0);
+            CHECK(strncmp(plan.steps[i].dest, "sdmc:/gm9/", 10) != 0);
+        }
+    }
+    /* update_gm9_folder = false: no gm9/ step at all, the payload still goes where configured */
+    fs_config_t c;
+    load_config("[godmode9]\nupdate_gm9_folder = false\nsd_payload_path = sdmc:/luma/payloads/start_GodMode9.firm\n", &c);
+    fresh_release();
+    fs_gm9_input_from_config(&in, &c);
+    CHECK(!in.folder_wanted);
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.n, 1);
+    CHECK_EQ_STR(plan.steps[0].dest, "sdmc:/luma/payloads/start_GodMode9.firm");
+    /* what the loader refuses never reaches a plan; what a caller could still pass, the plan refuses */
+    fs_config_t bad;
+    fs_config_error_t e;
+    const char *refused[] = {"[godmode9]\nsd_payload_path = /boot.firm\n", "[godmode9]\nsd_payload_path = sdmc:/luma/payloads/GodMode9.bin\n",
+                             "[godmode9]\ngm9_folder_path = /rw/gm9\n", "[godmode9]\ngm9_folder_path = sdmc:/\n",
+                             "[godmode9]\nsd_payload_path = sdmc:/../x.firm\n"};
+    for (size_t k = 0; k < sizeof(refused) / sizeof(refused[0]); k++) {
+        CHECK(!fs_config_parse(refused[k], strlen(refused[k]), FS_LANG_EN, &bad, &e));
+    }
+    fresh_release();
+    fs_gm9_input_from_config(&in, &c);
+    snprintf(in.payload_dest, sizeof(in.payload_dest), "/rw/luma/payloads/GodMode9.firm"); /* a NAND path is no SD destination */
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_BAD_DEST);
+}
+
 int main(void)
 {
     test_row_copy();
@@ -1472,6 +1528,7 @@ int main(void)
     test_messages();
     test_block_tmp_and_bak_old();
     test_block_bak_needs_the_recorded_hash();
+    test_configured_paths();
     test_block_new_edited_by_the_user();
     test_blocked_files_alone_are_not_nothing();
     test_check_target_directly();

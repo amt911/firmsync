@@ -1051,9 +1051,7 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
     memset(&in, 0, sizeof(in));
     in.tag = c->latest.tag;
     in.force_not_gm9 = force_not_gm9;
-    in.folder_wanted = app->cfg.gm9.update_gm9_folder;
-    snprintf(in.folder_dest, sizeof(in.folder_dest), "%s", app->cfg.gm9.gm9_folder_path);
-    snprintf(in.payload_dest, sizeof(in.payload_dest), "%s", app->cfg.gm9.sd_payload_path);
+    fs_gm9_input_from_config(&in, &app->cfg); /* payload_dest, folder_wanted and folder_dest, from config.ini */
     in.prev = app->state_ok ? &app->state : NULL; /* an unreadable state.json is "no previous state": conflicts, never overwrites */
 
     /* The marker: absent or unreadable means "the unpack never finished". */
