@@ -69,7 +69,14 @@ put("gm9/languages/en.trf", z.read("gm9/languages/en.trf"))      # identical to 
 put("gm9/scripts/mine.gm9", b"a script of my own\n")             # not in the release: never touched
 fw = z.read("GodMode9.firm")
 assert b"GodMode9 v2.2.3" in fw
-put("luma/payloads/GodMode9.firm", fw.replace(b"GodMode9 v2.2.3", b"GodMode9 v2.2.2"))  # the previous release (not a valid FIRM: nobody validates the SD copy)
+# The previous release: the same FIRM with the version text changed and the section hashes recomputed, because the app only
+# calls an SD payload GodMode9 when it passes the full FIRM validation.
+old = bytearray(fw.replace(b"GodMode9 v2.2.3", b"GodMode9 v2.2.2"))
+for i in range(4):
+    off, size = int.from_bytes(old[0x40 + 0x30 * i:0x44 + 0x30 * i], "little"), int.from_bytes(old[0x48 + 0x30 * i:0x4c + 0x30 * i], "little")
+    if size:
+        old[0x50 + 0x30 * i:0x70 + 0x30 * i] = hashlib.sha256(bytes(old[off:off + size])).digest()
+put("luma/payloads/GodMode9.firm", bytes(old))
 state = {"schema": 1, "luma": {"tag": "", "files": {}},
          "godmode9": {"tag": "v2.2.2", "files": {},
                       "gm9_release": {"scripts/NANDManager.gm9": h(old_nand), "scripts/GM9Megascript.gm9": h(old_mega)}},
