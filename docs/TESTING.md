@@ -322,6 +322,41 @@ Mismas reglas de escritura (solo `sdmc:/`). Haz una copia de la SD antes.
 6. **Bajo `gm9/` nunca se reemplaza.** Con la app desinstalada, deja un `sdmc:/gm9/scripts/extra.gm9` distinto del de `extras/` y reinstala: el tuyo queda intacto y aparece `extra.gm9.new`.
 - Me mandas: foto de cada confirmación y del mensaje final, `log.txt`, y el SHA-256 de los archivos de la SD y de `extras/`.
 
+### Apps — un CIA con sus archivos en un zip (consola real)
+
+Escribe la NAND (ticket) y la SD. Haz antes una copia de la SD. Prueba primero `dry_run = true`, después el real.
+
+1. `apps.ini`:
+   ```
+   [Nimbus]
+   repo = PretendoNetwork/nimbus
+   format = zip
+   zip_asset = cia.*.zip
+   ```
+   (sin `zip_asset` se ve `Choose a file first…`: la versión trae `3dsx.*.zip` y `cia.*.zip`; **X** abre la lista, marca `cia.*.zip`).
+2. **Simulacro** (`dry_run = true`): **A**, luego **X**. Baja el zip (barra de progreso), saca el CIA a `tmp/`, lo valida y pregunta con:
+   `Nimbus <tag>`, `CIA: title <id>, version x.y.z; … contents match the TMD`, `Files: N (new: …)` y `Into sdmc:/3ds/nimbus/update/… ; hashes in the log`.
+   - PASS: tras **Yes** el mensaje dice `Dry run: … files checked, nothing written` y `.cia downloaded to tmp and validated; dry run, AM not called`; la SD no cambia
+     (`3ds/nimbus/update/` no existe) y `log.txt` tiene `dry-run extras Nimbus: … would be written` por archivo.
+3. **Real** (`dry_run = false`): lo mismo; tras **Yes** `.cia installed: look for it on the HOME Menu` y `files: N written`.
+   - PASS: el icono de Nimbus sale en HOME; los archivos de `3ds/nimbus/update/` existen con el SHA-256 del zip (`sha256sum` en el PC);
+     `state.json` tiene `cias` (con `asset`) y `zip_files` con la etiqueta y el hash de cada archivo; la fila pasa a `Up to date`.
+4. **Actualizar con un archivo tuyo cambiado.** Edita un archivo de `3ds/nimbus/update/`, pon en `state.json` una etiqueta vieja para la app y repite:
+   la confirmación dice `…as .new: 1` con el nombre; PASS: tu archivo queda igual y aparece `<archivo>.new`. Un archivo que no tocaste se reemplaza y deja `.bak`.
+5. **Rechazos**: un zip con dos `.cia`, o una ruta con `..`, no se instala (mensaje en la fila y motivo completo en `log.txt`); nada se escribe.
+- Me mandas: foto de cada pregunta y del mensaje final, `state.json`, `log.txt`, el SHA-256 de los archivos de la SD y del zip.
+
+### Apps — varios archivos que coinciden: preguntar (consola real)
+
+1. `apps.ini`: `[ftpd]` / `repo = mtheall/ftpd` / `format = cia` (la versión trae `ftpd.cia` y `ftpd-classic.cia`, con el mismo ID de título `000400000BEEF500`).
+2. **A**: la fila dice `Choose a file first: the release has several (press X on the app).` y no hay actualizaciones que instalar; **L** no la instala (el registro
+   dice `Install everything missing: ftpd skipped: …`).
+3. **X**: la lista de abajo muestra los archivos con su tamaño. Toca (o **A**) `ftpd.cia`, **START**: `apps.ini` pasa a tener `cia_asset = ftpd.cia` y la app se comprueba de nuevo.
+   - PASS: la fila ya no pide elegir; **B** en la lista cancela sin cambiar `apps.ini`.
+4. Repite marcando los dos: el segundo queda como sección propia `[ftpd-classic]` con su `cia_asset`. Instala `[ftpd]`; al instalar `[ftpd-classic]` FirmSync **se niega**
+   (`title … is already installed by [ftpd] from another file`) antes de llamar al instalador, porque el ID de título es el mismo.
+- Me mandas: foto de la lista y de cada mensaje, `apps.ini` antes y después, `log.txt`.
+
 ### Apps — buscar en Universal-DB (4f)
 
 Escribe en `sdmc:/3ds/firmsync/config.ini` y `apps.ini` (siempre con la función segura: comprueba que el resultado se carga,

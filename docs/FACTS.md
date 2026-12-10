@@ -76,6 +76,12 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Azahar: an app with extras installed (`extras: 2 written`), updated (`1 written, 1 kept as .new`; the edited file kept its SHA-256) and dry-run (nothing written) as in `docs/TESTING.md` § extras. *(verified: autorun builds on the emulated SD, 2026-12-10)*
 - Under `gm9/` an extra never replaces a different file: it goes to `<file>.new` even on install; a file GodMode9's release tracks in `state.json` is refused. Extras names: ASCII only, no `~` + digit, no leading space; at most 4 MiB per file; peak memory about 8 MiB per extra (`docs/FINDINGS.md`).
 
+## Zip apps and several matching files
+
+- Nimbus v2.2.0 has `cia.2.2.0.zip` (entries `cias/nimbus.cia` and files under `3ds/nimbus/update/`) and `3dsx.*.zip`; ftpd v3.2.1 has `ftpd.cia` and `ftpd-classic.cia`, both title `000400000BEEF500`. *(source: the orchestrator's check of the real release assets, 2026-12-10; not re-downloaded by the implementer, and no real zip is in the repo: the tests build synthetic ones)*
+- The host tests cover the zip list rules (`tests/test_zipapp.c`), the plan policy (`tests/test_zip_plan_policy.c`), the state records (`tests/test_state_zip.c`), the picker's state machine and its apps.ini rewrite (`tests/test_pick.c`, `tests/test_appslist_picks.c`). *(verified: `make test`, 2026-12-10)*
+- Limits on the SD: CIA inside a zip 16 MiB (`FS_ZIPAPP_MAX_CIA`), the zip itself 16 MiB (`FS_ASSET_MAX_SIZE`), files 64 / 4 MiB / 16 MiB, `zip_files` in state.json 256. *(read `include/core/zipapp.h`, `include/core/state.h`)*
+
 ## GodMode9 on the SD
 
 - Release v2.2.3 (`GodMode9-v2.2.3-20260331144941.zip`, SHA-256 `3673b862...beca`, 5 310 686 bytes unpacked, 50 entries): the plan keeps `GodMode9.firm` (SHA-256 `596a3d5a...c9cc`), its 32-byte `.sha` and 26 files under `gm9/` (`languages/` 23, `scripts/` 2, `support/` 2 zero-byte `.here` files), 28 in all; `GodMode9_dev.firm`, `ntrboot/`, `elf/`, `sample/`, `README.md` and `lua-doc.md` are not unpacked. *(verified: Azahar scenario B on the real zip, 2026-12-10)*

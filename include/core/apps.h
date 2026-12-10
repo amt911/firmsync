@@ -63,8 +63,7 @@ fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed
 
 /* Which other section already installed the CIA with this title ID? Returns its index in cfg->apps, or -1 for none. A CIA
  * whose title ID another section installed would replace that app (two files of one release, like ftpd.cia and
- * ftpd-classic.cia, are one title), so the caller refuses before AM is called. `asset` is the release file about to be
- * installed. A record without a recorded file (state.json from before this) has an unknown owner: -1. */
+ * ftpd-classic.cia, are one title), so the caller refuses before AM is called. A record without a recorded file (state.json from before this) has an unknown owner: -1. */
 int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id);
 
 /* "Several matching files" (FS_GH_MANY_ASSETS): ask the user when there is a screen to ask on, otherwise skip the app
