@@ -476,4 +476,8 @@ No escribe nada. Con varias apps en `apps.ini` (cuantas más, mejor se ve).
    `Comprobación cancelada: N de M comprobados.`); las filas ya comprobadas conservan su estado, las demás dicen `Not checked`
    (`Sin comprobar`) y no hay ninguna fila en rojo. `log.txt` no registra un `ERROR` por la cancelación.
 3. **Volver a comprobar.** A sin tocar B. PASS: todo se comprueba con normalidad, igual que antes.
-4. **Sin Wi-Fi.** Apaga el Wi-Fi y A. PASS: sale el mensaje de red de siempre, sin resumen de cancelación.
+4. **HOME durante la comprobación.** A, pulsa HOME y vuelve a la app. PASS: la comprobación sigue donde iba y termina
+   con normalidad (HOME solo pausa: `aptMainLoop()` bloquea y devuelve true al volver; no cancela). Después, A otra vez y
+   cierra la app desde HOME (cerrar software): PASS: sale limpia, sin pantalla de error (solo ese cierre hace que
+   `!aptMainLoop()` cancele la comprobación).
+5. **Sin Wi-Fi.** Apaga el Wi-Fi y A. PASS: sale el mensaje de red de siempre, sin resumen de cancelación.
