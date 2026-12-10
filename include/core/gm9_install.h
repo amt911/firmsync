@@ -95,7 +95,7 @@ typedef struct {
 
 typedef struct {
     fs_gm9_verdict verdict;
-    char bad[FS_PATH_MAX];      /* the file a verdict names (MARKER_EXTRA, MISSING, TAMPERED, BAD_DEST) */
+    char bad[FS_PATH_MAX + 8];  /* the file a verdict names (MARKER_EXTRA, MISSING, TAMPERED, BAD_DEST) */
     fs_firm_result firm_result; /* for INVALID */
     size_t n;
     fs_gm9_step steps[FS_PLAN_MAX]; /* write order: the gm9/ files, then the payload LAST; ~75 KB: heap */

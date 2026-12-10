@@ -38,7 +38,7 @@ static const char *const TABLE[FS_STR_COUNT][2] = {
     [FS_STR_LIST_HINT] = {"A: open   B: back", "A: abrir   B: volver"},
     [FS_STR_BTN_DL_LUMA_1] = {"Install", "Instalar"},
     [FS_STR_BTN_DL_LUMA_2] = {"Luma3DS", "Luma3DS"},
-    [FS_STR_BTN_DL_GM9_1] = {"Download", "Descargar"},
+    [FS_STR_BTN_DL_GM9_1] = {"Install", "Instalar"},
     [FS_STR_BTN_DL_GM9_2] = {"GodMode9", "GodMode9"},
 };
 

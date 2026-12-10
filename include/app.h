@@ -10,6 +10,7 @@
 #include "core/apps.h"
 #include "core/config.h"
 #include "core/github.h"
+#include "core/gm9_install.h"
 #include "core/luma_install.h"
 #include "core/marker.h"
 #include "core/release_plan.h"
@@ -161,6 +162,33 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job);
  * says "N of M written" and names the failing file when it stops partway. */
 bool fs_app_luma_install(fs_app *app, fs_luma_job *job);
 void fs_app_luma_job_free(fs_luma_job *job);
+
+/* ---- GodMode9 on the SD (milestone 7): after fs_app_download of component 1 ---- */
+
+typedef struct {
+    fs_gm9_plan plan;              /* ~75 KB */
+    fs_ready_marker marker;        /* ~37 KB */
+    fs_gm9_file_in *folder;        /* the release's gm9/ files as read (heap), job->nfolder of them */
+    size_t nfolder;
+    uint8_t *firm;                 /* GodMode9.firm and its .sha as read from tmp/ */
+    size_t firm_len;
+    uint8_t *sha;
+    size_t sha_len;
+    bool have_sd;                  /* the SD payload is GodMode9: its version */
+    fs_version_t sd;
+    bool force_not_gm9;            /* what this job was prepared with (a parameter, never kept between jobs) */
+} fs_gm9_job;
+
+/* Reads the ready marker, the payload and the gm9/ files of tmp/ (hashes only for the folder), looks at the SD and at
+ * state.json's previous release hashes and builds the plan. `job` is zeroed first. False only when it could not even be
+ * prepared (out of memory, nothing checked); then app->message says why. A refusal is a true return with a verdict. Writes
+ * nothing. Free the job with fs_app_gm9_job_free. */
+bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job);
+/* Executes the plan: the gm9/ files in plan order, the payload LAST, each through the safe-write function with the planned
+ * SHA-256, after checking that its destination still is what the plan saw. Never deletes. Records state.json (not under
+ * dry_run), the conflicts go to the log and app->message. "N of M written" when it stops partway. */
+bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job);
+void fs_app_gm9_job_free(fs_gm9_job *job);
 
 /* True when the app's status offers an install or update (checked, and not up to date). */
 bool fs_app_install_offered(const fs_app *app, int i);
