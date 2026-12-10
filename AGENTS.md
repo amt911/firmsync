@@ -281,8 +281,7 @@ tools/dkp.sh bash -c 'NM=$DEVKITARM/bin/arm-none-eabi-nm tools/check-writers.sh 
 Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`, `check-writers`) need no devkitPro and
 cannot be mixed with 3DS goals in one `make` call.
 A *(planned)* command moves to the runnable list in the same change that makes it exist.
-Installing devkitPro natively (`dkp-pacman`) is documented in the README for people who prefer it;
-agents use the container, so nothing system-wide is installed.
+Native devkitPro (`dkp-pacman`) is in the README; agents use the container, so nothing system-wide is installed.
 
 ## Tests — the rules that bind every branch
 
