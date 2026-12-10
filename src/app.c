@@ -934,7 +934,8 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
         /* The destination must still be what the plan saw (the SD could have changed during the confirmation). */
         uint8_t now[FS_SHA256_SIZE];
         bool exists = fs_file_exists(s->dest);
-        bool same = exists == s->old_exists && (!exists || (fs_file_sha256(s->dest, now) && memcmp(now, s->old_sha256, FS_SHA256_SIZE) == 0));
+        bool have_now = exists && fs_file_sha256(s->dest, now);
+        bool same = fs_luma_dest_unchanged(s, exists, have_now ? now : NULL);
         if (!same) {
             snprintf(err, sizeof(err), FS_TR(app->lang, "%s changed since the plan was made.", "%s cambió desde que se hizo el plan."), s->dest);
             goto stopped;

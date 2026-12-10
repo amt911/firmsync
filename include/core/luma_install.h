@@ -102,6 +102,10 @@ void fs_luma_plan_build(const fs_luma_input *in, fs_luma_plan *out);
 /* Number of steps that will write something. */
 size_t fs_luma_plan_writes(const fs_luma_plan *p);
 
+/* Right before a step is written: is the destination still what the plan saw? `exists` and, when it does, its SHA-256 now
+ * (`sha256` may be NULL when it could not be read, which counts as changed). */
+bool fs_luma_dest_unchanged(const fs_luma_step *s, bool exists, const uint8_t *sha256);
+
 /* Messages for the user (a verdict other than OK/NOTHING, the second confirmation, the file names). */
 const char *fs_luma_verdict_message(fs_luma_verdict v, fs_lang lang);
 const char *fs_luma_ask_message(fs_luma_ask a, fs_lang lang);

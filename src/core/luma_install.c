@@ -42,6 +42,14 @@ static void fail(fs_luma_plan *p, fs_luma_verdict v)
     p->n = 0;
 }
 
+bool fs_luma_dest_unchanged(const fs_luma_step *s, bool exists, const uint8_t *sha256)
+{
+    if (exists != s->old_exists) {
+        return false;
+    }
+    return !exists || (sha256 != NULL && memcmp(sha256, s->old_sha256, FS_SHA256_SIZE) == 0);
+}
+
 size_t fs_luma_plan_writes(const fs_luma_plan *p)
 {
     size_t w = 0;

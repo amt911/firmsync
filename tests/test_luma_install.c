@@ -449,6 +449,26 @@ static void test_state_record(void)
     CHECK(memcmp(&st, &keep, sizeof(st)) == 0);
 }
 
+static void test_dest_recheck(void)
+{
+    fs_luma_input in = base();
+    fs_luma_plan p;
+    sd_has(&in, FS_LUMA_FILE_3DSX, tdsx, 248);
+    fs_luma_plan_build(&in, &p);
+    const fs_luma_step *had = &p.steps[0];  /* a file that existed */
+    const fs_luma_step *none = &p.steps[1]; /* one that did not */
+    uint8_t same[32], other[32];
+    sha_of(tdsx, 248, same);
+    memcpy(other, same, 32);
+    other[5] ^= 1;
+    CHECK(fs_luma_dest_unchanged(had, true, same));
+    CHECK(!fs_luma_dest_unchanged(had, true, other));  /* changed during the confirmation */
+    CHECK(!fs_luma_dest_unchanged(had, true, NULL));   /* could not be read now */
+    CHECK(!fs_luma_dest_unchanged(had, false, NULL));  /* removed meanwhile */
+    CHECK(fs_luma_dest_unchanged(none, false, NULL));
+    CHECK(!fs_luma_dest_unchanged(none, true, same));  /* a file appeared meanwhile */
+}
+
 static void test_messages(void)
 {
     for (int v = 1; v <= FS_LUMA_NOT_LUMA; v++) {
@@ -483,6 +503,7 @@ int main(void)
     test_version_rules();
     test_no_sd_firm();
     test_state_record();
+    test_dest_recheck();
     test_messages();
     return CHECK_DONE();
 }
