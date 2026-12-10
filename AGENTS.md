@@ -407,7 +407,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     push to `main`, no release.
   - **`v0.1.0` published by the agent** (user, 2026-12-10: "Publica tú la primera release"); later releases stay the user's call.
   - **Explicit go for the CTRNAND milestones** (user, 2026-12-10: "Te doy el visto bueno"; "Y quiero que esté en la nand"):
-    milestones 6 and 7 may write Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
+    covers 6 and 7; only 6 writes Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
     todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on
     milestones 5–8 ("2 a la vez").
