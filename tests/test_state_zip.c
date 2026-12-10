@@ -1,0 +1,217 @@
+/* state.json: the files a zip app wrote (zip_files) and the release file a CIA record came from (asset). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "core/state.h"
+
+static const uint8_t H1[FS_SHA256_SIZE] = {0x11, 0x22};
+static const uint8_t H2[FS_SHA256_SIZE] = {0x33, 0x44};
+
+static void test_set_find_and_replace(void)
+{
+    static fs_state_t st;
+    fs_state_init(&st);
+    CHECK_EQ_INT(st.nzip, 0);
+    CHECK(fs_state_find_zip_file(&st, "sdmc:/3ds/nimbus/update/a.ips") == NULL);
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/a.ips", H1, "2.2.0"));
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/b.ips", H2, "2.2.0"));
+    CHECK_EQ_INT(st.nzip, 2);
+    const fs_zip_file_record_t *r = fs_state_find_zip_file(&st, "sdmc:/3DS/Nimbus/update/A.IPS"); /* FAT: no case */
+    CHECK(r != NULL);
+    if (r != NULL) {
+        CHECK_EQ_STR(r->app, "Nimbus");
+        CHECK_EQ_STR(r->tag, "2.2.0");
+        CHECK_EQ_MEM(r->sha256, H1, FS_SHA256_SIZE);
+    }
+    /* the same file again replaces its record, whoever wrote it */
+    CHECK(fs_state_set_zip_file(&st, "Other", "sdmc:/3ds/nimbus/update/a.ips", H2, "9"));
+    CHECK_EQ_INT(st.nzip, 2);
+    CHECK_EQ_STR(fs_state_find_zip_file(&st, "sdmc:/3ds/nimbus/update/a.ips")->app, "Other");
+    CHECK_EQ_INT(fs_state_zip_count(&st, "nimbus"), 1); /* app names ignore case, as in apps.ini */
+    CHECK_EQ_INT(fs_state_zip_count(&st, "Other"), 1);
+    CHECK_EQ_INT(fs_state_zip_count(&st, "Nope"), 0);
+}
+
+static void test_invalid_values_are_refused(void)
+{
+    static fs_state_t st;
+    fs_state_init(&st);
+    CHECK(!fs_state_set_zip_file(&st, "N", "3ds/x", H1, "v1"));            /* not an SD path */
+    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/../x", H1, "v1"));
+    CHECK(!fs_state_set_zip_file(&st, "", "sdmc:/x", H1, "v1"));           /* no app */
+    CHECK(!fs_state_set_zip_file(&st, "0123456789012345678901234", "sdmc:/x", H1, "v1")); /* 25 chars: the name does not fit */
+    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/x", H1, "0123456789012345678901234567890123"));
+    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/x", H1, NULL));
+    CHECK_EQ_INT(st.nzip, 0);
+}
+
+static void test_cap_and_fits(void)
+{
+    static fs_state_t st;
+    fs_state_init(&st);
+    char path[64];
+    for (int i = 0; i < FS_STATE_MAX_ZIPFILES; i++) {
+        snprintf(path, sizeof(path), "sdmc:/3ds/a/f%03d", i);
+        CHECK(fs_state_set_zip_file(&st, "A", path, H1, "v1"));
+    }
+    CHECK_EQ_INT(st.nzip, FS_STATE_MAX_ZIPFILES);
+    CHECK(!fs_state_set_zip_file(&st, "A", "sdmc:/3ds/a/one-more", H1, "v1")); /* a clear failure, nothing changed */
+    CHECK_EQ_INT(st.nzip, FS_STATE_MAX_ZIPFILES);
+    CHECK(fs_state_set_zip_file(&st, "A", "sdmc:/3ds/a/f000", H2, "v2"));      /* replacing needs no room */
+    /* fits: files that already have a record need no room */
+    const char *old[] = {"sdmc:/3ds/a/f001", "sdmc:/3ds/a/f002"};
+    const char *mixed[] = {"sdmc:/3ds/a/f001", "sdmc:/3ds/a/new"};
+    CHECK(fs_state_zip_fits(&st, old, 2));
+    CHECK(!fs_state_zip_fits(&st, mixed, 2));
+    fs_state_init(&st);
+    CHECK(fs_state_zip_fits(&st, mixed, 2));
+    CHECK(fs_state_zip_fits(&st, NULL, 0));
+}
+
+static void test_json_round_trip_and_old_files(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    char *json = fs_state_serialize(&st);
+    CHECK(strstr(json, "zip_files") == NULL); /* absent when empty: old readers are unaffected */
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err))); /* and a file without it loads */
+    CHECK_EQ_INT(back.nzip, 0);
+    free(json);
+
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/a.ips", H1, "2.2.0"));
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/nimbus.3gx", H2, "2.2.0"));
+    json = fs_state_serialize(&st);
+    CHECK(strstr(json, "\"zip_files\"") != NULL);
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.nzip, 2);
+    CHECK_EQ_STR(back.zip[1].path, "sdmc:/3ds/nimbus/update/nimbus.3gx");
+    CHECK_EQ_STR(back.zip[1].app, "Nimbus");
+    CHECK_EQ_STR(back.zip[1].tag, "2.2.0");
+    CHECK_EQ_MEM(back.zip[1].sha256, H2, FS_SHA256_SIZE);
+    free(json);
+}
+
+#define HX "\"1122000000000000000000000000000000000000000000000000000000000000\""
+#define ONE(extra) "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v1\"" extra "}]}"
+
+static void test_json_rejections(void)
+{
+    static fs_state_t st;
+    char err[200];
+    CHECK(fs_state_parse(ONE(""), FS_LANG_EN, &st, err, sizeof(err)));
+    CHECK_EQ_INT(st.nzip, 1);
+    const char *bad[] = {
+        "{\"schema\":1,\"zip_files\":{}}",                                                                     /* not an array */
+        "{\"schema\":1,\"zip_files\":[5]}",                                                                    /* not an object */
+        "{\"schema\":1,\"zip_files\":[{\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v\"}]}",                /* no app */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"sha256\":" HX ",\"tag\":\"v\"}]}",                       /* no path */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"tag\":\"v\"}]}",                    /* no hash */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":" HX "}]}",                /* no tag */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":\"zz\",\"tag\":\"v\"}]}",  /* bad hash */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"/x\",\"sha256\":" HX ",\"tag\":\"v\"}]}",       /* not an SD path */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/a/../x\",\"sha256\":" HX ",\"tag\":\"v\"}]}",
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"0123456789012345678901234\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v\"}]}",
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"0123456789012345678901234567890123\"}]}",
+        "{\"schema\":1,\"zip_files\":[{\"app\":5,\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v\"}]}",
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v\",\"x\":1}]}", /* unknown key */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"app\":\"M\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v\"}]}", /* repeated key */
+        "{\"schema\":1,\"zip_files\":[],\"zip_files\":[]}",                                                    /* repeated section */
+        "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v\"},"
+        "{\"app\":\"N\",\"path\":\"SDMC:/X\",\"sha256\":" HX ",\"tag\":\"v\"}]}",                               /* the same file twice */
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        static fs_state_t s2;
+        s2.nzip = 7;
+        bool ok = fs_state_parse(bad[i], FS_LANG_EN, &s2, err, sizeof(err));
+        if (ok) {
+            fprintf(stderr, "accepted: %s\n", bad[i]);
+        }
+        CHECK(!ok);
+        CHECK_EQ_INT(s2.nzip, 0); /* the state is left as init */
+    }
+    /* too many records */
+    static char big[300000];
+    size_t n = (size_t)snprintf(big, sizeof(big), "{\"schema\":1,\"zip_files\":[");
+    for (int i = 0; i <= FS_STATE_MAX_ZIPFILES; i++) {
+        n += (size_t)snprintf(big + n, sizeof(big) - n, "%s{\"app\":\"N\",\"path\":\"sdmc:/f%d\",\"sha256\":" HX ",\"tag\":\"v\"}", i ? "," : "", i);
+    }
+    snprintf(big + n, sizeof(big) - n, "]}");
+    CHECK(!fs_state_parse(big, FS_LANG_EN, &st, err, sizeof(err)));
+    CHECK(strstr(err, "256") != NULL);
+}
+
+static void test_prune(void)
+{
+    static fs_state_t st;
+    static fs_config_t cfg;
+    fs_state_init(&st);
+    fs_config_defaults(&cfg);
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/a", H1, "1"));
+    CHECK(fs_state_set_zip_file(&st, "Gone", "sdmc:/3ds/b", H1, "1"));
+    CHECK(fs_state_set_zip_file(&st, "Plain", "sdmc:/3ds/c", H1, "1"));
+    cfg.napps = 2;
+    snprintf(cfg.apps[0].name, sizeof(cfg.apps[0].name), "nimbus"); /* ignores case */
+    cfg.apps[0].format = FS_APP_FMT_ZIP;
+    snprintf(cfg.apps[1].name, sizeof(cfg.apps[1].name), "Plain");
+    cfg.apps[1].format = FS_APP_FMT_3DSX; /* a section that is not a zip app keeps no zip records */
+    fs_state_prune_zip(&st, &cfg);
+    CHECK_EQ_INT(st.nzip, 1);
+    CHECK_EQ_STR(st.zip[0].path, "sdmc:/3ds/a");
+    CHECK(st.zip[1].path[0] == '\0'); /* the freed slots are zeroed */
+}
+
+static void test_cia_asset(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, 0x000400000BEEF500ull, 3105, "mtheall/ftpd", "v3.2.1", ""));
+    CHECK_EQ_STR(fs_state_find_cia(&st, 0x000400000BEEF500ull)->asset, ""); /* the old call: owner unknown */
+    CHECK(fs_state_set_cia_asset(&st, 0x000400000BEEF500ull, "ftpd-classic.cia"));
+    CHECK_EQ_STR(fs_state_find_cia(&st, 0x000400000BEEF500ull)->asset, "ftpd-classic.cia");
+    CHECK(!fs_state_set_cia_asset(&st, 0x000400000BEEF501ull, "x.cia")); /* no such record */
+    CHECK(!fs_state_set_cia_asset(&st, 0x000400000BEEF500ull, "../x.cia"));
+    CHECK(!fs_state_set_cia_asset(&st, 0x000400000BEEF500ull, ""));
+    CHECK_EQ_STR(fs_state_find_cia(&st, 0x000400000BEEF500ull)->asset, "ftpd-classic.cia"); /* unchanged by the refusals */
+    char *json = fs_state_serialize(&st);
+    CHECK(strstr(json, "\"asset\":\t\"ftpd-classic.cia\"") != NULL);
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_STR(fs_state_find_cia(&back, 0x000400000BEEF500ull)->asset, "ftpd-classic.cia");
+    free(json);
+    /* installing again through set_cia forgets the old asset until it is set again */
+    CHECK(fs_state_set_cia(&st, 0x000400000BEEF500ull, 3106, "mtheall/ftpd", "v3.2.2", ""));
+    CHECK_EQ_STR(fs_state_find_cia(&st, 0x000400000BEEF500ull)->asset, "");
+    json = fs_state_serialize(&st);
+    CHECK(strstr(json, "asset") == NULL);
+    free(json);
+    CHECK(!fs_state_parse("{\"schema\":1,\"cias\":{\"000400000beef500\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1,\"asset\":\"a/b\"}}}", FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK(!fs_state_parse("{\"schema\":1,\"cias\":{\"000400000beef500\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1,\"asset\":5}}}", FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK(!fs_state_parse("{\"schema\":1,\"cias\":{\"000400000beef500\":{\"repo\":\"a/b\",\"tag\":\"v\",\"title_version\":1,\"asset\":\"x.cia\",\"asset\":\"y.cia\"}}}", FS_LANG_EN, &back, err, sizeof(err)));
+    /* the lookup that keeps two sections of one repo apart */
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, 0x000400000BEEF500ull, 3105, "mtheall/ftpd", "v3.2.1", ""));
+    CHECK(fs_state_set_cia_asset(&st, 0x000400000BEEF500ull, "ftpd.cia"));
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd.cia") != NULL);
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-*.cia") == NULL);
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "*.cia") != NULL);
+    CHECK(fs_state_find_cia_for(&st, "other/ftpd", "ftpd.cia") == NULL);
+    CHECK(fs_state_find_cia_for(&st, "MTHEALL/FTPD", "ftpd.cia") != NULL);
+    /* a record without asset (older state) belongs to whichever section of the repo asks */
+    CHECK(fs_state_set_cia(&st, 0x000400000BEEF500ull, 3105, "mtheall/ftpd", "v3.2.1", ""));
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-classic.cia") != NULL);
+}
+
+int main(void)
+{
+    test_set_find_and_replace();
+    test_invalid_values_are_refused();
+    test_cap_and_fits();
+    test_json_round_trip_and_old_files();
+    test_json_rejections();
+    test_prune();
+    test_cia_asset();
+    return CHECK_DONE();
+}

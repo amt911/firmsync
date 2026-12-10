@@ -209,6 +209,62 @@ static bool parse_title_id(const char *s, uint64_t *out)
     return true;
 }
 
+/* A release file's name as FirmSync stores it: a plain safe name, no wildcard. */
+static bool asset_name_ok(const char *name)
+{
+    return fs_github_asset_pattern_valid(name) && strchr(name, '*') == NULL;
+}
+
+/* "zip_files": [{"app": "Nimbus", "path": "sdmc:/3ds/x", "sha256": "<hex>", "tag": "2.2.0"}, ...] */
+static bool read_zip_files(const cJSON *arr, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
+{
+    if (!cJSON_IsArray(arr)) {
+        return fail(err, errlen, FS_TR(lang, "%s is not a list", "%s no es una lista"), "zip_files");
+    }
+    for (const cJSON *entry = arr->child; entry != NULL; entry = entry->next) {
+        if (st->nzip == FS_STATE_MAX_ZIPFILES) {
+            return fail(err, errlen, FS_TR(lang, "zip_files: more than %d files", "zip_files: más de %d archivos"), FS_STATE_MAX_ZIPFILES);
+        }
+        if (!cJSON_IsObject(entry)) {
+            return fail(err, errlen, FS_TR(lang, "zip_files: an entry is not an object", "zip_files: una entrada no es un objeto"));
+        }
+        const char *app = NULL, *path = NULL, *tag = NULL;
+        uint8_t sha[FS_SHA256_SIZE];
+        bool seen_app = false, seen_path = false, seen_tag = false, seen_hash = false;
+        for (const cJSON *item = entry->child; item != NULL; item = item->next) {
+            const char *key = item->string;
+            const char *v = cJSON_IsString(item) ? item->valuestring : NULL;
+            if (strcmp(key, "app") == 0 && !seen_app) {
+                seen_app = true;
+                app = v;
+            } else if (strcmp(key, "path") == 0 && !seen_path) {
+                seen_path = true;
+                path = v;
+            } else if (strcmp(key, "tag") == 0 && !seen_tag) {
+                seen_tag = true;
+                tag = v;
+            } else if (strcmp(key, "sha256") == 0 && !seen_hash) {
+                seen_hash = true;
+                if (v == NULL || !fs_sha256_from_hex(v, sha)) {
+                    return fail(err, errlen, FS_TR(lang, "zip_files: no valid SHA-256", "zip_files: SHA-256 no válido"));
+                }
+            } else {
+                return fail(err, errlen, FS_TR(lang, "zip_files: unknown or repeated key: %s", "zip_files: clave desconocida o repetida: %s"), key);
+            }
+        }
+        if (!seen_app || !seen_path || !seen_tag || !seen_hash) {
+            return fail(err, errlen, FS_TR(lang, "zip_files: an entry misses app, path, sha256 or tag", "zip_files: a una entrada le falta app, path, sha256 o tag"));
+        }
+        if (path != NULL && fs_state_find_zip_file(st, path) != NULL) {
+            return fail(err, errlen, FS_TR(lang, "zip_files: %s appears twice", "zip_files: %s aparece dos veces"), path);
+        }
+        if (!fs_state_set_zip_file(st, app != NULL ? app : "", path != NULL ? path : "", sha, tag != NULL ? tag : NULL)) {
+            return fail(err, errlen, FS_TR(lang, "zip_files: invalid app, path or tag", "zip_files: app, ruta o tag no válidos"));
+        }
+    }
+    return true;
+}
+
 /* "cias": {"000400000f800100": {"repo": "o/n", "tag": "v1", "title_version": 2145, "updated": "..."}, ...} */
 static bool read_cias(const cJSON *obj, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
 {
@@ -231,11 +287,17 @@ static bool read_cias(const cJSON *obj, fs_state_t *st, fs_lang lang, char *err,
         }
         fs_cia_record_t *r = &st->cias[st->ncias];
         r->title_id = id;
-        bool seen_repo = false, seen_tag = false, seen_ver = false, seen_updated = false;
+        bool seen_repo = false, seen_tag = false, seen_ver = false, seen_updated = false, seen_asset = false;
         for (const cJSON *item = entry->child; item != NULL; item = item->next) {
             const char *key = item->string;
             const char *v = cJSON_IsString(item) ? item->valuestring : NULL;
-            if (strcmp(key, "repo") == 0 && !seen_repo) {
+            if (strcmp(key, "asset") == 0 && !seen_asset) {
+                seen_asset = true;
+                if (v == NULL || !asset_name_ok(v)) {
+                    return fail(err, errlen, FS_TR(lang, "cias: %s: asset is not a file name", "cias: %s: asset no es un nombre de archivo"), entry->string);
+                }
+                strcpy(r->asset, v);
+            } else if (strcmp(key, "repo") == 0 && !seen_repo) {
                 seen_repo = true;
                 fs_source_t src;
                 if (v == NULL || strlen(v) >= FS_REPO_MAX || !fs_source_parse(v, lang, &src, NULL, 0)) {
@@ -279,7 +341,7 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
     if (!cJSON_IsObject(root)) {
         return fail(err, errlen, "%s", FS_TR(lang, "state.json is not a JSON object", "state.json no es un objeto JSON"));
     }
-    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false;
+    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false, seen_zip = false;
     for (const cJSON *item = root->child; item != NULL; item = item->next) {
         const char *key = item->string;
         if (strcmp(key, "schema") == 0 && !seen_schema) {
@@ -306,6 +368,11 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
         } else if (strcmp(key, "cias") == 0 && !seen_cias) {
             seen_cias = true;
             if (!read_cias(item, st, lang, err, errlen)) {
+                return false;
+            }
+        } else if (strcmp(key, "zip_files") == 0 && !seen_zip) {
+            seen_zip = true;
+            if (!read_zip_files(item, st, lang, err, errlen)) {
                 return false;
             }
         } else {
@@ -394,7 +461,23 @@ char *fs_state_serialize(const fs_state_t *st)
         ok = entry != NULL && cJSON_AddStringToObject(entry, "repo", r->repo) != NULL &&
              cJSON_AddStringToObject(entry, "tag", r->tag) != NULL &&
              cJSON_AddNumberToObject(entry, "title_version", r->title_version) != NULL &&
-             (r->updated[0] == '\0' || cJSON_AddStringToObject(entry, "updated", r->updated) != NULL);
+             (r->updated[0] == '\0' || cJSON_AddStringToObject(entry, "updated", r->updated) != NULL) &&
+             (r->asset[0] == '\0' || cJSON_AddStringToObject(entry, "asset", r->asset) != NULL);
+    }
+
+    cJSON *zips = ok && st->nzip > 0 ? cJSON_AddArrayToObject(root, "zip_files") : NULL; /* absent when empty */
+    ok = ok && (st->nzip == 0 || zips != NULL);
+    for (size_t i = 0; ok && i < st->nzip; i++) {
+        const fs_zip_file_record_t *r = &st->zip[i];
+        char hex[FS_SHA256_HEX_SIZE];
+        fs_sha256_to_hex(r->sha256, hex);
+        cJSON *entry = cJSON_CreateObject();
+        ok = entry != NULL;
+        if (ok) {
+            cJSON_AddItemToArray(zips, entry);
+            ok = cJSON_AddStringToObject(entry, "app", r->app) != NULL && cJSON_AddStringToObject(entry, "path", r->path) != NULL &&
+                 cJSON_AddStringToObject(entry, "sha256", hex) != NULL && cJSON_AddStringToObject(entry, "tag", r->tag) != NULL;
+        }
     }
 
     char *text = ok ? cJSON_Print(root) : NULL;
@@ -580,6 +663,97 @@ bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version,
     strcpy(r->tag, tag);
     strcpy(r->updated, updated);
     return true;
+}
+
+const fs_cia_record_t *fs_state_find_cia_for(const fs_state_t *st, const char *repo, const char *asset_pattern)
+{
+    for (size_t i = 0; i < st->ncias; i++) {
+        const fs_cia_record_t *r = &st->cias[i];
+        if (fs_github_repo_equal(r->repo, repo) && (r->asset[0] == '\0' || fs_glob_match(asset_pattern, r->asset))) {
+            return r;
+        }
+    }
+    return NULL;
+}
+
+bool fs_state_set_cia_asset(fs_state_t *st, uint64_t title_id, const char *asset)
+{
+    fs_cia_record_t *r = (fs_cia_record_t *)fs_state_find_cia(st, title_id);
+    if (r == NULL || asset == NULL || !asset_name_ok(asset)) {
+        return false;
+    }
+    strcpy(r->asset, asset); /* fits: asset_name_ok bounds it below FS_ASSET_NAME_MAX */
+    return true;
+}
+
+const fs_zip_file_record_t *fs_state_find_zip_file(const fs_state_t *st, const char *path)
+{
+    for (size_t i = 0; i < st->nzip; i++) {
+        if (same_file(st->zip[i].path, path)) {
+            return &st->zip[i];
+        }
+    }
+    return NULL;
+}
+
+bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag)
+{
+    if (app == NULL || path == NULL || tag == NULL || app[0] == '\0' || strlen(app) >= FS_APP_NAME_MAX ||
+        strlen(tag) >= FS_STATE_TAG_MAX || fs_path_check_sd(path) != FS_PATH_OK) {
+        return false;
+    }
+    fs_zip_file_record_t *r = (fs_zip_file_record_t *)fs_state_find_zip_file(st, path);
+    if (r == NULL) {
+        if (st->nzip == FS_STATE_MAX_ZIPFILES) {
+            return false;
+        }
+        r = &st->zip[st->nzip++];
+    }
+    memset(r, 0, sizeof(*r));
+    strcpy(r->app, app);
+    strcpy(r->path, path); /* fits: the path check bounds it to FS_PATH_MAX - 1 */
+    memcpy(r->sha256, sha256, FS_SHA256_SIZE);
+    strcpy(r->tag, tag);
+    return true;
+}
+
+size_t fs_state_zip_count(const fs_state_t *st, const char *app)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < st->nzip; i++) {
+        n += same_file(st->zip[i].app, app) ? 1 : 0;
+    }
+    return n;
+}
+
+bool fs_state_zip_fits(const fs_state_t *st, const char *const *paths, size_t n)
+{
+    size_t fresh = 0;
+    for (size_t i = 0; i < n; i++) {
+        fresh += fs_state_find_zip_file(st, paths[i]) == NULL ? 1 : 0;
+    }
+    return st->nzip + fresh <= FS_STATE_MAX_ZIPFILES;
+}
+
+void fs_state_prune_zip(fs_state_t *st, const fs_config_t *cfg)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < st->nzip; i++) {
+        bool named = false;
+        for (size_t j = 0; j < cfg->napps && !named; j++) {
+            named = cfg->apps[j].format == FS_APP_FMT_ZIP && same_file(st->zip[i].app, cfg->apps[j].name);
+        }
+        if (named) {
+            if (kept != i) {
+                st->zip[kept] = st->zip[i];
+            }
+            kept++;
+        }
+    }
+    for (size_t i = kept; i < st->nzip; i++) {
+        memset(&st->zip[i], 0, sizeof(st->zip[i]));
+    }
+    st->nzip = kept;
 }
 
 void fs_state_prune_cias(fs_state_t *st, const fs_config_t *cfg)
