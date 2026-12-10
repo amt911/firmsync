@@ -165,11 +165,10 @@ These rules come from the spec and from what a bad write costs: a console that n
   file: it writes `<file>.new`; under `gm9/` neither does install. Names ASCII only, no `~digit`, no leading space; apply re-checks the SD.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
-- **Luma goes to CTRNAND only after it has booted**: a plain offer needs the running Luma to be
-  exactly the SD `boot.firm`'s version. Older (it has not booted yet: tell the user that rebooting makes
-  Luma copy itself), newer (the SD file is not what booted) or a version that cannot be compared → refused
-  by default, forcing takes two confirmations; same hash already there → no-op; mismatch → offer the sync
-  (*User decisions*, 2026-12-09; "newer" and "unknown" added in milestone 6 review, 2026-12-10).
+- **Luma goes to CTRNAND only after it has booted**: a plain offer needs the running Luma to equal the SD
+  `boot.firm`'s version; older (reboot first: Luma copies itself), newer (the SD file did not boot) or not
+  comparable → refused by default, forcing takes two confirmations; same hash → no-op; mismatch → offer
+  the sync (*User decisions*, 2026-12-09; review 2026-12-10).
 - **Every NAND write asks for explicit confirmation on screen**, showing the file, the destination
   and the hash.
 - **Downloads are untrusted until validated**: TLS verification always on (CA bundle in romfs;
