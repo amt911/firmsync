@@ -1335,6 +1335,8 @@ int main(int argc, char **argv)
     const char *why = "";
     fs_ui *ui = fs_ui_init(&why); /* starts gfx itself */
     Result rc = romfsInit();
+    if (ui != NULL && R_SUCCEEDED(rc))
+        fs_ui_load_fonts(ui);
 
     static fs_app app; /* the app state: the one mutable "global", kept off the stack */
     fs_app_init(&app);
