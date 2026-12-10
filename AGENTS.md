@@ -403,6 +403,14 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     titles); per-app extra files from `sdmc:/3ds/firmsync/extras/<app>/` ("vaya con su config";
     `3ds/` and `gm9/` allowed as destinations). **Push, open and merge authorized** for these
     apps PRs ("sí, mérgealos tú").
+  - **Universal-DB browser + FirmSync self-update approved** (user, 2026-12-09, later: "Me parece bien"):
+    the browser switch is toggled from the app and rewrites `config.ini`; apps picked inside FirmSync
+    are written to `apps.ini` ("de cara al futuro"); self-update = FirmSync updates itself ("que se
+    actualice la propia app"). Design: `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`.
+  - **Unattended mode** (user, 2026-12-09, night: "pasa a modo desatendido, puedes hacer push, pr y merge
+    a main, como hasta ahora"): push, PR and merge authorized for the apps follow-ups (CIA, extras,
+    browser, self-update). Hard limits unchanged: no milestone 6/7, no force push, no direct push to
+    `main`, no release.
 
 ## Git & GitHub
 

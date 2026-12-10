@@ -918,11 +918,12 @@ static void test_udb_entry_confirm(void)
     fs_ui_udb_entry e = anemone();
     int n = fs_ui_build_udb_entry_confirm(FS_LANG_EN, &e, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Add Anemone3DS?");
-    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_INT(n, 5);
     CHECK_EQ_STR(lines[0], "By Anemone3DS Team   Version v2.2.2");
     CHECK_EQ_STR(lines[1], ".3dsx 1.5 MiB, .cia 800 KiB");
-    CHECK_EQ_STR(lines[2], "Theme manager for the 3DS, with BGM and shuffle.");
-    CHECK_EQ_STR(lines[3], "Yes adds it to apps.ini, then asks to install.");
+    CHECK_EQ_STR(lines[2], "Theme manager for the 3DS, with BGM and");
+    CHECK_EQ_STR(lines[3], "shuffle.");
+    CHECK_EQ_STR(lines[4], "Yes adds it to apps.ini, then asks to install.");
     n = fs_ui_build_udb_entry_confirm(FS_LANG_ES, &e, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "¿Añadir Anemone3DS?");
     CHECK_EQ_STR(lines[0], "De Anemone3DS Team   Versión v2.2.2");
@@ -932,9 +933,9 @@ static void test_udb_entry_confirm(void)
     e.description = "Aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz";
     n = fs_ui_build_udb_entry_confirm(FS_LANG_EN, &e, title, sizeof(title), lines);
     CHECK_EQ_INT(n, 5);
-    CHECK_EQ_STR(lines[2], "Aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj");
-    CHECK(strlen(lines[3]) <= 50 + 3 && strstr(lines[3], "…") != NULL);
-    CHECK(strncmp(lines[3], "kkkk llll", 9) == 0);
+    CHECK_EQ_STR(lines[2], "Aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii");
+    CHECK(strlen(lines[3]) <= 44 + 3 && strstr(lines[3], "…") != NULL);
+    CHECK(strncmp(lines[3], "jjjj kkkk", 9) == 0);
 
     /* no description, ambiguous formats, already listed */
     e.description = NULL;
@@ -958,12 +959,13 @@ static void test_remove_and_install_all_confirm(void)
 {
     char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
     int n = fs_ui_build_remove_confirm(FS_LANG_EN, "Anemone3DS", title, sizeof(title), lines);
-    CHECK_EQ_STR(title, "Remove Anemone3DS from the list?");
+    CHECK_EQ_STR(title, "Remove Anemone3DS?");
     CHECK_EQ_INT(n, 3);
-    CHECK_EQ_STR(lines[0], "The app stays installed on the SD card.");
+    CHECK_EQ_STR(lines[0], "It leaves your list (its section of apps.ini).");
+    CHECK_EQ_STR(lines[1], "The app stays installed on the SD card.");
     n = fs_ui_build_remove_confirm(FS_LANG_ES, "X", title, sizeof(title), lines);
-    CHECK_EQ_STR(title, "¿Quitar X de la lista?");
-    CHECK_EQ_STR(lines[0], "La app sigue instalada en la tarjeta SD.");
+    CHECK_EQ_STR(title, "¿Quitar X?");
+    CHECK_EQ_STR(lines[1], "La app sigue instalada en la tarjeta SD.");
 
     const char *names[8] = {"A", "B", "C", "D", "E", "F", "G", "H"};
     n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, 1, title, sizeof(title), lines);

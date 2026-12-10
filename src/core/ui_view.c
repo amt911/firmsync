@@ -391,7 +391,7 @@ int fs_ui_build_udb_entry_confirm(fs_lang lang, const fs_ui_udb_entry *e, char *
         fs_ui_sanitize(e->description, d, sizeof(d));
         const char *p = d;
         for (int row = 0; row < 2 && *p != '\0'; row++) {
-            size_t n = wrap_len(p, 50);
+            size_t n = wrap_len(p, 44);
             char one[FS_UI_CONFIRM_LINE_MAX];
             bool more = row == 1 && p[n] != '\0';
             snprintf(one, sizeof(one), "%.*s%s", (int)n, p, more ? "…" : "");
@@ -412,11 +412,11 @@ int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size
                                char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
 {
     char tmp[512];
-    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Remove %s from the list?", "¿Quitar %s de la lista?"), name != NULL ? name : "");
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Remove %s?", "¿Quitar %s?"), name != NULL ? name : "");
     fs_ui_sanitize(tmp, title, tcap);
-    fs_ui_sanitize(FS_TR(lang, "The app stays installed on the SD card.", "La app sigue instalada en la tarjeta SD."), lines[0],
+    fs_ui_sanitize(FS_TR(lang, "It leaves your list (its section of apps.ini).", "Sale de tu lista (su sección de apps.ini)."), lines[0],
                    FS_UI_CONFIRM_LINE_MAX);
-    fs_ui_sanitize(FS_TR(lang, "Only its section in apps.ini is removed.", "Solo se quita su sección de apps.ini."), lines[1],
+    fs_ui_sanitize(FS_TR(lang, "The app stays installed on the SD card.", "La app sigue instalada en la tarjeta SD."), lines[1],
                    FS_UI_CONFIRM_LINE_MAX);
     fs_ui_sanitize(FS_TR(lang, "FirmSync stops checking it for updates.", "FirmSync deja de comprobar sus actualizaciones."), lines[2],
                    FS_UI_CONFIRM_LINE_MAX);

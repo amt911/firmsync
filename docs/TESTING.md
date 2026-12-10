@@ -167,3 +167,27 @@ Mismas reglas de escritura (solo `sdmc:/`). Haz una copia de la SD antes.
 5. **`dry_run = true`**: no se escribe nada de los extras; `log.txt` tiene `dry-run extras …: … would be written / replaced / kept as .new` por archivo (en español `se escribiría`, `se reemplazaría`, `se guardaría como .new`).
 6. **Bajo `gm9/` nunca se reemplaza.** Con la app desinstalada, deja un `sdmc:/gm9/scripts/extra.gm9` distinto del de `extras/` y reinstala: el tuyo queda intacto y aparece `extra.gm9.new`.
 - Me mandas: foto de cada confirmación y del mensaje final, `log.txt`, y el SHA-256 de los archivos de la SD y de `extras/`.
+
+### Apps — buscar en Universal-DB (4f)
+
+Escribe en `sdmc:/3ds/firmsync/config.ini` y `apps.ini` (siempre con la función segura: comprueba que el resultado se carga,
+guarda `.bak`) y, al instalar, solo donde ya escribía la instalación. Esas dos ediciones son acciones tuyas explícitas: se
+guardan **aunque `dry_run = true`**; la instalación sí respeta `dry_run`. Haz antes una copia de la SD.
+
+1. **Interruptor.** Página Apps: arriba a la derecha `Universal-DB: off`. Tócalo.
+   - PASS: pasa a `Universal-DB: on` (verde) y **Y** (`Search Universal-DB`) se activa. `config.ini` tiene ahora
+     `[apps]` con `universal_db_browser = true` y nada más ha cambiado (`diff config.ini config.ini.bak`). Tócalo otra vez: vuelve a `false`.
+2. **Buscar (Y).** Escribe `anemone` en el teclado. Sale `Downloading Universal-DB…` (una descarga de ~2,3 MB) y la lista.
+   - PASS: `Anemone3DS` con `3DSX+CIA`, autor y versión; B vuelve sin cambiar nada. Una búsqueda sin resultados dice
+     `No 3DS apps match "<texto>".`. Con más de 50 resultados, el pie de la lista dice `N more: search for something longer`.
+3. **Ficha y añadir.** A abre la ficha: autor, versión, formatos con tamaños y las primeras líneas de la descripción.
+   `Yes (A)` (activo tras medio segundo) añade la app y comprueba su versión; sigue la confirmación de instalación de siempre.
+   - PASS: `apps.ini` termina con `[Anemone3DS]` y `repo = https://db.universal-team.net/3ds/anemone3ds` (con una cabecera de comentarios si el archivo era nuevo);
+     un nombre repetido recibe ` 2`, ` 3`. Si el `apps.ini` actual está roto, no se añade nada y el mensaje dice por qué.
+4. **Quitar (B).** Con una app marcada en la página Apps, B pregunta `Remove <app> from the list?` y avisa de que la app sigue instalada.
+   - PASS: tras Yes, la sección desaparece de `apps.ini` (las demás intactas) y el `.3dsx` (y el CIA, en el menú HOME) **siguen ahí**.
+5. **Instalar todo lo que falta (L).** Con 2 o más apps en `apps.ini` sin instalar y comprobadas (A): L pregunta una vez
+   (`Install 2 missing apps?`, con sus nombres) y las instala una tras otra.
+   - PASS: cada app termina `Up to date`; el registro (SELECT) tiene una línea `Install everything missing: <app> installed` por app y el
+     aviso final dice `N of M installed`. Una que falle no impide las siguientes.
+6. **Idioma.** R cambia todos estos textos a español (`Buscar en Universal-DB`, `¿Quitar … de la lista?`, `¿Instalar 2 apps que faltan?`).
