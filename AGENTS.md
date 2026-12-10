@@ -260,7 +260,7 @@ tools/dkp.sh make             # .3dsx in the pinned devkitARM container (+ libct
 tools/dkp.sh make cia         # .cia — the container gets makerom/bannertool from tools/setup-cia-tools.sh
 tools/dkp.sh make clean
 tools/dkp.sh make CFLAGS_EXTRA="-DFIRMSYNC_UI_DEMO -DFIRMSYNC_UI_DEMO_SCREEN=n"   # UI demo (sample data) on
-                              # screen n: 0 main, 1 confirm, 2 log, 3 progress; add -DFIRMSYNC_UI_DEMO_LANG=1
+                              # screen n: 0 main, 1 confirm, 2 log, 3 progress, 4 Universal-DB icons (sheets seeded); add -DFIRMSYNC_UI_DEMO_LANG=1
                               # for Spanish. make clean first when switching flags: objects are not rebuilt
 tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN   # emulator smoke build: checks, downloads and INSTALLS an app once, no input and NO confirmation dialog
                               # (never ship it; CI builds without it). -DFIRMSYNC_AUTORUN_CONFIRM stops at the install dialog; -DFIRMSYNC_START_PAGE=1 opens the Apps page

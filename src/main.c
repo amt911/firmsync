@@ -936,9 +936,12 @@ static bool ui_udb_entry(session *s, const fs_udb_t *db, const fs_udb_hit *h)
         shown[k] = lines[k];
     }
     build_model(s);
-    if (!fs_ui_confirm(s->ui, &s->model, title, shown, n, false) || h->listed) {
+    fs_ui_icon icon;
+    fs_ui_build_udb_icon(&e, &icon);
+    if (!fs_ui_confirm_icon(s->ui, &s->model, title, shown, n, false, &icon) || h->listed) {
         return false; /* back to the results */
     }
+    fs_ui_icons_free(s->ui); /* the browser is left from here: the install gets the linear memory back */
     char name[FS_APP_NAME_MAX];
     int idx = fs_app_apps_add(app, h->slug, h->title, name);
     if (idx < 0) {
@@ -973,6 +976,14 @@ static void ui_search(session *s)
     snprintf(s->label, sizeof(s->label), "%s", FS_TR(app->lang, "Downloading Universal-DB…", "Descargando Universal-DB…"));
     begin_busy(s, FS_TR(app->lang, "Downloading the Universal-DB list.", "Descargando la lista de Universal-DB."), -1);
     const fs_udb_t *db = fs_app_udb_open(app, on_ui_progress, &p);
+    if (db != NULL) { /* the icon sheets: fetched or read from the SD under the same busy screen; failing only costs the pictures */
+        fs_udb_sheet sheets[FS_UDB_SHEETS_MAX];
+        int ns = fs_app_udb_sheets(app, sheets, FS_UDB_SHEETS_MAX, on_ui_progress, &p);
+        if (ns > 0) {
+            (void)fs_ui_icons_load(s->ui, sheets, ns); /* false = placeholders; the reason is in the log */
+            fs_udb_sheets_free(sheets, ns);
+        }
+    }
     end_busy(s);
     if (db == NULL) {
         return; /* the reason is on screen */
@@ -999,6 +1010,7 @@ static void ui_search(session *s)
             break;
         }
     }
+    fs_ui_icons_free(s->ui);
     fs_app_udb_close(app);
     discard_input();
 }
