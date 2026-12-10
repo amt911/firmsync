@@ -300,4 +300,5 @@ whether a homebrew can open that archive on hardware is the open question of RES
 `-DFIRMSYNC_FAKE_CTRNAND_ENV` makes the app lie about the battery, the running Luma and an unreadable CTRNAND (shown as
 "missing") so Azahar can reach the confirmation screens. The same goes for the other `FIRMSYNC_FAKE_*` and `FIRMSYNC_AUTORUN`
 defines: such a build is never copied to a console, never packaged (`make cia` refuses it), and never run by CI.
-
+- GodMode9 on the SD, review round: `fs_safe_write` rotates and deletes `<target>.tmp`, `.bak` and `.bak.old`, so a user's file with one of those names in `gm9/` would have been demoted or deleted. `state.json` `godmode9.gm9_aux` now records the hash of every `.bak` and `.new` FirmSync made; the plan (pure, `fs_gm9_check_target`) skips and lists as a conflict any step whose target has an unrecorded one, and the install repeats the same check right before each write. `dests_clash` also covers the derived names; destinations reserve 12 bytes for `.new.bak.old`.
+- `make coverage` needs `--gcov-suspicious-hits-threshold`: with the plan tests SHA-256's `rotr` runs over 10^8 times and gcovr mistook the real count for gcov bug 68080.

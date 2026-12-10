@@ -131,7 +131,7 @@ Antes: **haz la primera prueba con `dry_run = true`**. Si ya tienes scripts prop
    `Dry run: ...`. Sí. Abajo: `Dry run: GodMode9 v2.2.3 would write N files; nothing was written.`
    - PASS: ningún archivo definitivo cambia (SHA-256 igual); puede haber carpetas vacías nuevas (`gm9/scripts/`...).
 2. **Instalación real.** Igual con `dry_run = false`. Abajo: `GodMode9 v2.2.3 installed.` y, si hay conflictos,
-   `Conflicts (.new): K; see the log.`
+   `Conflicts (K): <archivos> (see log.txt).`
    - La política de `gm9/` (por cada archivo de la release): no está en la SD, se copia; está y es igual al de la release
      anterior que anotó `state.json` (no lo tocaste), se sobrescribe (queda `.bak`); está pero es distinto (lo editaste) o
      **no hay estado previo**, no se toca: la versión nueva va a `<archivo>.new` y se lista como conflicto en `log.txt`
@@ -141,7 +141,19 @@ Antes: **haz la primera prueba con `dry_run = true`**. Si ya tienes scripts prop
    - Segunda pregunta (`Are you sure?`) si el payload es más antiguo que el de la SD, la misma versión con otro archivo, la
      etiqueta no es una versión o dice otra que el archivo. Un payload de la SD que **no es GodMode9** se rechaza salvo que
      contestes Sí a `Payload is not GodMode9` (y de nuevo a la confirmación).
-   - Si se para a medias: `GodMode9: N of M files written; stopped at <archivo>`; `state.json` y el log recogen lo hecho.
+   - **Tus archivos auxiliares no se tocan.** La escritura segura rota `<archivo>.tmp`, `.bak` y `.bak.old`; en `gm9/` un
+     archivo tuyo con uno de esos nombres se perdería. `state.json` (`godmode9.gm9_aux`) anota el hash de cada `.bak` y `.new`
+     que hizo FirmSync. Si junto al destino hay un `.tmp` o `.bak.old`, un `.bak` que no es el anotado o (en un conflicto) un
+     `.new` distinto del anotado (lo editaste), ese archivo **no se escribe**, cuenta como conflicto y el log dice
+     `not written: <ruta> is not a backup FirmSync made. Rename or move it...`. Prueba: crea `gm9/scripts/X.gm9.bak` a mano y
+     actualiza; sigue intacto. Los nombres con `~` y un dígito (alias cortos FAT) se rechazan.
+   - Si todo es idéntico (`GodMode9 ... nothing to install`), se anotan igualmente la etiqueta y los hashes (no en simulacro),
+     para que no se vuelva a ofrecer y la siguiente versión sobrescriba lo que no tocaste.
+   - Un payload de la SD solo cuenta como GodMode9 si es un FIRM válido **y** dice `GodMode9 v`; un archivo cualquiera con ese
+     texto es "no es GodMode9" (pregunta doble para forzar).
+   - Si se para a medias: `GodMode9: N of M files written; stopped at <archivo>`; `state.json` y el log recogen lo hecho
+     (también los conflictos de los pasos ya hechos).
+   - El resultado nombra los 3 primeros conflictos y `and K more (see log.txt)`.
    - PASS en el PC: el payload tiene el SHA-256 de `GodMode9.firm` del zip; cada archivo de `gm9/` el suyo (o está su `.new`);
      `state.json` (`godmode9`) guarda la etiqueta, el payload y, en `gm9_release`, el hash **de la release** de cada archivo.
 3. **Abrir GodMode9.** Reinicia con el botón del chainloader de Luma pulsado (por defecto **START**; si renombraste el payload,
