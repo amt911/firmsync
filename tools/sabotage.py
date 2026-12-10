@@ -131,6 +131,7 @@ ROWS = [
     ("msg-tiny-cap", "a tiny buffer gets just the dots", "src/core/msgfmt.c", "if (cap < 16) {", "if (cap < 1) {", "test-msgfmt"),
     ("audit-define-count", "the call count and the parsed pairs come from the same text", "tools/audit-strings.py", "calls += len(CALL.findall(text))", "calls += len(CALL.findall(text)) - 1", "audit-strings"),
     ("audit-space", "FS_TR followed by a space is still found", "tools/audit-strings.py", "CALL = re.compile(r'\\bFS_TR\\s*\\(')", "CALL = re.compile(r'\\bFS_TR\\(')", "audit-strings"),
+    ("logline-utf8", "a cut log line is cut at a character boundary", "src/core/logrot.c", "while (cut > 0 && (((unsigned char)buf[cut]) & 0xC0u) == 0x80u) {", "while (0) {", "test-logrot"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

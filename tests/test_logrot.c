@@ -84,5 +84,18 @@ int main(void)
     fill(old, 2, "o");
     fill(cur, 2, "c");
     CHECK_EQ_INT(fs_logtail_merge(old, 2, cur, 2, 0, out), 0);
+    /* a cut line ends in "..." at a character boundary */
+    char cutbuf[16] = "abcdefghij";
+    fs_logline_mark_cut(cutbuf);
+    CHECK_EQ_STR(cutbuf, "abcdefg...");
+    char mb[16] = "abcde\xC3\xA9\xC3\xA9"; /* ends in two 2-byte characters: the last three bytes are \xA9\xC3\xA9 */
+    fs_logline_mark_cut(mb);
+    CHECK_EQ_STR(mb, "abcde...");
+    char mb2[16] = "abcd\xC3\xA9xyz"; /* the cut lands after the é: nothing to move */
+    fs_logline_mark_cut(mb2);
+    CHECK_EQ_STR(mb2, "abcd\xC3\xA9...");
+    char tiny[8] = "ab";
+    fs_logline_mark_cut(tiny);
+    CHECK_EQ_STR(tiny, "...");
     return CHECK_DONE();
 }

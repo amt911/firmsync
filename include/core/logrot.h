@@ -19,4 +19,8 @@ int fs_logtail_old_wanted(int n_cur, int max);
  * old[] and cur[] arrays themselves stay the caller's. */
 int fs_logtail_merge(char **old, int n_old, char **cur, int n_cur, int max, char **out);
 
+/* A log line longer than the read buffer arrives cut at buf[len]: end it with "..." (ASCII: the font may lack the ellipsis
+ * character) without splitting a UTF-8 character. `buf` is NUL-terminated and at least 4 bytes long. */
+void fs_logline_mark_cut(char *buf);
+
 #endif

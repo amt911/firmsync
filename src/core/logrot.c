@@ -1,6 +1,7 @@
 #include "core/logrot.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 bool fs_logrot_needed(int64_t size, int64_t cap)
 {
@@ -26,4 +27,14 @@ int fs_logtail_merge(char **old, int n_old, char **cur, int n_cur, int max, char
         }
     }
     return n;
+}
+
+void fs_logline_mark_cut(char *buf)
+{
+    size_t len = strlen(buf);
+    size_t cut = len > 3 ? len - 3 : 0; /* room for the dots */
+    while (cut > 0 && (((unsigned char)buf[cut]) & 0xC0u) == 0x80u) { /* back to the start of a character */
+        cut--;
+    }
+    memcpy(buf + cut, "...", 4);
 }

@@ -61,17 +61,29 @@ while IFS= read -r hit; do
     esac
 done < <(scan "\b($all_fns)[[:space:]]*\(" "${files[@]}")
 
-# --- 1a. The log paths log.c may open have one definition each: a second #define could point FS_LOG_PATH elsewhere --------
+# --- 1a. The log paths log.c may open have one definition each, with the expected value ------------------------------------
+# FS_LOG_PATH: include/log.h, FS_LOG_OLD_PATH: include/fsutil.h; a second #define, an #undef, another value, or a -D on a
+# command line (Makefile, tests/host.mk) could point the log somewhere else.
 while IFS= read -r hit; do
     [[ -z "$hit" ]] && continue
     file="${hit%%:*}"
-    name="$(grep -oE 'FS_LOG_(OLD_)?PATH' <<<"${hit#*:*:}" | head -1)"
-    if [[ "$hit" != *undef* ]] && { [[ "$name" == FS_LOG_PATH && "$file" == include/log.h ]] || [[ "$name" == FS_LOG_OLD_PATH && "$file" == include/fsutil.h ]]; }; then
+    body="${hit#*:*:}"
+    name="$(grep -oE 'FS_LOG_(OLD_)?PATH' <<<"$body" | head -1)"
+    if [[ "$name" == FS_LOG_PATH && "$file" == include/log.h ]] && grep -qE '^[[:space:]]*#[[:space:]]*define[[:space:]]+FS_LOG_PATH[[:space:]]+"sdmc:/3ds/firmsync/log\.txt"[[:space:]]*(/\*.*)?$' <<<"$body"; then
         continue
     fi
-    echo "log path redefined outside its header (FS_LOG_PATH: include/log.h, FS_LOG_OLD_PATH: include/fsutil.h): $hit"
+    if [[ "$name" == FS_LOG_OLD_PATH && "$file" == include/fsutil.h ]] && grep -qE '^[[:space:]]*#[[:space:]]*define[[:space:]]+FS_LOG_OLD_PATH[[:space:]]+"sdmc:/3ds/firmsync/log\.old\.txt"[[:space:]]*(/\*.*)?$' <<<"$body"; then
+        continue
+    fi
+    echo "log path redefined or changed (FS_LOG_PATH = \"sdmc:/3ds/firmsync/log.txt\" only in include/log.h, FS_LOG_OLD_PATH = \"sdmc:/3ds/firmsync/log.old.txt\" only in include/fsutil.h): $hit"
     bad=1
 done < <(grep -nHE '^[[:space:]]*#[[:space:]]*(define|undef)[[:space:]]+FS_LOG_(OLD_)?PATH\b' "${files[@]}" || true)
+# A command-line definition would win over the header: none anywhere in the build files.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "log path defined on a compiler command line: $hit"
+    bad=1
+done < <(grep -nHE -- '-D[[:space:]]*FS_LOG' Makefile tests/host.mk tools/*.sh 2>/dev/null | grep -v '^tools/check-writers' || true)
 
 # --- 1b. AM rules that hold in fsutil.c too ---------------------------------------------------------
 # No grep -v anywhere here: a line that names MEDIATYPE_SD must not excuse another name on the same line.

@@ -1230,9 +1230,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
         default:
             break;
         }
-        if (act != FS_UI_ACT_NONE && act != FS_UI_ACT_LOG && act != FS_UI_ACT_TOGGLE_LANG) {
-            show_long_error(&s);
-        }
+        show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
     }
     if (s.ptmu) {

@@ -50,6 +50,7 @@ static int read_tail(FILE *f, char **lines, int max_lines)
             int ch;
             while ((ch = fgetc(f)) != EOF && ch != '\n') {
             }
+            fs_logline_mark_cut(buf); /* "..." at a character boundary */
         }
         buf[strcspn(buf, "\r\n")] = '\0';
         size_t blen = strlen(buf) + 1;
