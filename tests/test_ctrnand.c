@@ -412,6 +412,15 @@ static void test_recheck(void)
     planned.batt.percent = 3;
     now = planned;
     CHECK_EQ_INT(fs_cn_recheck(&planned, &now, true), FS_CN_RECHECK_NOT_ALLOWED);
+    /* a plan that was refused stays unwritable even when the conditions recover meanwhile */
+    now = planned;
+    now.batt.percent = 80;
+    CHECK_EQ_INT(fs_cn_recheck(&planned, &now, true), FS_CN_RECHECK_NOT_ALLOWED);
+    planned = base();
+    memcpy(planned.ctr.hash, planned.sd.hash, FS_SHA256_SIZE); /* a no-op plan */
+    now = planned;
+    now.ctr.hash[0] ^= 1;
+    CHECK_EQ_INT(fs_cn_recheck(&planned, &now, false), FS_CN_RECHECK_NOT_ALLOWED);
     /* a force the user did not need is harmless */
     planned = base();
     now = planned;
