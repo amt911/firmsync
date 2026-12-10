@@ -811,7 +811,7 @@ static void test_apps_example(void)
         fprintf(stderr, "  docs/apps.ini: line %d: %s\n", err.line, err.message);
     }
     CHECK(ok);
-    CHECK_EQ_INT(cfg.napps, 5);
+    CHECK_EQ_INT(cfg.napps, 6);
     CHECK_EQ_STR(cfg.apps[0].name, "Anemone3DS");
     CHECK_EQ_STR(cfg.apps[0].repo, "astronautlevel2/Anemone3DS");
     CHECK_EQ_STR(cfg.apps[0].path, "sdmc:/3ds/Anemone3DS.3dsx");
@@ -821,6 +821,10 @@ static void test_apps_example(void)
     CHECK_EQ_INT(cfg.apps[3].source.kind, FS_SRC_CODEBERG);
     CHECK_EQ_INT(cfg.apps[4].source.kind, FS_SRC_GITLAB);
     CHECK_EQ_INT(cfg.apps[3].format, FS_APP_FMT_CIA); /* CtrAlarmo: the CIA example */
+    CHECK_EQ_STR(cfg.apps[5].name, "Nimbus"); /* the zip example */
+    CHECK_EQ_STR(cfg.apps[5].repo, "PretendoNetwork/nimbus");
+    CHECK_EQ_INT(cfg.apps[5].format, FS_APP_FMT_ZIP);
+    CHECK_EQ_STR(cfg.apps[5].zip_asset, "cia.*.zip");
     free(text);
 }
 
