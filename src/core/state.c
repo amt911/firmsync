@@ -69,7 +69,7 @@ static bool read_component(const cJSON *obj, const char *name, fs_component_stat
     if (!cJSON_IsObject(obj)) {
         return fail(err, errlen, FS_TR(lang, "\"%s\" is not an object", "\"%s\" no es un objeto"), name);
     }
-    bool seen_tag = false, seen_files = false, seen_release = false;
+    bool seen_tag = false, seen_files = false, seen_release = false, seen_aux = false;
     for (const cJSON *item = obj->child; item != NULL; item = item->next) {
         const char *key = item->string;
         if (strcmp(key, "tag") == 0 && !seen_tag) {
@@ -84,6 +84,11 @@ static bool read_component(const cJSON *obj, const char *name, fs_component_stat
         } else if (strcmp(key, "files") == 0 && !seen_files) {
             seen_files = true;
             if (!read_files(item, ABSOLUTE_PATHS, comp->files, &comp->nfiles, "files", lang, err, errlen)) {
+                return false;
+            }
+        } else if (has_release && strcmp(key, "gm9_aux") == 0 && !seen_aux) {
+            seen_aux = true;
+            if (!read_files(item, ABSOLUTE_PATHS, st->gm9_aux, &st->ngm9_aux, "gm9_aux", lang, err, errlen)) {
                 return false;
             }
         } else if (has_release && strcmp(key, "gm9_release") == 0 && !seen_release) {
@@ -363,7 +368,8 @@ char *fs_state_serialize(const fs_state_t *st)
     cJSON *gm9 = ok ? cJSON_AddObjectToObject(root, "godmode9") : NULL;
     ok = ok && gm9 != NULL && cJSON_AddStringToObject(gm9, "tag", st->gm9.tag) != NULL &&
          add_files(gm9, "files", st->gm9.files, st->gm9.nfiles) &&
-         add_files(gm9, "gm9_release", st->gm9_release, st->ngm9_release);
+         add_files(gm9, "gm9_release", st->gm9_release, st->ngm9_release) &&
+         (st->ngm9_aux == 0 || add_files(gm9, "gm9_aux", st->gm9_aux, st->ngm9_aux)); /* absent when empty: old readers are unaffected */
 
     cJSON *apps = ok ? cJSON_AddObjectToObject(root, "apps") : NULL;
     ok = ok && apps != NULL;
@@ -394,6 +400,36 @@ char *fs_state_serialize(const fs_state_t *st)
     char *text = ok ? cJSON_Print(root) : NULL;
     cJSON_Delete(root);
     return text;
+}
+
+const uint8_t *fs_state_gm9_aux_hash(const fs_state_t *st, const char *path)
+{
+    for (size_t i = 0; i < st->ngm9_aux; i++) {
+        if (same_file(st->gm9_aux[i].path, path)) {
+            return st->gm9_aux[i].sha256;
+        }
+    }
+    return NULL;
+}
+
+bool fs_state_set_gm9_aux(fs_state_t *st, const char *path, const uint8_t sha256[FS_SHA256_SIZE])
+{
+    if (fs_path_check_sd(path) != FS_PATH_OK) {
+        return false;
+    }
+    for (size_t i = 0; i < st->ngm9_aux; i++) {
+        if (same_file(st->gm9_aux[i].path, path)) {
+            memcpy(st->gm9_aux[i].sha256, sha256, FS_SHA256_SIZE);
+            return true;
+        }
+    }
+    if (st->ngm9_aux == FS_STATE_MAX_FILES) {
+        return false;
+    }
+    strcpy(st->gm9_aux[st->ngm9_aux].path, path); /* fits: fs_path_check_sd bounds it to FS_PATH_MAX - 1 */
+    memcpy(st->gm9_aux[st->ngm9_aux].sha256, sha256, FS_SHA256_SIZE);
+    st->ngm9_aux++;
+    return true;
 }
 
 const uint8_t *fs_state_gm9_release_hash(const fs_state_t *st, const char *relpath)

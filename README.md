@@ -133,10 +133,25 @@ actual, la misma versión con otro archivo, o una etiqueta que no se entiende). 
 **el último**, `boot.firm`, cada uno con su `.bak`. Un `boot.firm` de la SD que no sea Luma se rechaza salvo que lo fuerces. Los
 archivos idénticos se omiten.
 
-### GodMode9 en la SD
+### GodMode9 en la SD (L)
 
-Mantiene el payload `.firm` de GodMode9 y la carpeta `gm9/`. Tus scripts y archivos modificados no se pisan: lo nuevo queda al
-lado como `.new` y el log lo dice.
+El botón **L** descarga la release de GodMode9, comprueba el FIRM y su `.sha`, y pregunta una vez (con la lista de lo que hará).
+Escribe **primero** los archivos de `gm9/` y, **el último**, el payload (`GodMode9.firm` en `sd_payload_path`, con su `.bak`). Va
+todo a la SD; **GodMode9 no se escribe nunca en la NAND**, salvo la copia del payload a `/rw/luma/payloads/` del paso de CTRNAND
+(siguiente apartado), que es otra acción tuya con su propia confirmación.
+
+La carpeta `gm9/` (`gm9_folder_path`) sigue esta política, archivo por archivo, y **nunca borra nada**:
+
+| Situación del archivo en la SD | Qué hace FirmSync |
+| --- | --- |
+| No existe | Lo copia. |
+| Existe y no lo has tocado desde la última instalación de FirmSync | Lo sobrescribe con el nuevo (queda su `.bak`). |
+| Existe y lo has modificado (o FirmSync no tiene registro previo) | Lo deja como está y escribe la versión nueva al lado como `<archivo>.new`; sale en la lista de conflictos. |
+| Está en la SD pero ya no en la release | Lo deja. |
+
+No instala `GodMode9_dev.firm` ni `ntrboot/`. Para saber qué has tocado, FirmSync guarda los hashes de lo que instaló en
+`sdmc:/3ds/firmsync/state.json`: si borras ese archivo, todo lo que difiera se trata como conflicto (nada se pisa). Con
+`dry_run = true` solo se anota en `log.txt` lo que se haría.
 
 ### Sincronizar con CTRNAND (Y) — escribe en la NAND
 

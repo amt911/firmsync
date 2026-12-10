@@ -11,10 +11,11 @@
 #include "core/hash.h"
 #include "core/i18n.h"
 #include "core/paths.h"
+#include "core/release_plan.h"
 #include "core/state.h"
 
 #define FS_MARKER_SCHEMA 1
-#define FS_MARKER_MAX_FILES 8
+#define FS_MARKER_MAX_FILES FS_PLAN_MAX /* GodMode9's release has about 30 kept files; a marker is 37 KB: keep it off the stack */
 #define FS_MARKER_COMPONENT_MAX 8
 
 typedef struct {

@@ -117,6 +117,59 @@ copia `boot.firm.bak` que FirmSync deja al lado), y **haz la primera prueba con 
 `make CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE` lee la release de Luma (`release.json` y el zip) de
 `sdmc:/3ds/firmsync/fake-luma/` en vez de la red, dibuja `TEST BUILD` y `make cia` lo rechaza.
 
+## Hito 7 — instalar GodMode9 en la SD
+
+Desde esta versión, **L** (`Install GodMode9`, antes `Download`) descarga la release y, si todo valida, la instala **en la
+SD**: primero los archivos de `gm9/` (si `update_gm9_folder = true`), y el último el payload (`GodMode9.firm`, en
+`sd_payload_path`; vale `start_GodMode9.firm`, `x_GodMode9.firm`...). **No escribe nada en la NAND**: la copia del payload a
+CTRNAND es el hito 6. `GodMode9_dev.firm` (consolas de desarrollo) y `ntrboot/` nunca se instalan.
+
+Antes: **haz la primera prueba con `dry_run = true`**. Si ya tienes scripts propios en `gm9/`, haz una copia de esa carpeta.
+
+1. **Simulacro (`dry_run = true`).** **A** y luego **L**. Sale una pregunta con la versión de la SD y la nueva, el payload
+   como `hash viejo -> hash nuevo  ruta`, `gm9/: copied N, overwritten M.`, `Conflicts (kept as .new): K. Identical: S.` y
+   `Dry run: ...`. Sí. Abajo: `Dry run: GodMode9 v2.2.3 would write N files; nothing was written.`
+   - PASS: ningún archivo definitivo cambia (SHA-256 igual); puede haber carpetas vacías nuevas (`gm9/scripts/`...).
+2. **Instalación real.** Igual con `dry_run = false`. Abajo: `GodMode9 v2.2.3 installed.` y, si hay conflictos,
+   `Conflicts (K): <archivos> (see log.txt).`
+   - La política de `gm9/` (por cada archivo de la release): no está en la SD, se copia; está y es igual al de la release
+     anterior que anotó `state.json` (no lo tocaste), se sobrescribe (queda `.bak`); está pero es distinto (lo editaste) o
+     **no hay estado previo**, no se toca: la versión nueva va a `<archivo>.new` y se lista como conflicto en `log.txt`
+     (`CONFLICT: gm9/...`); ya es idéntico, nada. **Nunca se borra nada de `gm9/`**, ni lo que la release nueva ya no trae.
+   - Los `*.here` de `gm9/support/` (0 bytes) se instalan como cualquier archivo; tu `seeddb.bin` y `decTitleKeys.bin`
+     no se tocan.
+   - Segunda pregunta (`Are you sure?`) si el payload es más antiguo que el de la SD, la misma versión con otro archivo, la
+     etiqueta no es una versión o dice otra que el archivo. Un payload de la SD que **no es GodMode9** se rechaza salvo que
+     contestes Sí a `Payload is not GodMode9` (y de nuevo a la confirmación).
+   - **Tus archivos auxiliares no se tocan.** La escritura segura rota `<archivo>.tmp`, `.bak` y `.bak.old`; en `gm9/` un
+     archivo tuyo con uno de esos nombres se perdería. `state.json` (`godmode9.gm9_aux`) anota el hash de cada `.bak` y `.new`
+     que hizo FirmSync. Si junto al destino hay un `.tmp` o `.bak.old`, un `.bak` que no es el anotado o (en un conflicto) un
+     `.new` distinto del anotado (lo editaste), ese archivo **no se escribe**, cuenta como conflicto y el log dice
+     `not written: <ruta> is not a backup FirmSync made. Rename or move it...`. Prueba: crea `gm9/scripts/X.gm9.bak` a mano y
+     actualiza; sigue intacto. Los nombres con `~` y un dígito (alias cortos FAT) se rechazan.
+   - Si todo es idéntico (`GodMode9 ... nothing to install`), se anotan igualmente la etiqueta y los hashes (no en simulacro),
+     para que no se vuelva a ofrecer y la siguiente versión sobrescriba lo que no tocaste.
+   - Un payload de la SD solo cuenta como GodMode9 si es un FIRM válido **y** dice `GodMode9 v`; un archivo cualquiera con ese
+     texto es "no es GodMode9" (pregunta doble para forzar).
+   - Si se para a medias: `GodMode9: N of M files written; stopped at <archivo>`; `state.json` y el log recogen lo hecho
+     (también los conflictos de los pasos ya hechos).
+   - El resultado nombra los 3 primeros conflictos y `and K more (see log.txt)`.
+   - PASS en el PC: el payload tiene el SHA-256 de `GodMode9.firm` del zip; cada archivo de `gm9/` el suyo (o está su `.new`);
+     `state.json` (`godmode9`) guarda la etiqueta, el payload y, en `gm9_release`, el hash **de la release** de cada archivo.
+3. **Abrir GodMode9.** Reinicia con el botón del chainloader de Luma pulsado (por defecto **START**; si renombraste el payload,
+   el botón de su nombre) y mira la versión en la pantalla de inicio.
+4. **Conflicto.** Edita un script de `gm9/scripts/`, baja la etiqueta de `godmode9` en `state.json` a una anterior (y
+   deja el archivo editado) y vuelve a pulsar **L** (con una versión más nueva disponible o la misma: te pregunta). Debe
+   aparecer `<script>.new`, el tuyo queda como lo dejaste y el log dice `CONFLICT`.
+5. **Volver atrás.** Con GodMode9 o en el PC, renombra `GodMode9.firm.bak` a `GodMode9.firm` (cada archivo sobrescrito de
+   `gm9/` también tiene su `.bak`).
+
+### Emulador: GodMode9
+
+`tools/azahar/gm9-scenarios.sh` (A simulacro, B instalación, C actualización con conflicto en español, D rechazo de un
+payload que no es GodMode9, E parada a medias porque `gm9/scripts` es un archivo) con el zip real de la release y una compilación `-DFIRMSYNC_FAKE_LUMA_RELEASE`, que lee la
+release de GodMode9 de `sdmc:/3ds/firmsync/fake-gm9/` si existe `release.json` allí.
+
 ## Hito 6 — sincronizar la SD con CTRNAND (escribe en la NAND)
 
 **Esto escribe en la NAND de tu consola.** El visto bueno del usuario para escribir NAND es del 2026-12-10. Nada de esto se

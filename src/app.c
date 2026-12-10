@@ -10,6 +10,7 @@
 #include "core/content.h"
 #include "core/extras.h"
 #include "core/marker.h"
+#include "core/ui_view_gm9.h"
 #include "core/ratelimit.h"
 #include "fsutil.h"
 #include "log.h"
@@ -197,16 +198,18 @@ void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const f
 
 #ifdef FIRMSYNC_FAKE_LUMA_RELEASE
 /* Emulator tests only (refused by make cia, drawn as TEST BUILD): Luma3DS's release JSON and its archive come from
- * sdmc:/3ds/firmsync/fake-luma/ instead of GitHub. Everything after the fetch (size, digest, zip, plan, marker, the
+ * sdmc:/3ds/firmsync/fake-luma/ instead of GitHub, and GodMode9's from fake-gm9/ when that folder has a release.json
+ * (without it GodMode9 uses the network as usual). Everything after the fetch (size, digest, zip, plan, marker, the
  * install) is the real code. */
 #define FAKE_LUMA_DIR FS_APP_DIR "/fake-luma"
-static bool fake_luma_get(const char *file, size_t max_len, fs_net_response *resp)
+#define FAKE_GM9_DIR FS_APP_DIR "/fake-gm9"
+static bool fake_get(const char *dir, const char *file, size_t max_len, fs_net_response *resp)
 {
     char path[FS_PATH_MAX];
     uint8_t *data = NULL;
     size_t len = 0;
     memset(resp, 0, sizeof(*resp));
-    if (snprintf(path, sizeof(path), FAKE_LUMA_DIR "/%s", file) >= (int)sizeof(path) || !fs_read_file(path, max_len, &data, &len)) {
+    if (snprintf(path, sizeof(path), "%s/%s", dir, file) >= (int)sizeof(path) || !fs_read_file(path, max_len, &data, &len)) {
         return false;
     }
     resp->body = realloc(data, len + 1);
@@ -218,6 +221,11 @@ static bool fake_luma_get(const char *file, size_t max_len, fs_net_response *res
     resp->len = len;
     resp->status = 200;
     return true;
+}
+
+static bool fake_gm9_on(void)
+{
+    return fs_file_exists(FAKE_GM9_DIR "/release.json");
 }
 #endif
 
@@ -316,9 +324,9 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
     }
     fs_net_response resp;
 #ifdef FIRMSYNC_FAKE_LUMA_RELEASE
-    if (strcmp(name, "Luma3DS") == 0) {
-        if (!fake_luma_get("release.json", API_MAX, &resp)) {
-            snprintf(err, errlen, "%s", "fake-luma/release.json missing");
+    if (strcmp(name, "Luma3DS") == 0 || (strcmp(name, "GodMode9") == 0 && fake_gm9_on())) {
+        if (!fake_get(strcmp(name, "Luma3DS") == 0 ? FAKE_LUMA_DIR : FAKE_GM9_DIR, "release.json", API_MAX, &resp)) {
+            snprintf(err, errlen, "%s", "fake release.json missing");
             return FETCH_FAIL;
         }
         gr[0] = parse_one(app, src, (const char *)resp.body, list, pattern, out);
@@ -613,9 +621,10 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
 
     /* 0. A marker from an earlier unpack says nothing about this one: drop it first (no marker = "download again"). */
     char marker_path[FS_PATH_MAX] = "";
-    if (c->kind == FS_COMPONENT_LUMA) {
+    const char *mcomp = c->kind == FS_COMPONENT_LUMA ? "luma" : "gm9";
+    {
         char mname[FS_PATH_MAX];
-        if (!fs_marker_file_name("luma", c->latest.tag, mname, sizeof(mname)) ||
+        if (!fs_marker_file_name(mcomp, c->latest.tag, mname, sizeof(mname)) ||
             snprintf(marker_path, sizeof(marker_path), FS_TMP_DIR "/%s", mname) >= (int)sizeof(marker_path)) {
             return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
         }
@@ -627,9 +636,9 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     /* 1. Download and check size and GitHub's digest. */
     fs_net_response resp;
 #ifdef FIRMSYNC_FAKE_LUMA_RELEASE
-    if (c->kind == FS_COMPONENT_LUMA) {
-        if (!fake_luma_get(c->latest.asset_name, FS_ASSET_MAX_SIZE, &resp)) {
-            return fail(app, c, "fake-luma archive missing");
+    if (c->kind == FS_COMPONENT_LUMA || fake_gm9_on()) {
+        if (!fake_get(c->kind == FS_COMPONENT_LUMA ? FAKE_LUMA_DIR : FAKE_GM9_DIR, c->latest.asset_name, FS_ASSET_MAX_SIZE, &resp)) {
+            return fail(app, c, "fake release archive missing");
         }
     } else
 #endif
@@ -692,8 +701,8 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     uint8_t *firm = NULL, *sha = NULL;
     size_t firm_len = 0, sha_len = 0;
     bool ok = true;
-    fs_ready_marker marker;
-    bool marker_ok = c->kind == FS_COMPONENT_LUMA && fs_marker_init(&marker, "luma", c->latest.tag);
+    fs_ready_marker *marker = malloc(sizeof(*marker)); /* 37 KB: kept off the 3DS stack */
+    bool marker_ok = marker != NULL && fs_marker_init(marker, mcomp, c->latest.tag);
     c->files = 0;
     for (size_t k = 0; ok && k < plan->n; k++) {
         const fs_plan_item *it = &plan->items[k];
@@ -716,13 +725,11 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         ok = fs_safe_write(&req, err, sizeof(err));
         if (ok) {
             c->files++;
-            if (c->kind == FS_COMPONENT_LUMA) {
-                uint8_t h[FS_SHA256_SIZE];
-                fs_sha256(data, size, h);
-                if (!marker_ok || !fs_marker_add(&marker, it->path, h)) {
-                    snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker (out of memory). Close other apps and try again.", "no se pudo anotar un archivo en la marca de listo (sin memoria). Cierra otras apps e inténtalo de nuevo."));
-                    ok = false;
-                }
+            uint8_t h[FS_SHA256_SIZE];
+            fs_sha256(data, size, h);
+            if (!marker_ok || !fs_marker_add(marker, it->path, h)) {
+                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker (out of memory). Close other apps and try again.", "no se pudo anotar un archivo en la marca de listo (sin memoria). Cierra otras apps e inténtalo de nuevo."));
+                ok = false;
             }
         }
         if (it->kind == FS_KIND_FIRM && c->kind == FS_COMPONENT_GM9 && firm == NULL) {
@@ -746,11 +753,13 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     fs_zip_free_listing(&list);
     fs_net_free(&resp);
     if (!ok) {
+        free(marker);
         return fail(app, c, err);
     }
     /* 5. LAST: the marker. Without it an install refuses ("download again"), so a half unpack is never installed. */
-    if (c->kind == FS_COMPONENT_LUMA) {
-        char *json = fs_marker_serialize(&marker);
+    {
+        char *json = marker_ok ? fs_marker_serialize(marker) : NULL;
+        free(marker);
         if (json == NULL) {
             return fail(app, c, FS_TR(app->lang, "out of memory writing the ready marker.", "sin memoria al escribir la marca de listo."));
         }
@@ -977,6 +986,301 @@ stopped:
     }
     read_sd_versions(app);
     say(app, true, FS_TR(app->lang, "Luma3DS: %u of %u files written; stopped at %s", "Luma3DS: %u de %u archivos escritos; se paró en %s"), done, total, err);
+    return false;
+}
+
+/* ===== GodMode9 on the SD (milestone 7) ================================================================= */
+
+void fs_app_gm9_job_free(fs_gm9_job *job)
+{
+    free(job->folder);
+    free(job->firm);
+    free(job->sha);
+    memset(job, 0, sizeof(*job));
+}
+
+static bool gm9_fail(fs_app *app, const char *what)
+{
+    say(app, true, "GodMode9: %s", what);
+    return false;
+}
+
+/* What the SD has at `path` (a path that fails the SD rules is never touched: the plan refuses it). */
+static bool sd_file_hash(const char *path, uint8_t out[FS_SHA256_SIZE])
+{
+    return fs_path_check_sd(path) == FS_PATH_OK && fs_file_exists(path) && fs_file_sha256(path, out);
+}
+
+/* What the safe write would rotate or remove around `target`: <target>.tmp, .bak.old and .bak (with its hash). A hash that cannot
+ * be read is a .bak that is not FirmSync's (all zero bytes never match a record). */
+static void sd_aux_facts(const char *target, fs_gm9_aux_in *a)
+{
+    char path[FS_PATH_MAX + 16];
+    memset(a, 0, sizeof(*a));
+    if (snprintf(path, sizeof(path), "%s.tmp", target) < (int)sizeof(path)) {
+        a->tmp = fs_file_exists(path);
+    }
+    if (snprintf(path, sizeof(path), "%s.bak.old", target) < (int)sizeof(path)) {
+        a->bak_old = fs_file_exists(path);
+    }
+    if (snprintf(path, sizeof(path), "%s.bak", target) < (int)sizeof(path)) {
+        a->bak = fs_file_exists(path);
+        if (a->bak && !fs_file_sha256(path, a->bak_sha256)) {
+            memset(a->bak_sha256, 0, sizeof(a->bak_sha256));
+        }
+    }
+}
+
+bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
+{
+    memset(job, 0, sizeof(*job));
+    fs_comp *c = &app->comps[1];
+    if (!c->checked || c->latest.tag[0] == '\0') {
+        return gm9_fail(app, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
+    }
+    job->force_not_gm9 = force_not_gm9;
+    char dir[FS_PATH_MAX], tag[FS_TAG_MAX], mname[FS_PATH_MAX], mpath[FS_PATH_MAX];
+    dir_safe(c->latest.tag, tag, sizeof(tag));
+    if (snprintf(dir, sizeof(dir), FS_TMP_DIR "/gm9-%s", tag) >= (int)sizeof(dir) ||
+        !fs_marker_file_name("gm9", c->latest.tag, mname, sizeof(mname)) ||
+        snprintf(mpath, sizeof(mpath), FS_TMP_DIR "/%s", mname) >= (int)sizeof(mpath)) {
+        return gm9_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+    }
+
+    fs_gm9_input in;
+    memset(&in, 0, sizeof(in));
+    in.tag = c->latest.tag;
+    in.force_not_gm9 = force_not_gm9;
+    in.folder_wanted = app->cfg.gm9.update_gm9_folder;
+    snprintf(in.folder_dest, sizeof(in.folder_dest), "%s", app->cfg.gm9.gm9_folder_path);
+    snprintf(in.payload_dest, sizeof(in.payload_dest), "%s", app->cfg.gm9.sd_payload_path);
+    in.prev = app->state_ok ? &app->state : NULL; /* an unreadable state.json is "no previous state": conflicts, never overwrites */
+
+    /* The marker: absent or unreadable means "the unpack never finished". */
+    uint8_t *mtext = NULL;
+    size_t mlen = 0;
+    if (fs_read_file(mpath, 64 * 1024, &mtext, &mlen)) {
+        char *z = malloc(mlen + 1);
+        if (z == NULL) {
+            free(mtext);
+            return gm9_fail(app, FS_TR(app->lang, "out of memory.", "sin memoria."));
+        }
+        memcpy(z, mtext, mlen);
+        z[mlen] = '\0';
+        char err[160] = "";
+        if (fs_marker_parse(z, app->lang, &job->marker, err, sizeof(err))) {
+            in.marker = &job->marker;
+        } else {
+            fs_log("GodMode9: %s", err);
+        }
+        free(z);
+        free(mtext);
+    }
+
+    /* The payload and its .sha (capped reads). */
+    char src[FS_PATH_MAX];
+    if (snprintf(src, sizeof(src), "%s/GodMode9.firm", dir) < (int)sizeof(src) && fs_file_exists(src) &&
+        !fs_read_file(src, FS_FIRM_MAX_SIZE, &job->firm, &job->firm_len)) {
+        job->firm = NULL; /* too big or unreadable: the plan says "missing" */
+    }
+    if (snprintf(src, sizeof(src), "%s/GodMode9.firm.sha", dir) < (int)sizeof(src) && fs_file_exists(src) &&
+        !fs_read_file(src, 4096, &job->sha, &job->sha_len)) {
+        job->sha = NULL;
+    }
+    in.firm = job->firm;
+    in.firm_len = job->firm_len;
+    in.sha_file = job->sha;
+    in.sha_len = job->sha_len;
+    in.payload_sd_exists = sd_file_hash(in.payload_dest, in.payload_sd_sha256);
+    if (in.payload_sd_exists) {
+        /* GodMode9 only if the whole file is a valid FIRM and says "GodMode9 v": a text match alone is not enough to be replaced
+         * without the question. A file too big to read is not GodMode9. */
+        uint8_t *sd_bytes = NULL;
+        size_t sd_len = 0;
+        job->have_sd = fs_read_file(in.payload_dest, FS_FIRM_MAX_SIZE, &sd_bytes, &sd_len) && fs_gm9_recognize(sd_bytes, sd_len, &job->sd);
+        free(sd_bytes);
+        in.sd_is_gm9 = job->have_sd;
+        in.sd_version = job->sd;
+    }
+
+    /* The gm9/ files named by the marker: hashes of the tmp/ copies and what the SD has (and its .new, if an earlier
+     * conflict left one). The bytes are read again, one file at a time, when the file is written. */
+    if (in.folder_wanted && in.marker != NULL) {
+        size_t count = 0;
+        for (size_t i = 0; i < job->marker.nfiles; i++) {
+            count += strncmp(job->marker.files[i].path, "gm9/", 4) == 0;
+        }
+        if (count > 0) {
+            job->folder = calloc(count, sizeof(*job->folder));
+            if (job->folder == NULL) {
+                fs_app_gm9_job_free(job);
+                return gm9_fail(app, FS_TR(app->lang, "out of memory.", "sin memoria."));
+            }
+        }
+        for (size_t i = 0; i < job->marker.nfiles && job->nfolder < count; i++) {
+            const char *name = job->marker.files[i].path;
+            if (strncmp(name, "gm9/", 4) != 0) {
+                continue;
+            }
+            fs_gm9_file_in *f = &job->folder[job->nfolder++];
+            snprintf(f->rel, sizeof(f->rel), "%s", name + 4);
+            uint8_t *data = NULL;
+            size_t len = 0;
+            if (snprintf(src, sizeof(src), "%s/%s", dir, name) < (int)sizeof(src) && fs_file_exists(src) &&
+                fs_read_file(src, FS_ARCHIVE_MAX_FILE, &data, &len)) {
+                f->present = true;
+                f->len = len;
+                fs_sha256(data, len, f->tmp_sha256);
+            }
+            free(data);
+            char dest[FS_PATH_MAX + 16];
+            if (snprintf(dest, sizeof(dest), "%s/%s", in.folder_dest, f->rel) < (int)FS_PATH_MAX - 12) { /* room for ".new.bak.old" */
+                f->sd_exists = sd_file_hash(dest, f->sd_sha256);
+                sd_aux_facts(dest, &f->aux_dest);
+                strcat(dest, ".new");
+                f->new_exists = sd_file_hash(dest, f->new_sha256);
+                sd_aux_facts(dest, &f->aux_new);
+            }
+        }
+        in.folder = job->folder;
+        in.nfolder = job->nfolder;
+    }
+    fs_gm9_plan_build(&in, &job->plan);
+    fs_log("GodMode9 %s: plan verdict %d, %u of %u files to write (gm9/: %u copy, %u overwrite, %u conflict, %u blocked, %u same)", c->latest.tag,
+           (int)job->plan.verdict, (unsigned)fs_gm9_plan_writes(&job->plan), (unsigned)job->plan.n, job->plan.n_copy,
+           job->plan.n_overwrite, job->plan.n_conflict, job->plan.n_blocked, job->plan.n_skip);
+    return true;
+}
+
+/* The log line of every conflict among the first `upto` steps (a .new written, or a file left unwritten because of a .bak/.tmp/.new
+ * that is not FirmSync's), by release path: the screen only counts and names a few. */
+static void log_gm9_conflicts(const fs_app *app, const fs_gm9_plan *p, size_t upto)
+{
+    char text[700];
+    for (size_t i = 0; i < upto && i < p->n; i++) {
+        fs_gm9_conflict_text(&p->steps[i], app->lang, text, sizeof(text));
+        if (text[0] != '\0') {
+            fs_log(FS_TR(app->lang, "GodMode9: CONFLICT: %s", "GodMode9: CONFLICTO: %s"), text);
+        }
+    }
+}
+
+/* state.json after an install (or a stop): what fs_gm9_record_outcome says is due. */
+static void record_gm9_outcome(fs_app *app, const fs_gm9_plan *p, size_t handled, bool partial, unsigned done, unsigned total)
+{
+    bool wanted = false;
+    char serr[160] = "";
+    bool recorded = fs_gm9_record_outcome(&app->state, app->comps[1].latest.tag, p, app->cfg.dry_run, handled, &wanted) && save_state(app, serr, sizeof(serr));
+    if (partial && wanted) {
+        fs_log(FS_TR(app->lang, "GodMode9: partial state, %u of %u files written (%s)", "GodMode9: estado parcial, %u de %u archivos escritos (%s)"), done, total,
+               recorded ? FS_TR(app->lang, "recorded in state.json", "anotado en state.json") : FS_TR(app->lang, "state.json not updated", "state.json sin actualizar"));
+    } else if (wanted && !recorded) {
+        fs_log(FS_TR(app->lang, "WARNING: state.json was not updated: %s", "AVISO: state.json no se actualizó: %s"), serr[0] ? serr : "?");
+    }
+}
+
+bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
+{
+    const fs_gm9_plan *p = &job->plan;
+    fs_comp *c = &app->comps[1];
+    if (p->verdict == FS_GM9_V_NOTHING) {
+        /* All identical: record the tag and the release's hashes (not under a dry run), so it is not offered again and the next
+         * update can overwrite the files the user did not touch. */
+        record_gm9_outcome(app, p, p->n, false, 0, 0);
+        read_sd_versions(app);
+        c->status = FS_CS_UP_TO_DATE;
+        say(app, false, "%s", fs_gm9_verdict_message(p->verdict, app->lang));
+        return true;
+    }
+    if (p->verdict != FS_GM9_V_OK) {
+        return gm9_fail(app, fs_gm9_verdict_message(p->verdict, app->lang));
+    }
+    char dir[FS_PATH_MAX], tag[FS_TAG_MAX];
+    dir_safe(c->latest.tag, tag, sizeof(tag));
+    snprintf(dir, sizeof(dir), FS_TMP_DIR "/gm9-%s", tag);
+    unsigned total = (unsigned)fs_gm9_plan_writes(p), done = 0;
+    char err[760] = "", msg[900];
+    size_t failed_at = 0; /* index of the step that stopped the install */
+    for (size_t i = 0; i < p->n; i++) {
+        const fs_gm9_step *s = &p->steps[i];
+        failed_at = i;
+        if (!s->write) {
+            if (s->block == FS_GM9_BLOCK_NONE) {
+                fs_log(FS_TR(app->lang, "GodMode9: %s is already the new file: skipped", "GodMode9: %s ya es el archivo nuevo: se omite"), s->dest);
+            }
+            continue;
+        }
+        /* The target must still be what the plan saw, and nothing of the user's may have appeared around it (the SD could have
+         * changed during the confirmation). */
+        fs_gm9_facts now;
+        memset(&now, 0, sizeof(now));
+        now.exists = fs_file_exists(s->dest);
+        now.have_sha = now.exists && fs_file_sha256(s->dest, now.sha256);
+        if (!s->is_payload) {
+            sd_aux_facts(s->dest, &now.aux);
+        }
+        fs_gm9_block why = FS_GM9_BLOCK_NONE;
+        fs_gm9_target_result tr = fs_gm9_check_target(s, &now, app->state_ok ? &app->state : NULL, &why);
+        if (tr == FS_GM9_T_CHANGED) {
+            snprintf(err, sizeof(err), FS_TR(app->lang, "%s changed since the plan was made.", "%s cambió desde que se hizo el plan."), s->dest);
+            goto stopped;
+        }
+        if (tr == FS_GM9_T_BLOCKED) {
+            fs_gm9_step late = *s;
+            late.block = why;
+            fs_gm9_conflict_text(&late, app->lang, err, sizeof(err));
+            goto stopped;
+        }
+        /* The bytes: the payload is in memory; a gm9/ file is read from tmp/ now and must have the planned hash. */
+        const uint8_t *bytes = job->firm;
+        size_t blen = job->firm_len;
+        uint8_t *own = NULL;
+        if (!s->is_payload) {
+            char src[FS_PATH_MAX + 8];
+            if (snprintf(src, sizeof(src), "%s/gm9/%s", dir, s->rel) >= (int)sizeof(src) ||
+                !fs_read_file(src, FS_ARCHIVE_MAX_FILE, &own, &blen)) {
+                snprintf(err, sizeof(err), FS_TR(app->lang, "%s could not be read from tmp/.", "%s no se pudo leer de tmp/."), s->rel);
+                goto stopped;
+            }
+            bytes = own;
+        }
+        fs_write_req req = {s->dest, bytes, blen, s->is_payload ? FS_KIND_FIRM : FS_KIND_FILE, s->new_sha256, app->cfg.dry_run, app->lang};
+        char werr[300] = "";
+        bool wrote = fs_safe_write(&req, werr, sizeof(werr));
+        free(own);
+        if (!wrote) {
+            snprintf(err, sizeof(err), "%s: %s", s->dest, werr);
+            goto stopped;
+        }
+        done++;
+        fs_log(app->cfg.dry_run ? FS_TR(app->lang, "GodMode9: dry run, %u of %u checked: %s", "GodMode9: simulacro, %u de %u comprobados: %s")
+                                : FS_TR(app->lang, "GodMode9: %u of %u written: %s", "GodMode9: %u de %u escritos: %s"),
+               done, total, s->dest);
+    }
+    log_gm9_conflicts(app, p, p->n);
+    char ver[24], text[400];
+    fs_version_format(&p->new_version, ver, sizeof(ver));
+    if (app->cfg.dry_run) {
+        fs_ui_build_gm9_dry_result(app->lang, ver, total, text, sizeof(text));
+        say(app, false, "%s", text);
+        return true;
+    }
+    /* state.json: the release's hash of every gm9/ file handled, the tag, the files left on the SD and the .bak/.new made. */
+    record_gm9_outcome(app, p, p->n, false, done, total);
+    read_sd_versions(app);
+    c->status = FS_CS_UP_TO_DATE;
+    fs_ui_build_gm9_result(app->lang, ver, p->steps[p->n - 1].write, p, text, sizeof(text));
+    say(app, false, "%s", text);
+    return true;
+
+stopped:
+    /* What is on the SD now goes to state.json and the log: the steps before the failed one, conflicts included. Nothing is
+     * deleted or undone. */
+    log_gm9_conflicts(app, p, failed_at);
+    record_gm9_outcome(app, p, failed_at, true, done, total);
+    read_sd_versions(app);
+    fs_ui_build_gm9_stopped(app->lang, done, total, err, msg, sizeof(msg));
+    say(app, true, "%s", msg);
     return false;
 }
 

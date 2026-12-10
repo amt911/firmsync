@@ -51,6 +51,8 @@ typedef struct {
     fs_component_state_t luma, gm9;
     size_t ngm9_release;
     fs_file_hash_t gm9_release[FS_STATE_MAX_FILES]; /* relative to gm9/, as in the release */
+    size_t ngm9_aux;
+    fs_file_hash_t gm9_aux[FS_STATE_MAX_FILES];     /* absolute SD paths of the <file>.bak and <file>.new FirmSync itself made in gm9/ */
     size_t napps;
     fs_app_record_t apps[FS_APPS_MAX];
     size_t ncias;
@@ -69,6 +71,13 @@ char *fs_state_serialize(const fs_state_t *st);
 /* Records that FirmSync synced the CTRNAND file `path` (fs_path_check_ctrnand) with this hash: replaces the entry of the
  * same path, else appends; the SD entries are left alone. False, nothing changed, for another path or a full list. */
 bool fs_state_set_ctrnand_file(fs_component_state_t *c, const char *path, const uint8_t sha256[FS_SHA256_SIZE]);
+
+/* "gm9_aux": the SHA-256 of a `.bak` or `.new` file FirmSync created in the gm9/ folder, by its absolute SD path. A file with
+ * such a name and another hash (or no record) is the user's: the install never rotates or replaces it. Set replaces the entry
+ * of the same path (case-insensitive, FAT), else appends; false, nothing changed, for a path that is not a plain SD path or a
+ * full list. Get gives NULL when there is no record. */
+bool fs_state_set_gm9_aux(fs_state_t *st, const char *path, const uint8_t sha256[FS_SHA256_SIZE]);
+const uint8_t *fs_state_gm9_aux_hash(const fs_state_t *st, const char *path);
 
 /* Hash of `relpath` in the previous gm9/ release, or NULL if unknown. */
 const uint8_t *fs_state_gm9_release_hash(const fs_state_t *st, const char *relpath);

@@ -29,6 +29,8 @@ static void test_download_labels(void)
 {
     CHECK_EQ_STR(fs_ui_text(0, FS_STR_BTN_DL_LUMA_1), "Install");
     CHECK_EQ_STR(fs_ui_text(1, FS_STR_BTN_DL_LUMA_1), "Instalar");
+    CHECK_EQ_STR(fs_ui_text(0, FS_STR_BTN_DL_GM9_1), "Install");
+    CHECK_EQ_STR(fs_ui_text(1, FS_STR_BTN_DL_GM9_1), "Instalar");
     CHECK_EQ_STR(fs_ui_text(0, FS_STR_BTN_DL_GM9_2), "GodMode9");
     CHECK_EQ_STR(fs_ui_text(1, FS_STR_BTN_DL_LUMA_2), "Luma3DS");
 }

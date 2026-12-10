@@ -1,0 +1,9 @@
+untilframe 120
+clickuntil 563 552 v2.2.3,  @120
+clickuntil 716 631 plan verdict @120
+pause 2
+shot C-confirm-es
+click 566 691
+until GodMode9: 26 de 26 escritos @120
+pause 1
+shot C-result-es
