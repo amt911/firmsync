@@ -112,6 +112,9 @@ jobs:
       - name: Single-writer rule (source text)
         run: make check-writers
 
+      - name: Single-writer rule (every ban seen failing)
+        run: make check-writers-selftest
+
       - name: Makefile VERSION and SELF_REPO rules
         run: tools/check-makefile-vars.sh
 

@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Sabotage table for the CTRNAND rules: removes ONE rule at a time from the source (an exact text replacement), runs
+the named host test and requires it to FAIL; the file is restored afterwards. A rule whose removal no test notices is
+not a rule (AGENTS.md: every safety check is seen failing once).
+
+    python3 -I tools/sabotage.py            # all rows
+    python3 -I tools/sabotage.py luma-exact # rows whose id contains the text
+
+Prints a table (id, rule, mutation, failing test) and exits 1 if any mutation survived or did not apply."""
+import re
+import subprocess
+import sys
+
+# (id, rule, file, old text, new text, make test goal)
+ROWS = [
+    # --- path rules (core/ctrnand.c) ---
+    ("path-base", "whitelist applies inside fs_cn_dest_check", "src/core/ctrnand.c",
+     "    fs_path_result r = fs_path_check_ctrnand(path);\n    if (r != FS_PATH_OK) {\n        return r;\n    }\n    if (comp == FS_CN_LUMA) {",
+     "    fs_path_result r = FS_PATH_OK;\n    if (r != FS_PATH_OK) {\n        return r;\n    }\n    if (comp == FS_CN_LUMA) {", "test-ctrnand"),
+    ("luma-exact", "Luma's file is exactly /boot.firm", "src/core/ctrnand.c",
+     "return strcmp(path, BOOT_FIRM) == 0 ? FS_PATH_OK : FS_PATH_NOT_CTRNAND_ALLOWED;", "return FS_PATH_OK;", "test-ctrnand"),
+    ("gm9-prefix", "GodMode9 payload inside /rw/luma/", "src/core/ctrnand.c",
+     "if (strncmp(path, LUMA_DIR, strlen(LUMA_DIR)) != 0 || !fs_path_has_suffix", "if (!fs_path_has_suffix", "test-ctrnand"),
+    ("gm9-suffix", "GodMode9 payload ends in .firm", "src/core/ctrnand.c",
+     " || !fs_path_has_suffix(path, \".firm\")) {", ") {", "test-ctrnand"),
+    ("sibling-base", "siblings only of a whitelisted path", "src/core/ctrnand.c",
+     "    if (fs_cn_dest_check(comp, path) != FS_PATH_OK) {\n        return false;\n    }\n    size_t len",
+     "    if (comp > FS_CN_GM9 + 5) {\n        return false;\n    }\n    size_t len", "test-ctrnand"),
+    ("sibling-cap", "siblings stay under the path cap", "src/core/ctrnand.c", "if (len >= FS_PATH_MAX || len >= n) {", "if (len >= n) {", "test-ctrnand"),
+    ("sibling-room", "siblings fit the buffer", "src/core/ctrnand.c", "if (len >= FS_PATH_MAX || len >= n) {", "if (len >= FS_PATH_MAX || n == 0) {", "test-ctrnand"),
+    ("config-dest", "whitelist at config load (CTRNAND dest rules)", "src/core/config.c",
+     "if (k->type == T_CTRNAND && fs_cn_dest_check(cn_comp, path) != FS_PATH_OK) {", "if (false) {", "test-config"),
+    # (config.c's own fs_path_check_ctrnand call is redundant with fs_cn_dest_check, which includes it: it only gives the
+    # specific error text first, so removing it alone is an equivalent mutation and has no row.)
+    # --- compare ---
+    ("cmp-unreadable", "a failed read is never 'same' or 'missing'", "src/core/ctrnand.c",
+     "    case FS_CN_READ_FAILED:\n        return FS_CN_UNREADABLE;\n", "    case FS_CN_READ_FAILED:\n        return FS_CN_MISSING;\n", "test-ctrnand"),
+    # --- decision ---
+    ("dec-disabled", "config switch off -> refused", "src/core/ctrnand.c", "if (!in->sync_enabled) {", "if (false) {", "test-ctrnand"),
+    ("dec-no-sd", "no SD file -> refused", "src/core/ctrnand.c", "if (!in->sd.present) {\n        REFUSE", "if (false) {\n        REFUSE", "test-ctrnand"),
+    ("dec-firm", "SD file not a valid FIRM (incl. boot9strap) -> refused", "src/core/ctrnand.c", "if (in->sd.firm != FS_FIRM_OK) {", "if (false) {", "test-ctrnand"),
+    ("dec-recognised", "SD file not Luma / not GodMode9 -> refused", "src/core/ctrnand.c", "if (!in->sd.recognised) {", "if (false) {", "test-ctrnand"),
+    ("dec-read-first", "read-only first: unreadable CTRNAND -> refused", "src/core/ctrnand.c", "if (in->ctr.read == FS_CN_READ_FAILED) {", "if (false) {", "test-ctrnand"),
+    ("dec-noop", "same hash -> no-op", "src/core/ctrnand.c", "if (in->ctr.read == FS_CN_READ_OK && memcmp(in->ctr.hash, in->sd.hash, FS_SHA256_SIZE) == 0) {", "if (false) {", "test-ctrnand"),
+    ("dec-luma-running", "Luma not detected -> refused", "src/core/ctrnand.c", "if (!in->luma_running) {", "if (false) {", "test-ctrnand"),
+    ("dec-battery", "battery rule applied", "src/core/ctrnand.c", "if (b != FS_CN_R_NONE) {", "if (false) {", "test-ctrnand"),
+    ("dec-space-unknown", "unknown free space -> refused", "src/core/ctrnand.c", "if (!in->free_known) {", "if (false) {", "test-ctrnand"),
+    ("dec-space", "not enough free space -> refused", "src/core/ctrnand.c", "if (need == UINT64_MAX || in->free_bytes < need) {", "if (need == UINT64_MAX) {", "test-ctrnand"),
+    ("dec-space-wrap", "free-space arithmetic cannot wrap", "src/core/ctrnand.c", "if (need == UINT64_MAX || in->free_bytes < need) {", "if (in->free_bytes < need) {", "test-ctrnand"),
+    ("dec-space-old", "space counts the file being replaced (the .bak)", "src/core/ctrnand.c", "in->ctr.read == FS_CN_READ_OK ? in->ctr.size : 0", "0", "test-ctrnand"),
+    ("dec-space-margin", "space keeps a margin", "src/core/ctrnand.c", "need = sat_add(need, FS_CN_SPACE_MARGIN);", "", "test-ctrnand"),
+    ("dec-older", "running Luma older than the SD one -> needs force", "src/core/ctrnand.c", "if (cmp < 0) {", "if (false) {", "test-ctrnand"),
+    ("dec-newer", "running Luma newer than the SD one -> needs force", "src/core/ctrnand.c", "} else if (cmp > 0) {", "} else if (false) {", "test-ctrnand"),
+    ("dec-unknown-sd", "SD version not comparable -> needs force", "src/core/ctrnand.c", "if (!in->sd.version_known || !in->running_valid) {", "if (!in->running_valid) {", "test-ctrnand"),
+    ("dec-unknown-run", "running version not comparable -> needs force", "src/core/ctrnand.c", "if (!in->sd.version_known || !in->running_valid) {", "if (!in->sd.version_known) {", "test-ctrnand"),
+    ("dec-bad-dest", "destination re-checked by the decision", "src/core/ctrnand.c", "if (fs_cn_dest_check(in->comp, in->dest) != FS_PATH_OK) {\n        REFUSE", "if (false) {\n        REFUSE", "test-ctrnand"),
+    ("dec-optout", "opt-out file -> needs force", "src/core/ctrnand.c", "if (in->optout) {", "if (false) {", "test-ctrnand"),
+    ("dec-force-luma-only", "force rules are Luma's only", "src/core/ctrnand.c", "if (in->comp == FS_CN_LUMA) {\n        if (!in->sd.version_known", "if (true) {\n        if (!in->sd.version_known", "test-ctrnand"),
+    # --- battery ---
+    ("bat-percent", "battery below the minimum -> refused", "src/core/ctrnand.c", "return (b->percent >= min_percent || charger) ? FS_CN_R_NONE : FS_CN_R_BATTERY_LOW;", "return (b->percent >= min_percent || charger || true) ? FS_CN_R_NONE : FS_CN_R_BATTERY_LOW;", "test-ctrnand"),
+    ("bat-band-floor", "PTM band counts by its lower bound against the minimum", "src/core/ctrnand.c", "(b->band >= 4 && band_floor(b->band) >= min_percent)", "(b->band >= 4 && band_floor(b->band) >= 0)", "test-ctrnand"),
+    ("bat-band-bound", "PTM band above 5 is not trusted", "src/core/ctrnand.c", "if (b->band >= 0 && b->band <= 5) {", "if (b->band >= 0 && b->band <= 9) {", "test-ctrnand"),
+    ("bat-band-low", "PTM band below 0 is not trusted", "src/core/ctrnand.c", "if (b->band >= 0 && b->band <= 5) {", "if (b->band <= 5) {", "test-ctrnand"),
+    ("bat-sat", "free-space sum saturates instead of wrapping", "src/core/ctrnand.c", "return a > UINT64_MAX - b ? UINT64_MAX : a + b;", "return a + b;", "test-ctrnand"),
+    ("bat-charger", "the charger exempts", "src/core/ctrnand.c", "return (b->percent >= min_percent || charger) ?", "return (b->percent >= min_percent) ?", "test-ctrnand"),
+    ("bat-charger-known", "an unknown charger state is no charger", "src/core/ctrnand.c", "bool charger = b->charging_known && b->charger;", "bool charger = b->charger;", "test-ctrnand"),
+    ("bat-band", "MCU failed: PTM band >= 4", "src/core/ctrnand.c", "((b->band >= 4 && band_floor(b->band) >= min_percent) || charger) ? FS_CN_R_NONE", "((band_floor(b->band) >= min_percent) || charger) ? FS_CN_R_NONE", "test-ctrnand"),
+    ("bat-unknown", "no reading at all -> refused", "src/core/ctrnand.c", "    return FS_CN_R_BATTERY_UNKNOWN;\n}", "    return FS_CN_R_NONE;\n}", "test-ctrnand"),
+    ("bat-range", "percent above 100 is not trusted", "src/core/ctrnand.c", "return p >= 0 && p <= 100;", "return p >= 0;", "test-ctrnand"),
+    ("bat-range-low", "negative percent other than -1 is not trusted", "src/core/ctrnand.c", "return p >= 0 && p <= 100;", "return p <= 100;", "test-ctrnand"),
+    # --- write-time re-check ---
+    ("re-planned", "a plan that was not offerable is never written", "src/core/ctrnand.c", "if (dp.action != FS_CN_OFFER && dp.action != FS_CN_NEEDS_FORCE) {", "if (false) {", "test-ctrnand"),
+    ("re-sd", "SD file re-checked right before the write", "src/core/ctrnand.c", "if (planned->sd.present != now->sd.present || memcmp(planned->sd.hash, now->sd.hash, FS_SHA256_SIZE) != 0 ||\n        planned->sd.size != now->sd.size) {", "if (false) {", "test-ctrnand"),
+    ("re-sd-present", "re-check: SD file still present", "src/core/ctrnand.c", "if (planned->sd.present != now->sd.present || memcmp", "if (memcmp", "test-ctrnand"),
+    ("re-sd-hash", "re-check: SD hash", "src/core/ctrnand.c", " || memcmp(planned->sd.hash, now->sd.hash, FS_SHA256_SIZE) != 0 ||\n        planned->sd.size", " ||\n        planned->sd.size", "test-ctrnand"),
+    ("re-sd-size", "re-check: SD size", "src/core/ctrnand.c", " ||\n        planned->sd.size != now->sd.size) {", ") {", "test-ctrnand"),
+    ("re-comp", "re-check: same component", "src/core/ctrnand.c", "if (planned->comp != now->comp || strcmp(planned->dest, now->dest) != 0) {", "if (strcmp(planned->dest, now->dest) != 0) {", "test-ctrnand"),
+    ("re-dest", "re-check: same destination path", "src/core/ctrnand.c", "if (planned->comp != now->comp || strcmp(planned->dest, now->dest) != 0) {", "if (planned->comp != now->comp) {", "test-ctrnand"),
+    # --- parent directory and read classification ---
+    ("parent-base", "parent dir only for a whitelisted destination", "src/core/ctrnand.c", "    if (fs_cn_dest_check(comp, path) != FS_PATH_OK) {\n        return false;\n    }\n    const char *slash", "    if (comp > FS_CN_GM9 + 5) {\n        return false;\n    }\n    const char *slash", "test-ctrnand"),
+    ("parent-root", "the root has no parent directory to create", "src/core/ctrnand.c", "if (len == 0 || len >= n) {", "if (len >= n) {", "test-ctrnand"),
+    ("parent-room", "parent dir fits the buffer", "src/core/ctrnand.c", "if (len == 0 || len >= n) {", "if (len == 0 || n == 0) {", "test-ctrnand"),
+    ("read-absent", "only 'not found' is absence", "src/core/ctrnand.c", "return open_result == FS_CN_RESULT_NOT_FOUND ? FS_CN_READ_ABSENT : FS_CN_READ_FAILED;", "return open_result == 0 || open_result >= 0xC0000000u ? FS_CN_READ_ABSENT : FS_CN_READ_FAILED;", "test-ctrnand"),
+    ("read-hashed", "a file that opened but did not read through is a failure", "src/core/ctrnand.c", "return hashed_ok ? FS_CN_READ_OK : FS_CN_READ_FAILED;", "return (hashed_ok || true) ? FS_CN_READ_OK : FS_CN_READ_FAILED;", "test-ctrnand"),
+    # --- NAND names are ASCII ---
+    ("path-ascii", "CTRNAND paths are ASCII only", "src/core/paths.c", "if (*p >= 0x80) {", "if (false) {", "test-paths"),
+    ("marker", "marker recogniser finds the text", "src/core/firm.c", "        if (memcmp(data + i, prefix, plen) == 0) {\n            return true;", "        if (false) {\n            return true;", "test-firm"),
+    # --- config.c component mapping ---
+    ("config-comp-luma", "config: Luma's key uses Luma's rule", "src/core/config.c", "fs_cn_comp cn_comp = (k->rules & R_BOOT_FIRM) ? FS_CN_LUMA : FS_CN_GM9;", "fs_cn_comp cn_comp = FS_CN_GM9;", "test-config"),
+    ("config-comp-gm9", "config: the payload key uses GodMode9's rule", "src/core/config.c", "fs_cn_comp cn_comp = (k->rules & R_BOOT_FIRM) ? FS_CN_LUMA : FS_CN_GM9;", "fs_cn_comp cn_comp = FS_CN_LUMA;", "test-config"),
+    ("wrap-nothing-dropped", "a long result is never cut silently", "src/core/ctrnand_text.c", "        if (k >= max_lines) {\n            return -1;\n        }\n        memcpy(lines[k], p, cut);", "        if (k >= max_lines) {\n            return k;\n        }\n        memcpy(lines[k], p, cut);", "test-ctrnand_text"),
+    # --- the cards and the Y action (core/ui_view.c) ---
+    ("view-note", "the card shows the CTRNAND line", "src/core/ui_view.c", "    } else if (on && has(c->ctrnand)) {", "    } else if (false) {", "test-ui_view"),
+    ("view-err-first", "an error note wins over the CTRNAND line", "src/core/ui_view.c", "    if (on && c->status == FS_UV_ERROR) {\n        PUT(card->note, has(c->error)", "    if (false) {\n        PUT(card->note, has(c->error)", "test-ui_view"),
+    ("view-sync-offered", "Y is enabled only when a file is offered", "src/core/ui_view.c", "m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = v->sync_offered;", "m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = true;", "test-ui_view"),
+    ("view-sync-busy", "Y is off while an operation runs", "src/core/ui_view.c", "    if (m->page == 0 && !v->busy) {\n        m->action_enabled[FS_UI_ACT_SYNC_CTRNAND]", "    if (m->page == 0) {\n        m->action_enabled[FS_UI_ACT_SYNC_CTRNAND]", "test-ui_view"),
+    ("post-mismatch-restore", "a mismatch after the swap with a replaced file means restore", "src/core/ctrnand.c", "return target_existed ? FS_CN_POST_RESTORE : FS_CN_POST_REMOVE_NEW;", "return target_existed ? FS_CN_POST_REMOVE_NEW : FS_CN_POST_REMOVE_NEW;", "test-ctrnand"),
+    ("post-mismatch-remove", "a mismatch with nothing replaced removes the new file", "src/core/ctrnand.c", "return target_existed ? FS_CN_POST_RESTORE : FS_CN_POST_REMOVE_NEW;", "return target_existed ? FS_CN_POST_RESTORE : FS_CN_POST_RESTORE;", "test-ctrnand"),
+    ("post-unknown", "a failed read-back never touches NAND", "src/core/ctrnand.c", "    if (!read_ok) {\n        return FS_CN_POST_UNKNOWN;\n    }\n    if (hash_equal) {", "    if (!read_ok && !hash_equal) {\n        return FS_CN_POST_UNKNOWN;\n    }\n    if (hash_equal) {", "test-ctrnand"),
+    ("free-tmp-added", "the .tmp's room is added back to the free space", "src/core/ctrnand.c", "    return sat_add(free_bytes, tmp_size);", "    return free_bytes + (tmp_size - tmp_size);", "test-ctrnand"),
+    ("hint-no-bak", "no .bak is named when none exists", "src/core/ctrnand_text.c", "    case FS_CN_HINT_BAD_AT_DEST_NO_BAK:\n        snprintf(out, cap,\n                 FS_TR(lang, \"nand:%s holds a file that does not match the SD file; there was no file before", "    case FS_CN_HINT_BAD_AT_DEST_NO_BAK:\n        snprintf(out, cap,\n                 FS_TR(lang, \"nand:%s.bak holds a file that does not match the SD file; there was no file before", "test-ctrnand_text"),
+    ("hint-tmp", "a stranded swap names the .tmp too", "src/core/ctrnand_text.c", "the verified new one nand:%s.tmp. With GodMode9 rename 1:%s.bak (or 1:%s.tmp) to 1:%s.", "the verified new one is kept. With GodMode9 rename 1:%s.bak (or 1:%s.bak) to 1:%s.", "test-ctrnand_text"),
+    ("txt-nobackup-line", "no .bak is promised when CTRNAND has no file", "src/core/ctrnand_text.c", "    } else if (!c->ctr_present) {", "    } else if (false) {", "test-ctrnand_text"),
+    ("txt-dry-detail", "a dry run's note (a folder to create) is shown", "src/core/ctrnand_text.c", "if (r[i].outcome == FS_CN_O_DRY_OK && r[i].detail != NULL", "if (false && r[i].detail != NULL", "test-ctrnand_text"),
+    ("txt-dry-line", "the confirmation says it is a dry run", "src/core/ctrnand_text.c", "    if (c->dry_run) {", "    if (false) {", "test-ctrnand_text"),
+    # --- state ---
+    ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
+    # --- texts ---
+    ("txt-force-fit", "a force reason that does not fit is never silently dropped", "src/core/ctrnand_text.c", "    return strcmp(joined, want) == 0 ? k : -1;", "    return (strcmp(joined, want) == 0 || k >= 0) ? k : -1;", "test-ctrnand_text"),
+    ("txt-force-mask", "no empty or unknown force mask", "src/core/ctrnand_text.c", "if (mask == 0 || (mask & ~FS_CN_FORCE_ALL) != 0) {", "if (false) {", "test-ctrnand_text"),
+    ("txt-force-unknown", "no force bit that does not exist", "src/core/ctrnand_text.c", "if (mask == 0 || (mask & ~FS_CN_FORCE_ALL) != 0) {", "if (mask == 0) {", "test-ctrnand_text"),
+    ("txt-restore-loud", "a failed restore names the files and the way back", "src/core/ctrnand_text.c", "        } else if (o == FS_CN_O_FAILED_RESTORE_FAILED) {\n            char hint[420];", "        } else if (false) {\n            char hint[420];", "test-ctrnand_text"),
+    ("txt-restored", "a restored failure says so", "src/core/ctrnand_text.c", "        if (o == FS_CN_O_FAILED_RESTORED) {", "        if (false) {", "test-ctrnand_text"),
+    ("txt-written-count", "restored or failed files are not counted as written", "src/core/ctrnand_text.c", "if (r[i].outcome == FS_CN_O_WRITTEN || r[i].outcome == FS_CN_O_DRY_OK) {", "if (r[i].outcome != FS_CN_O_NOT_RUN) {", "test-ctrnand_text"),
+    ("re-ctr-state", "CTRNAND file state re-checked right before the write", "src/core/ctrnand.c", "if (planned->ctr.read != now->ctr.read) {", "if (false) {", "test-ctrnand"),
+    ("re-ctr-hash", "CTRNAND hash re-checked right before the write", "src/core/ctrnand.c", "(memcmp(planned->ctr.hash, now->ctr.hash, FS_SHA256_SIZE) != 0 || planned->ctr.size != now->ctr.size)) {", "false) {", "test-ctrnand"),
+    ("re-ctr-size", "CTRNAND size re-checked right before the write", "src/core/ctrnand.c", " || planned->ctr.size != now->ctr.size)) {", ")) {", "test-ctrnand"),
+    ("re-forced", "a needed force must be confirmed", "src/core/ctrnand.c", "if (dn.action == FS_CN_NEEDS_FORCE && forced && (dn.force_mask & ~dp.force_mask) == 0) {", "if (dn.action == FS_CN_NEEDS_FORCE && (forced || true) && (dn.force_mask & ~dp.force_mask) == 0) {", "test-ctrnand"),
+    ("re-new-reason", "no new force reason slips in after the confirmation", "src/core/ctrnand.c", " && (dn.force_mask & ~dp.force_mask) == 0) {", ") {", "test-ctrnand"),
+    ("re-now", "the decision is recomputed at write time", "src/core/ctrnand.c", "    fs_cn_decision dn = fs_cn_decide(now);\n    if (dn.action == FS_CN_OFFER) {", "    fs_cn_decision dn = dp;\n    if (dn.action == FS_CN_OFFER) {", "test-ctrnand"),
+    # --- state ---
+    ("state-whitelist", "state records only whitelisted CTRNAND paths", "src/core/state.c", "if (fs_path_check_ctrnand(path) != FS_PATH_OK) {\n        return false;\n    }\n    for (size_t i = 0; i < c->nfiles; i++) {", "for (size_t i = 0; i < c->nfiles; i++) {", "test-state"),
+]
+
+
+def run(cmd):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+
+
+def main():
+    want = sys.argv[1] if len(sys.argv) > 1 else ""
+    rows = [r for r in ROWS if want in r[0]]
+    bad = 0
+    print("%-20s %-4s %s" % ("id", "res", "rule  ->  failing test"))
+    for rid, rule, path, old, new, goal in rows:
+        with open(path, encoding="utf8") as f:
+            src = f.read()
+        if src.count(old) != 1:
+            print("%-20s %-4s mutation text found %d times in %s" % (rid, "ERR", src.count(old), path))
+            bad += 1
+            continue
+        try:
+            with open(path, "w", encoding="utf8") as f:
+                f.write(src.replace(old, new))
+            r = run(["make", goal])
+        finally:
+            with open(path, "w", encoding="utf8") as f:
+                f.write(src)
+        failed = r.returncode != 0
+        built = re.search(r"\.[ch]:\d+:\d+: error:", r.stdout) is None  # a compile error is not a test failing
+        if failed and built:
+            print("%-20s %-4s %s -> %s" % (rid, "OK", rule, goal))
+        else:
+            print("%-20s %-4s %s (%s)" % (rid, "FAIL", rule, "compile error" if not built else "mutation survived"))
+            bad += 1
+    # the tree must be back to green
+    r = run(["make", "test"])
+    print("restored tree: %s" % ("make test green" if r.returncode == 0 else "make test RED"))
+    return 1 if bad or r.returncode != 0 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

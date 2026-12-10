@@ -9,6 +9,7 @@
 
 #include "core/apps.h"
 #include "core/cia.h"
+#include "core/ctrnand_text.h"
 #include "core/extras.h"
 #include "core/hash.h"
 #include "core/i18n.h"
@@ -68,6 +69,48 @@ bool fs_remove_tmp_file(const char *path);
  * at start, before the first line is logged. */
 #define FS_LOG_OLD_PATH "sdmc:/3ds/firmsync/log.old.txt"
 bool fs_log_rotate(void);
+
+/* ---- CTRNAND (milestone 6): /boot.firm and the GodMode9 payload on the console's own NAND ----
+ * Every NAND path comes from core/ctrnand.c (fs_cn_dest_check / fs_cn_sibling / fs_cn_parent_dir): nothing else is ever
+ * opened there. Reading is read-only; writing is fs_nand_sync below. */
+
+/* The SD source file read for a sync: at most FS_FIRM_MAX_SIZE bytes, validated (fs_firm_validate), hashed, its marker and
+ * version looked up. sd->present is false when the file cannot be opened. */
+void fs_cn_read_sd(fs_cn_comp comp, const char *sd_path, fs_cn_sd *sd);
+
+/* Reads the CTRNAND file read-only and hashes it in chunks. `*code` is the Result of the call that failed (0 when none).
+ * Only the FS "not found" code means FS_CN_READ_ABSENT; every other failure is FS_CN_READ_FAILED. */
+void fs_nand_read(fs_cn_comp comp, const char *path, fs_cn_ctr *ctr, uint32_t *code);
+
+/* Free bytes of CTRNAND (its archive resource); false when the call failed (`*code` says why). */
+bool fs_nand_free_bytes(uint64_t *free_bytes, uint32_t *code);
+
+/* Codes shown instead of a Result when a CTRNAND read fails without one (so a card never says 0x00000000): */
+#define FS_NAND_ERR_SHORT_READ 0xFFFF0001u /* the file gave fewer bytes than its size */
+#define FS_NAND_ERR_NO_MEMORY 0xFFFF0002u  /* no memory for the read buffer */
+#define FS_NAND_ERR_UNKNOWN 0xFFFF0003u    /* failed with no Result to report */
+
+/* Fills what only the app knows (battery, running Luma, opt-out file, config switch) of `now`. */
+typedef void (*fs_nand_env_fn)(fs_cn_input *now, void *ctx);
+
+typedef struct {
+    fs_cn_comp comp;
+    const char *src;            /* the SD file */
+    const char *dest;           /* the CTRNAND path: must be the one in `planned` */
+    const fs_cn_input *planned; /* what the user confirmed */
+    bool forced;                /* the user also passed the second confirmation */
+    bool dry_run;               /* write <dest>.tmp, verify it, delete it: nothing else */
+    fs_lang lang;
+    fs_nand_env_fn env;         /* called for each re-check */
+    void *env_ctx;
+} fs_nand_req;
+
+/* The safe write on CTRNAND: re-check (SD file, CTRNAND file, battery, space) -> <dest>.tmp written and flushed -> read back,
+ * hash must equal the SD file's, then a second re-check, the backup rotation and the swap of core/writeplan.c, a last read back.
+ * HOME and sleep are off for the whole call and restored on every exit. `new_hash` is the SD file's hash. `err` says why
+ * a failure happened, in `lang`; `hint` says where the files are after FS_CN_O_FAILED_RESTORE_FAILED. A dry run never creates a
+ * folder: a missing one ends it with FS_CN_O_DRY_OK and `err` saying so. Returns the outcome; FS_CN_O_WRITTEN / FS_CN_O_DRY_OK are the successes. */
+fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SIZE], fs_cn_hint *hint, char *err, size_t errlen);
 
 /* ---- CIA installs through AM (the system installer): the only code that calls it ---- */
 

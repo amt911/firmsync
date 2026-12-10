@@ -1,7 +1,10 @@
 # makerom RSF for FirmSync's CIA. Variables come from the Makefile (`make cia`): -DAPP_TITLE=...
 #
-# FileSystemAccess is SD-only on purpose: CTRNAND access is added in milestone 6, with the exact
-# permission that docs/RESEARCH.md shows is needed, never before.
+# FileSystemAccess: the SD, plus (milestone 6) CTRNAND read and write for /boot.firm and /rw/luma/ (CtrNandRo, CtrNandRw
+# and IoAccessControl FsMountNand: the subset of KunoichiZ/lumaupdate's list, docs/RESEARCH.md section 1, that opening
+# ARCHIVE_NAND_CTR_FS needs). Left out on purpose, never needed: CtrNandRoWrite and FsMountNandRoWrite (writes to nand:/ro),
+# FsMountTwln and FsMountWnand (TWL and W partitions), FsMountCardSpi, Core. Under Luma a CIA gets full FS access from
+# PM's patch anyway; this only stops the CIA depending on that patch for what it really uses.
 
 BasicInfo:
   Title                   : "$(APP_TITLE)"
@@ -31,6 +34,10 @@ AccessControlInfo:
   FileSystemAccess:
    - DirectSdmc
    - DirectSdmcWrite
+   - CtrNandRo
+   - CtrNandRw
+  IoAccessControl:
+   - FsMountNand
   MemoryType                    : Application
   SystemMode                    : 64MB
   IdealProcessor                : 0

@@ -16,7 +16,7 @@ Milestones from the spec ([`superpowers/specs/2026-12-09-firmsync-design.md`](su
 | 4f | Universal-DB browser: search from the app, add to `apps.ini`, remove, install everything missing | done (#11) | user approval 2026-12-09 ("Me parece bien"); design § 1 in `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`; steps in `docs/TESTING.md` § Apps — Universal-DB browser; real-console test by the user pending |
 | 4g | FirmSync updates itself: checks its own release with the same A press, replaces its `.3dsx` (safe write, `.bak`) or installs its CIA over itself (AM, own title only) | done (#12) | user approval 2026-12-09 ("que se actualice la propia app"); design § 2 in `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`; steps in `docs/TESTING.md` § Autoactualización; the real-console test needs two releases (`v0.1.0` is the first) |
 | 5 | Install Luma on the SD through the safe-write function | done (PR open) | `X` downloads and installs (`boot.3dsx`, `cacert.pem`, `boot.firm` last) after one confirmation, a second one for older / same version / unparsed tag, refusal for a non-Luma SD `boot.firm`; ready marker in `tmp/`; `.bak` rotation planned by `core/writeplan`; `log.txt` rotation; no CTRNAND write |
-| 6 | Sync Luma **and the GodMode9 payload** to CTRNAND | pending | **writes NAND — needs the user's explicit go**; GM9 added by the user 2026-12-09 |
+| 6 | Sync Luma **and the GodMode9 payload** to CTRNAND | done (PR open; untested on hardware) | user's explicit go for NAND writes 2026-12-10; read-only compare on every check, `Y` copies after a confirmation per file (two if forced), `.tmp` -> verify -> `.bak` rotation (`core/writeplan`) -> rename; whitelist `/boot.firm` and `/rw/luma/*.firm`; steps in `docs/TESTING.md` § Hito 6; **the real-console test is the user's** |
 | 7 | GodMode9: SD payload + `gm9/` folder policy | pending | SD only now (the CTRNAND copy moved to 6) |
 | 8 | Polish: configurable paths tested, log, error messages, user README | pending | |
 | 9 | *(optional)* citro2d UI; Universal-Updater DB entry | UI done (#3, #5): style "A · Noche", English/Spanish | UDB entry still pending |
@@ -26,4 +26,4 @@ Milestones from the spec ([`superpowers/specs/2026-12-09-firmsync-design.md`](su
 - **First release `v0.1.0`** (published by the agent at the user's request, 2026-12-10): its real-console test, starting
   with `dry_run`, is the user's (`docs/TESTING.md`). Nothing has run on hardware yet; Azahar covered UI and file flow.
 - **Self-update end to end** needs a second release (for example `v0.1.1`) to update `v0.1.0` to (`docs/TESTING.md` § Autoactualización).
-- **Milestones 6 and 7** (NAND writes) wait for the user's explicit go.
+- **Milestone 6** (NAND writes) is built; its first run on a console is the user's, read-only first (`docs/TESTING.md` § Hito 6). Milestone 7 waits for the user's explicit go.

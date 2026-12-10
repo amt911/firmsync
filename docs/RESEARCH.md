@@ -105,8 +105,23 @@ nada en CTRNAND hasta que esa prueba pase en tu consola.
   (también `mcu::HWC`, ver [C](#c-batería)).
 
 Por tanto, **lanzado como 3dsx o instalado como CIA, bajo Luma, FirmSync tiene acceso a CTRNAND sin
-pedir nada en el RSF**. Aun así, el RSF de la CIA pedirá en el hito 6 los mismos permisos que
-KunoichiZ (`CtrNandRw` etc.), para no depender solo del parche de PM. Hoy pide solo la SD.
+pedir nada en el RSF**. Aun así, el RSF de la CIA pide desde el hito 6 un **subconjunto** de los
+permisos de KunoichiZ, para no depender solo del parche de PM:
+
+| Permiso | KunoichiZ | FirmSync (`resources/app.rsf`) | Por qué |
+| --- | --- | --- | --- |
+| `DirectSdmc` | sí | sí (ya estaba) | la SD |
+| `CtrNandRo` (bit 9), `CtrNandRw` (bit 10) | sí | **sí** | abrir `ARCHIVE_NAND_CTR_FS` y escribir `/boot.firm` y `/rw/luma/` |
+| `IoAccessControl: FsMountNand` | sí | **sí** | montar la NAND |
+| `CtrNandRoWrite` (bit 11), `FsMountNandRoWrite` | sí | **no** | escribir en `nand:/ro`: FirmSync nunca lo hace |
+| `FsMountTwln`, `FsMountWnand` | sí | **no** | particiones TWL y W: fuera de alcance (spec) |
+| `FsMountCardSpi`, `Core` | sí | **no** | sin relación con CTRNAND |
+
+El criterio es el mínimo privilegio: lo que se quita ampliaría el alcance de una escritura equivocada.
+**Sin probar:** que `CtrNandRw` solo (sin `CtrNandRoWrite`) baste para abrir y escribir en
+`ARCHIVE_NAND_CTR_FS` desde la CIA no está verificado; lo dirá la prueba de solo lectura en la consola
+(`docs/TESTING.md`). Si faltara algún permiso, el efecto es un error de FS (nada se escribe), no un
+riesgo para el arranque; el `.3dsx` no lo notaría (Luma le da acceso total).
 
 ## 2. Carpeta de Luma en CTRNAND
 
@@ -332,6 +347,29 @@ explicar que basta con reiniciar para que Luma se copie, y cubrir los casos que 
 usuario creó el archivo de exclusión, Luma arrancó desde un sitio que no es la SD, o el `boot.firm`
 de la SD es de la misma versión que el que corre (p. ej. reinstalado). **Los payloads de GM9 en
 CTRNAND sí siguen siendo cosa de FirmSync**: Luma crea la carpeta pero no copia payloads.
+
+**Regla de FirmSync para sincronizar Luma (hito 6, decidida en la revisión del 2026-12-10).** El spec solo
+pide frenar cuando el Luma en ejecución es *más antiguo* que el `boot.firm` de la SD. Pero el principio es
+«solo se copia a CTRNAND un Luma que ya ha arrancado», y eso exige que el que corre sea **exactamente** el de
+la SD:
+
+- en ejecución **más antiguo** que la SD: el Luma nuevo no ha arrancado nunca → se rechaza por defecto («Reinicia
+  y comprueba que el nuevo Luma arranca antes de copiarlo a CTRNAND»);
+- en ejecución **más nuevo** que la SD: el archivo de la SD no es lo que arrancó (Luma salió de CTRNAND, o el
+  archivo cambió después del arranque) → copiarlo pondría en CTRNAND un Luma sin probar → se rechaza por
+  defecto («El Luma de la SD (vX) no es el que está en ejecución (vY)…»);
+- versión de la SD o en ejecución que no se puede interpretar → tampoco hay oferta simple;
+- los tres casos, y el archivo de exclusión, se pueden forzar con dos confirmaciones; una oferta simple exige
+  `en ejecución == SD`. Esto se aplica solo al `boot.firm` de Luma, no al payload de GodMode9.
+
+**Lectura de CTRNAND.** Solo el código de FS `0xC8804478` («no encontrado», el mismo que KunoichiZ trata
+como «no había `boot.firm`») cuenta como «el archivo no existe»; cualquier otro fallo (otro código, error al
+leer, lectura corta) es «no se pudo leer» y bloquea la escritura. Si en la consola una carpeta que falta
+devolviera otro código, el efecto sería no ofrecer la copia (seguro), y se anotaría aquí.
+
+**Batería con el respaldo de PTM.** Sin lectura del MCU solo se acepta un tramo cuya cota inferior (31 % el 4,
+61 % el 5) alcance `min_battery_percent` y que sea al menos el 4: con mínimo 50, solo el tramo 5. El cargador
+exime del nivel, pero solo si se pudo leer el estado del adaptador.
 
 ### B. Orden de arranque de boot9strap
 

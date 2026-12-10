@@ -18,6 +18,7 @@
 #include "core/state.h"
 #include "core/version.h"
 #include "net.h"
+#include "core/ctrnand.h"
 
 #define FS_CONFIG_PATH "sdmc:/3ds/firmsync/config.ini"
 #define FS_APPS_PATH "sdmc:/3ds/firmsync/apps.ini"
@@ -100,6 +101,16 @@ typedef struct {
     bool installed;    /* an update was installed during this run: restart FirmSync */
 } fs_self_rt;
 
+/* One CTRNAND file as the last read-only check saw it (src/app_ctrnand.c, milestone 6). */
+typedef struct {
+    fs_cn_input in;        /* the planned sync: SD file, CTRNAND file, battery, space, running Luma */
+    uint32_t ctr_code;     /* Result of the failed CTRNAND read (0 when none) */
+    bool checked;          /* the fields below are valid */
+    fs_cn_cmp cmp;
+    fs_cn_decision dec;
+    char src[FS_PATH_MAX]; /* the SD file */
+} fs_cn_item;
+
 typedef struct {
     fs_lang lang; /* interface language: config.ini [general] language, English by default */
     fs_config_t cfg;
@@ -129,6 +140,7 @@ typedef struct {
     fs_fail_kind fail_kind;      /* set by fs_app_install_app and fs_app_prepare_cia (FS_FAIL_NONE on success) */
     fs_self_rt self;
     char self_argv0[FS_PATH_MAX]; /* the running FirmSync's path ("" = not an sdmc:/ path), kept so a new apps.ini entry is checked too */
+    fs_cn_item cn[2];             /* CTRNAND sync, [0] Luma3DS boot.firm, [1] GodMode9 payload (milestone 6) */
 } fs_app;
 
 void fs_app_init(fs_app *app);
@@ -250,5 +262,27 @@ bool fs_app_check_app(fs_app *app, int i);
 /* Indices of the apps "Install everything missing" would install (checked, not installed, offered), in file order;
  * the return value is the count, even past outmax. */
 size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax);
+
+/* ===== CTRNAND sync (milestone 6, src/app_ctrnand.c) ===================================================== */
+
+/* Reads the SD files and CTRNAND (READ-ONLY), the battery, the free space and the running Luma, and fills app->cn[]. Called
+ * after every check, after a Luma install and after config.ini is rewritten; never writes anything. Milestone 7 calls it
+ * after it installs the GodMode9 payload on the SD, so the card compares the new file. */
+void fs_app_cn_check(fs_app *app);
+
+/* The card note of component `i`: "CTRNAND: same as SD". False (empty note) when the sync is off or there is nothing to say. */
+bool fs_app_cn_note(const fs_app *app, int i, char *out, size_t n, bool *ok);
+
+/* Some file can be offered (a plain offer or one that needs a force). */
+bool fs_app_cn_offered(const fs_app *app);
+
+/* Shows one confirmation; true = the user said yes. `danger` marks the dialog as the dangerous kind. */
+typedef bool (*fs_cn_ask_fn)(void *ctx, const char *title, const char *const *lines, int n, bool danger);
+/* Shows a text the user must be able to read in full (a failure that needs action) and waits for B. */
+typedef void (*fs_cn_show_fn)(void *ctx, const char *const *lines, int n);
+
+/* The Y action: per file a fresh check, the confirmation (and a second one when a force is needed), the safe write, the
+ * state.json record. Stops at the first failure; every file gets a log line. The result sentence is the app message. */
+void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx);
 
 #endif

@@ -19,7 +19,7 @@ CORE_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(CORE_SRCS))
 SUPPORT_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(TEST_SUPPORT))
 VENDOR_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(VENDOR_SRCS))
 
-.PHONY: test firmcheck venv coverage mutation host-clean check-writers
+.PHONY: test firmcheck venv coverage mutation host-clean check-writers check-writers-selftest
 .SECONDARY:
 
 test: $(TEST_BINS)
@@ -69,7 +69,7 @@ $(VENV)/.installed: tools/requirements-dev.txt
 # Gate: >= 80 % lines and branches over src/core/, and >= 90 % for EACH safety-critical file
 # (gcovr's --fail-under-* applies to the total of its filter, so those get one call per file).
 # Built without sanitizers and at -O0: their instrumentation adds branches gcov would count.
-COV_CRITICAL	:=	firm paths gm9_policy
+COV_CRITICAL	:=	firm paths gm9_policy ctrnand
 GCOVR_ARGS	:=	--root . --object-directory $(COV_BUILD) --exclude-unreachable-branches
 
 coverage: venv
@@ -90,6 +90,10 @@ mutation: venv
 # Only src/fsutil.c writes files; src/log.c only appends to the log (AGENTS.md § Console safety).
 check-writers:
 	tools/check-writers.sh
+
+# Plants every forbidden construct into a scratch copy and requires check-writers to refuse it.
+check-writers-selftest:
+	tools/check-writers-selftest.sh
 
 host-clean:
 	rm -rf $(HOST_BUILD) $(COV_BUILD)

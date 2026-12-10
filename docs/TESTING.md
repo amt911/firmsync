@@ -12,9 +12,8 @@ archivo `sdmc:/3ds/firmsync/log.txt`.
 - Luma3DS instalado y arrancando bien desde la SD.
 - Wi-Fi configurado en la consola.
 - Unos 10 MB libres en la SD.
-- Ninguna versión de FirmSync hasta ahora escribe en la NAND. **Cuando llegue la primera que lo haga
-  (hitos 6 y 7), antes de probarla necesitarás una copia de seguridad de la NAND hecha con GodMode9
-  y una SD con un Luma que arranque.** Este documento lo recordará en ese punto.
+- Hasta el hito 5, FirmSync no escribe en la NAND. **El hito 6 sí (Y = Sync SD to CTRNAND): antes de probarlo necesitas una
+  copia de seguridad de la NAND hecha con GodMode9 y una SD con un Luma que arranque** (ver § Hito 6).
 
 ## Hito 4 — comprobar y descargar (no instala nada)
 
@@ -117,6 +116,58 @@ copia `boot.firm.bak` que FirmSync deja al lado), y **haz la primera prueba con 
 `tools/azahar/` ejecuta el `.3dsx` en Azahar con configuración y datos **aislados** (no toca `~/.var/app/org.azahar_emu.Azahar`).
 `make CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE` lee la release de Luma (`release.json` y el zip) de
 `sdmc:/3ds/firmsync/fake-luma/` en vez de la red, dibuja `TEST BUILD` y `make cia` lo rechaza.
+
+## Hito 6 — sincronizar la SD con CTRNAND (escribe en la NAND)
+
+**Esto escribe en la NAND de tu consola.** El visto bueno del usuario para escribir NAND es del 2026-12-10. Nada de esto se
+ha probado en una consola todavía: el emulador (Azahar) no abre el archivo de CTRNAND (devuelve `0xC8804478` al abrirlo), así
+que solo se ha visto la interfaz.
+
+**Antes de la primera prueba (obligatorio):**
+
+1. Una **copia de seguridad de la NAND** hecha con GodMode9 (su menú de copia de la NAND), guardada fuera de la consola.
+2. Una **SD con un Luma que arranque** (boot9strap arranca primero el `boot.firm` de la SD y solo si falta o está roto el de
+   CTRNAND; con la SD puesta, una copia mala en CTRNAND no te deja sin consola).
+3. Batería por encima de `min_battery_percent` o cargador conectado, y la tapa abierta.
+4. `config.ini`: `[luma] ctrnand_sync = true` (y `[godmode9] ctrnand_payload_sync = true` para el payload; ya es el valor por defecto).
+
+**Pasos:**
+
+1. **Solo lectura.** Abre FirmSync (sin pulsar nada más). Las tarjetas de Luma3DS y GodMode9 enseñan `CTRNAND: igual que la
+   SD` / `distinto de la SD` / `no existe` / `no se pudo leer (0x........)`. Cada **A** lo vuelve a leer. Esto no escribe nada.
+   - PASS: con GodMode9, calcula el SHA-256 de `1:/boot.firm` (y de `1:/rw/luma/payloads/GodMode9.firm`) y de los de la SD: la
+     tarjeta dice `igual` si y solo si coinciden. `no se pudo leer (código)` con un archivo que existe es un hallazgo: **para
+     aquí**, apunta el código del log y no sigas (si no se puede leer, no se escribe).
+2. **Simulacro (`dry_run = true`).** Pulsa **Y** (`Sync SD to CTRNAND`). Por cada archivo sale una pregunta: origen, destino
+   (`nand:/boot.firm`, `nand:/rw/luma/payloads/GodMode9.firm`), hash de la SD, hash actual de CTRNAND, batería, la línea de que
+   **un simulacro escribe igualmente un archivo temporal `.tmp` en CTRNAND y lo borra**, y el recordatorio de la copia de la NAND.
+   Si Luma en ejecución no es la versión de la SD (más antigua, más nueva, no comparable) o existe el archivo
+   `sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand`, sale una **segunda** pregunta con el motivo.
+   - Un simulacro **nunca crea carpetas** en CTRNAND: si falta `/rw/luma/payloads` acaba bien y dice que la copia real la crearía.
+   - PASS: abajo `Simulacro: 2 de 2 comprobados, no se reemplazó nada.`; con GodMode9 los SHA-256 de `1:/boot.firm` y del
+     payload siguen iguales que antes; no queda ningún `.tmp` ni `.bak` nuevo.
+3. **Copia real (`dry_run = false`).** Igual; tras el Sí, abajo `CTRNAND: 2 de 2 escritos.`
+   - PASS con GodMode9: `1:/boot.firm` y `1:/rw/luma/payloads/GodMode9.firm` tienen **el mismo SHA-256 que los de la SD**; el
+     anterior queda como `1:/boot.firm.bak` (y `.bak` del payload); no queda ningún `.tmp` ni `.bak.old`; `state.json` guarda la
+     ruta y el hash; `log.txt` tiene una línea por archivo con el hash viejo y el nuevo.
+4. **Reiniciar** con la SD puesta y luego **sin SD** (apagada): tiene que arrancar Luma en las dos pruebas.
+5. **Volver atrás** (con GodMode9, o con el PC desde una SD): copia `1:/boot.firm.bak` sobre `1:/boot.firm` (o renómbralo si
+   falta `boot.firm`). Lo mismo con el `.bak` del payload.
+
+**Si algo falla a medias.** El mensaje y `log.txt` dicen qué archivo falló (`N de M escritos`) y los que no se intentaron.
+Si falló y se **restauró** el anterior, no hay nada que hacer. Si **no se pudo restaurar**, el mensaje es grande y dice
+`NO SE PUDO RESTAURAR`: `1:/boot.firm` falta; el anterior está en `1:/boot.firm.bak` y el nuevo ya verificado en
+`1:/boot.firm.tmp`: con GodMode9 renombra `boot.firm.bak` (o `.tmp`) a `boot.firm`. Si queda un `boot.firm.bak.old` es la
+copia anterior a la última.
+
+**Ventana de riesgo.** Entre «renombrar `boot.firm` a `.bak`» y «renombrar `.tmp` a `boot.firm`» no hay `boot.firm` en
+CTRNAND durante dos operaciones del sistema de archivos. Con la SD puesta no importa (boot9strap arranca el de la SD).
+**Mantener pulsado POWER apaga la consola igual**: ningún programa puede impedirlo; FirmSync solo desactiva HOME y el reposo
+mientras escribe. No lo pulses durante la copia.
+
+Azahar (UI solamente): `tools/azahar/ctrnand-scenarios.sh` (ver el propio script) usa `make CFLAGS_EXTRA=-DFIRMSYNC_FAKE_CTRNAND_ENV`
+(solo pruebas: batería y Luma en ejecución fijos, el archivo se ve como «no existe»; dibuja `TEST BUILD`, `make cia` lo rechaza)
+para enseñar las tarjetas, las preguntas y el fallo real de abrir CTRNAND, que en el emulador no se puede abrir.
 
 ## Apps — instalar y actualizar apps de `apps.ini`
 

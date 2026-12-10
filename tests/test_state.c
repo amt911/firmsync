@@ -442,6 +442,55 @@ static void test_cias(void)
     CHECK_EQ_INT(st.cias[2].title_id, 0); /* the freed slot is zeroed */
 }
 
+static void test_ctrnand_files(void)
+{
+    fs_component_state_t c;
+    memset(&c, 0, sizeof(c));
+    uint8_t h1[FS_SHA256_SIZE], h2[FS_SHA256_SIZE];
+    memset(h1, 0x51, sizeof(h1));
+    memset(h2, 0x52, sizeof(h2));
+    /* a synced file is recorded under its CTRNAND path; a second sync of the same path replaces the hash */
+    CHECK(fs_state_set_ctrnand_file(&c, "/boot.firm", h1));
+    CHECK_EQ_INT(c.nfiles, 1);
+    CHECK_EQ_STR(c.files[0].path, "/boot.firm");
+    CHECK_EQ_MEM(c.files[0].sha256, h1, FS_SHA256_SIZE);
+    CHECK(fs_state_set_ctrnand_file(&c, "/boot.firm", h2));
+    CHECK_EQ_INT(c.nfiles, 1);
+    CHECK_EQ_MEM(c.files[0].sha256, h2, FS_SHA256_SIZE);
+    /* other entries (the SD files) are left alone */
+    strcpy(c.files[c.nfiles].path, "sdmc:/boot.firm");
+    memset(c.files[c.nfiles].sha256, 0x11, FS_SHA256_SIZE);
+    c.nfiles++;
+    CHECK(fs_state_set_ctrnand_file(&c, "/rw/luma/payloads/GodMode9.firm", h1));
+    CHECK_EQ_INT(c.nfiles, 3);
+    CHECK_EQ_STR(c.files[1].path, "sdmc:/boot.firm");
+    /* only whitelisted CTRNAND paths are recorded; nothing changes on a refusal */
+    CHECK(!fs_state_set_ctrnand_file(&c, "/boot.firm.bak", h1));
+    CHECK(!fs_state_set_ctrnand_file(&c, "/rw/sys/x", h1));
+    CHECK(!fs_state_set_ctrnand_file(&c, "sdmc:/boot.firm", h1));
+    CHECK(!fs_state_set_ctrnand_file(&c, "/rw/luma/../x", h1));
+    CHECK_EQ_INT(c.nfiles, 3);
+    /* a full list refuses a new path but still replaces an existing one */
+    while (c.nfiles < FS_STATE_MAX_FILES) {
+        strcpy(c.files[c.nfiles].path, "sdmc:/x");
+        c.nfiles++;
+    }
+    CHECK(!fs_state_set_ctrnand_file(&c, "/rw/luma/payloads/Other.firm", h1));
+    CHECK_EQ_INT(c.nfiles, FS_STATE_MAX_FILES);
+    CHECK(fs_state_set_ctrnand_file(&c, "/boot.firm", h1));
+    CHECK_EQ_MEM(c.files[0].sha256, h1, FS_SHA256_SIZE);
+    /* and it survives the JSON round trip */
+    fs_state_t st, back;
+    fs_state_init(&st);
+    CHECK(fs_state_set_ctrnand_file(&st.luma, "/boot.firm", h1));
+    char *json = fs_state_serialize(&st);
+    char err[160];
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.luma.nfiles, 1);
+    CHECK_EQ_STR(back.luma.files[0].path, "/boot.firm");
+    free(json);
+}
+
 static void test_messages(void)
 {
     char err[160];
@@ -469,6 +518,7 @@ int main(void)
     test_prune_apps();
     test_app_rejects();
     test_cias();
+    test_ctrnand_files();
     test_messages();
     return CHECK_DONE();
 }

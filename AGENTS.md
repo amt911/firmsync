@@ -165,10 +165,10 @@ These rules come from the spec and from what a bad write costs: a console that n
   file: it writes `<file>.new`; under `gm9/` neither does install. Names ASCII only, no `~digit`, no leading space; apply re-checks the SD.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
-- **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD
-  `boot.firm`, refuse by default (forcing takes two confirmations) and tell the user that rebooting
-  makes Luma copy itself; same hash already there → no-op; mismatch → offer the sync (*User
-  decisions*, 2026-12-09).
+- **Luma goes to CTRNAND only after it has booted**: a plain offer needs the running Luma to equal the SD
+  `boot.firm`'s version; older (reboot first: Luma copies itself), newer (the SD file did not boot) or not
+  comparable → refused by default, forcing takes two confirmations; same hash → no-op; mismatch → offer
+  the sync (*User decisions*, 2026-12-09).
 - **Every NAND write asks for explicit confirmation on screen**, showing the file, the destination
   and the hash.
 - **Downloads are untrusted until validated**: TLS verification always on (CA bundle in romfs;
@@ -281,8 +281,7 @@ tools/dkp.sh bash -c 'NM=$DEVKITARM/bin/arm-none-eabi-nm tools/check-writers.sh 
 Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`, `check-writers`) need no devkitPro and
 cannot be mixed with 3DS goals in one `make` call.
 A *(planned)* command moves to the runnable list in the same change that makes it exist.
-Installing devkitPro natively (`dkp-pacman`) is documented in the README for people who prefer it;
-agents use the container, so nothing system-wide is installed.
+Native devkitPro (`dkp-pacman`) is in the README; agents use the container, so nothing system-wide is installed.
 
 ## Tests — the rules that bind every branch
 
