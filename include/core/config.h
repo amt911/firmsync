@@ -10,7 +10,7 @@
 #include "core/paths.h"
 #include "core/source.h"
 
-#define FS_APPS_MAX 16     /* sections of apps.ini */
+#define FS_APPS_MAX 64     /* sections of apps.ini */
 #define FS_APP_NAME_MAX 25 /* bytes including the NUL */
 
 /* A homebrew app from apps.ini: FirmSync installs its .3dsx on the SD from a repo's latest
@@ -35,6 +35,7 @@ typedef struct {
     bool include_prereleases;
     int min_battery_percent;
     bool dry_run;
+    bool universal_db_browser; /* [apps] universal_db_browser: the Apps page offers the Universal-DB search (Y) */
     struct {
         bool enabled;
         char sd_path[FS_PATH_MAX];
@@ -94,6 +95,12 @@ fs_lang fs_config_peek_language(const char *text, size_t len);
  * when there is none). Every other byte is kept. Returns the length the result needs (without the
  * NUL); `out` holds it, NUL-terminated, only when that length is < n. */
 size_t fs_config_set_language(const char *text, size_t len, fs_lang lang, char *out, size_t n);
+
+/* The same for [apps] universal_db_browser = true|false: an existing line has only its value replaced (spacing and
+ * comment stay), a missing key goes right after [apps], a missing [apps] is added at the end of the file (after a
+ * blank line; a newline is added first when the text does not end with one). Every other byte is kept. Return
+ * value as fs_config_set_language. */
+size_t fs_config_set_browser(const char *text, size_t len, bool on, char *out, size_t n);
 
 /* Writes the default config.ini (English comments) into `buf` when it fits, always
  * NUL-terminated if n > 0. Returns the length the full text needs (without the NUL). */
