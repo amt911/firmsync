@@ -65,7 +65,8 @@ typedef enum {
 /* Why a second confirmation is needed (FS_LUMA_ASK_NONE = the normal one is enough). */
 typedef enum {
     FS_LUMA_ASK_NONE = 0,
-    FS_LUMA_ASK_TAG_UNPARSED, /* neither the tag nor the file says which version this is */
+    FS_LUMA_ASK_TAG_UNPARSED, /* the tag is not a version number (the file's own version is still compared) */
+    FS_LUMA_ASK_TAG_MISMATCH, /* the tag parses but differs from the version inside boot.firm: a mislabelled asset */
     FS_LUMA_ASK_SAME_VERSION, /* same version as the SD's, different bytes */
     FS_LUMA_ASK_OLDER_THAN_SD,
     FS_LUMA_ASK_OLDER_THAN_RUNNING,
@@ -92,8 +93,11 @@ typedef struct {
     bool not_luma_forced;      /* OK only because the user forced replacing a non-Luma boot.firm: confirm in danger */
     bool sd_firm_missing;      /* no boot.firm on the SD (the console boots from CTRNAND): this adds one */
     bool have_new;
-    fs_version_t new_version;  /* the tag's, else the file's */
+    fs_version_t new_version;  /* the one INSIDE boot.firm: it is what boots */
+    bool have_tag_version;
+    fs_version_t tag_version;  /* the release tag, when it parses */
     bool have_base;
+    bool base_is_running;      /* no SD boot.firm: the base is the Luma that is running */
     fs_version_t base_version; /* what the new one is compared with: the SD's, else the running one */
 } fs_luma_plan;
 
@@ -109,6 +113,8 @@ bool fs_luma_dest_unchanged(const fs_luma_step *s, bool exists, const uint8_t *s
 /* Messages for the user (a verdict other than OK/NOTHING, the second confirmation, the file names). */
 const char *fs_luma_verdict_message(fs_luma_verdict v, fs_lang lang);
 const char *fs_luma_ask_message(fs_luma_ask a, fs_lang lang);
+/* The question for plan `p`, with the versions named when the reason needs them. */
+void fs_luma_ask_text(const fs_luma_plan *p, fs_lang lang, char *out, size_t n);
 
 /* Records what the plan leaves on the SD (written or already identical) under the release `tag`: state.json's luma
  * entry. False, state unchanged, when it would not fit or load back. */

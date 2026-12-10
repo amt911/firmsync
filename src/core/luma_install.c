@@ -160,10 +160,20 @@ void fs_luma_plan_build(const fs_luma_input *in, fs_luma_plan *out)
         }
         s->write = !(fi->sd_exists && memcmp(fi->sd_sha256, s->new_sha256, FS_SHA256_SIZE) == 0);
     }
+    out->have_new = true;
+    out->new_version = file_version; /* what the file says is what boots: it is the version that counts */
+    fs_version_t tag_v;
+    out->have_tag_version = in->tag != NULL && fs_version_parse(in->tag, &tag_v);
+    if (out->have_tag_version) {
+        out->tag_version = tag_v;
+    }
+    if (fs_luma_plan_writes(out) == 0) {
+        out->verdict = FS_LUMA_NOTHING; /* all three identical (or disabled) */
+        return;
+    }
     const fs_luma_step *fs_ = &out->steps[out->n - 1]; /* boot.firm is always the last step */
     if (!fs_->write) {
-        out->verdict = FS_LUMA_NOTHING;
-        return;
+        return; /* only the support files are stale: a normal confirmation, no question about the version */
     }
     out->sd_firm_missing = !firm->sd_exists;
 
@@ -176,33 +186,26 @@ void fs_luma_plan_build(const fs_luma_input *in, fs_luma_plan *out)
         out->not_luma_forced = true;
     }
 
-    /* 7. Versions: what the new one is, what it is compared with. */
-    fs_version_t tag_v;
-    if (in->tag != NULL && fs_version_parse(in->tag, &tag_v)) {
-        out->have_new = true;
-        out->new_version = tag_v;
-    } else {
-        out->have_new = true;
-        out->new_version = file_version; /* the file says it; the tag did not parse */
-        out->ask = FS_LUMA_ASK_TAG_UNPARSED;
-    }
+    /* 7. Versions. Compared with the SD file when it is Luma, else (no SD file) with the one running. */
     if (in->sd_firm_is_luma && firm->sd_exists) {
         out->have_base = true;
         out->base_version = in->sd_firm_version;
     } else if (!firm->sd_exists && in->have_running) {
         out->have_base = true;
+        out->base_is_running = true;
         out->base_version = in->running;
     }
-    if (out->ask == FS_LUMA_ASK_NONE && out->have_base) {
-        int c = fs_version_compare(&out->new_version, &out->base_version);
-        if (c == 0) {
-            out->ask = FS_LUMA_ASK_SAME_VERSION;
-        } else if (c < 0) {
-            out->ask = FS_LUMA_ASK_OLDER_THAN_SD;
-        }
-    }
-    if (out->ask == FS_LUMA_ASK_NONE && in->have_running && fs_version_compare(&out->new_version, &in->running) < 0) {
+    int c = out->have_base ? fs_version_compare(&out->new_version, &out->base_version) : 1;
+    if (out->have_base && c < 0) {
+        out->ask = out->base_is_running ? FS_LUMA_ASK_OLDER_THAN_RUNNING : FS_LUMA_ASK_OLDER_THAN_SD;
+    } else if (!out->base_is_running && in->have_running && fs_version_compare(&out->new_version, &in->running) < 0) {
         out->ask = FS_LUMA_ASK_OLDER_THAN_RUNNING;
+    } else if (out->have_base && c == 0 && !out->base_is_running) {
+        out->ask = FS_LUMA_ASK_SAME_VERSION;
+    } else if (out->have_tag_version && fs_version_compare(&out->tag_version, &out->new_version) != 0) {
+        out->ask = FS_LUMA_ASK_TAG_MISMATCH;
+    } else if (!out->have_tag_version) {
+        out->ask = FS_LUMA_ASK_TAG_UNPARSED;
     }
 }
 
@@ -233,11 +236,25 @@ const char *fs_luma_verdict_message(fs_luma_verdict v, fs_lang lang)
     return "";
 }
 
+void fs_luma_ask_text(const fs_luma_plan *p, fs_lang lang, char *out, size_t n)
+{
+    if (p->ask == FS_LUMA_ASK_TAG_MISMATCH && p->have_tag_version && p->have_new) {
+        char tv[24], fv[24];
+        fs_version_format(&p->tag_version, tv, sizeof(tv));
+        fs_version_format(&p->new_version, fv, sizeof(fv));
+        snprintf(out, n, FS_TR(lang, "The release tag says %s but the boot.firm inside is %s. Install anyway?", "La etiqueta dice %s pero el boot.firm de dentro es %s. ¿Instalar igualmente?"), tv, fv);
+        return;
+    }
+    snprintf(out, n, "%s", fs_luma_ask_message(p->ask, lang));
+}
+
 const char *fs_luma_ask_message(fs_luma_ask a, fs_lang lang)
 {
     switch (a) {
     case FS_LUMA_ASK_TAG_UNPARSED:
         return FS_TR(lang, "This release's tag is not a version number, so it cannot be compared with yours. Install anyway?", "La etiqueta de esta versión no es un número de versión y no se puede comparar con la tuya. ¿Instalar igualmente?");
+    case FS_LUMA_ASK_TAG_MISMATCH:
+        return FS_TR(lang, "The release tag and the version inside boot.firm differ. Install anyway?", "La etiqueta de la versión y la versión dentro de boot.firm no coinciden. ¿Instalar igualmente?");
     case FS_LUMA_ASK_SAME_VERSION:
         return FS_TR(lang, "Same version as the one on the SD, but the file is different. Replace it anyway?", "Es la misma versión que la de la SD, pero el archivo es distinto. ¿Reemplazarlo igualmente?");
     case FS_LUMA_ASK_OLDER_THAN_SD:

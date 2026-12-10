@@ -42,6 +42,20 @@ static void make_support(void)
     memcpy(pem_ok, CERT, CERT_LEN);
 }
 
+/* SHA-256 of the three synthetic files, computed with `sha256sum` on dumps of the buffers (not with the code under test). */
+#define SHA_FIRM_NEW "764da953e0bcc9f1d8d9b28e00507ba54dbc012ab08cb5bd3c595720538755b6"
+#define SHA_3DSX "db6ab8088cb57c7c4612e2e3b43bfdaaf3867774647800a714f32043ecf0ac3c"
+#define SHA_PEM "499ec7daba0d6790d560f4b02e1c812e2e89362343cc51f0c66d9c0a89c434fa"
+
+static void hex32(const char *hex, uint8_t out[32])
+{
+    for (int i = 0; i < 32; i++) {
+        unsigned v;
+        sscanf(hex + 2 * i, "%2x", &v);
+        out[i] = (uint8_t)v;
+    }
+}
+
 static fs_ready_marker marker;
 
 static fs_luma_file_in file_in(const uint8_t *data, size_t len, const char *dest)
@@ -150,7 +164,18 @@ static void test_skip_identical_and_nothing(void)
 {
     fs_luma_input in = base();
     fs_luma_plan p;
-    sd_has(&in, FS_LUMA_FILE_3DSX, tdsx, 248);
+    /* the files the plan computes hash to the hand-written constants */
+    fs_luma_plan_build(&in, &p);
+    uint8_t k[32];
+    hex32(SHA_3DSX, k);
+    CHECK_EQ_MEM(p.steps[0].new_sha256, k, 32);
+    hex32(SHA_PEM, k);
+    CHECK_EQ_MEM(p.steps[1].new_sha256, k, 32);
+    hex32(SHA_FIRM_NEW, k);
+    CHECK_EQ_MEM(p.steps[2].new_sha256, k, 32);
+    /* an identical boot.3dsx on the SD (constant, not recomputed) is skipped; the others are written */
+    hex32(SHA_3DSX, in.files[FS_LUMA_FILE_3DSX].sd_sha256);
+    in.files[FS_LUMA_FILE_3DSX].sd_exists = true;
     sd_luma(&in, "13.4", firm_other, len_other);
     fs_luma_plan_build(&in, &p);
     CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
@@ -165,12 +190,41 @@ static void test_skip_identical_and_nothing(void)
     sd_has(&in, FS_LUMA_FILE_CACERT, firm_other, 64);
     fs_luma_plan_build(&in, &p);
     CHECK(p.steps[1].write && p.steps[1].old_exists);
-    /* the SD boot.firm already the release's: not offered, whatever the rest says */
+
+    /* all three identical to the release: nothing to offer */
     in = base();
-    sd_luma(&in, "13.5", firm_new, len_new);
+    hex32(SHA_FIRM_NEW, in.files[FS_LUMA_FILE_FIRM].sd_sha256);
+    hex32(SHA_3DSX, in.files[FS_LUMA_FILE_3DSX].sd_sha256);
+    hex32(SHA_PEM, in.files[FS_LUMA_FILE_CACERT].sd_sha256);
+    for (int f = 0; f < FS_LUMA_NFILES; f++) {
+        in.files[f].sd_exists = true;
+    }
+    in.sd_firm_is_luma = true;
+    fs_version_parse("13.5", &in.sd_firm_version);
     fs_luma_plan_build(&in, &p);
     CHECK_EQ_INT(p.verdict, FS_LUMA_NOTHING);
-    CHECK(!p.steps[2].write);
+    CHECK_EQ_INT(fs_luma_plan_writes(&p), 0);
+    /* the SD boot.firm is the release's but boot.3dsx and cacert.pem are stale: the support files alone are offered, with a
+     * normal confirmation (no question about versions, no "missing boot.firm") */
+    in.files[FS_LUMA_FILE_3DSX].sd_sha256[0] ^= 1;
+    in.files[FS_LUMA_FILE_CACERT].sd_sha256[0] ^= 1;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    CHECK_EQ_INT(fs_luma_plan_writes(&p), 2);
+    CHECK(p.steps[0].write && p.steps[1].write && !p.steps[2].write);
+    CHECK_EQ_INT(p.ask, FS_LUMA_ASK_NONE);
+    CHECK(!p.sd_firm_missing && !p.not_luma_forced);
+    /* only one of them stale */
+    in.files[FS_LUMA_FILE_CACERT].sd_sha256[0] ^= 1;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(fs_luma_plan_writes(&p), 1);
+    CHECK(p.steps[0].write);
+    /* the support files disabled and boot.firm identical: nothing */
+    in.files[FS_LUMA_FILE_3DSX].wanted = false;
+    in.files[FS_LUMA_FILE_CACERT].wanted = false;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_NOTHING);
+    /* identical firm, stale support file, even with an SD firm that "is not Luma" (cannot happen: it is the release's) */
 }
 
 static void test_marker_rules(void)
@@ -362,11 +416,18 @@ static void test_not_luma(void)
     CHECK(!p.not_luma_forced);
 }
 
-static void expect_ask(const char *tag, const char *sd_ver, const char *running, fs_luma_ask want, const char *what)
+static uint8_t firm_v[FIRM_CAP];
+
+/* A plan for release `tag` whose boot.firm says `embedded`; the SD has a Luma `sd_ver` (NULL = no SD boot.firm);
+ * `running` NULL = not running Luma. */
+static fs_luma_plan plan_for(const char *tag, const char *embedded, const char *sd_ver, const char *running)
 {
+    size_t n = make_firm(firm_v, embedded, 9);
     fs_luma_input in = base();
-    mk_marker(tag, firm_new, len_new);
+    mk_marker(tag, firm_v, n);
     in.tag = tag;
+    in.files[FS_LUMA_FILE_FIRM].data = firm_v;
+    in.files[FS_LUMA_FILE_FIRM].len = n;
     in.have_running = running != NULL;
     if (running != NULL) {
         fs_version_parse(running, &in.running);
@@ -376,6 +437,13 @@ static void expect_ask(const char *tag, const char *sd_ver, const char *running,
     }
     fs_luma_plan p;
     fs_luma_plan_build(&in, &p);
+    return p;
+}
+
+static void expect_ask(const char *tag, const char *embedded, const char *sd_ver, const char *running, fs_luma_ask want,
+                       const char *what)
+{
+    fs_luma_plan p = plan_for(tag, embedded, sd_ver, running);
     if (p.verdict != FS_LUMA_OK || (int)p.ask != (int)want) {
         fprintf(stderr, "  %s: verdict %d ask %d (wanted %d)\n", what, p.verdict, p.ask, want);
         CHECK(false);
@@ -386,33 +454,53 @@ static void expect_ask(const char *tag, const char *sd_ver, const char *running,
 
 static void test_version_rules(void)
 {
-    /* the file says 13.5; tags are compared as versions */
-    expect_ask("v13.5", "13.4", "13.4", FS_LUMA_ASK_NONE, "newer than SD");
-    expect_ask("v13.5", "13.4.1", "13.4.1", FS_LUMA_ASK_NONE, "newer patch");
-    expect_ask("v14.0", "13.5", "13.5", FS_LUMA_ASK_NONE, "newer major");
-    expect_ask("v13.5", "13.5", "13.5", FS_LUMA_ASK_SAME_VERSION, "same, different bytes");
-    expect_ask("v13.5.0", "13.5", "13.5", FS_LUMA_ASK_SAME_VERSION, "13.5.0 == 13.5");
-    expect_ask("v13.4", "13.5", "13.5", FS_LUMA_ASK_OLDER_THAN_SD, "older than SD");
-    expect_ask("v13.5", "13.6", "13.4", FS_LUMA_ASK_OLDER_THAN_SD, "older than SD, newer than running");
-    /* newer than the SD but older than what runs (SD was rolled back) */
-    expect_ask("v13.5", "13.4", "13.6", FS_LUMA_ASK_OLDER_THAN_RUNNING, "older than running");
-    /* a tag that does not parse: asked, whatever the versions */
-    expect_ask("nightly", "13.4", "13.4", FS_LUMA_ASK_TAG_UNPARSED, "tag not a version");
-    expect_ask("v13.5-rc1", "13.4", "13.4", FS_LUMA_ASK_TAG_UNPARSED, "rc tag");
+    /* the version INSIDE the file is what counts; the tag only has to agree */
+    expect_ask("v13.5", "13.5", "13.4", "13.4", FS_LUMA_ASK_NONE, "newer than SD");
+    expect_ask("v13.5", "13.5", "13.4.1", "13.4.1", FS_LUMA_ASK_NONE, "newer than a patch release");
+    expect_ask("v14.0", "14.0", "13.5", "13.5", FS_LUMA_ASK_NONE, "newer major");
+    expect_ask("v13.5", "13.5", "13.5", "13.5", FS_LUMA_ASK_SAME_VERSION, "same version, other bytes");
+    expect_ask("v13.5.0", "13.5", "13.5", "13.5", FS_LUMA_ASK_SAME_VERSION, "13.5.0 is 13.5");
+    expect_ask("v13.4", "13.4", "13.5", "13.5", FS_LUMA_ASK_OLDER_THAN_SD, "older than SD");
+    expect_ask("v13.5", "13.5", "13.6", "13.4", FS_LUMA_ASK_OLDER_THAN_SD, "older than SD, newer than running");
+    expect_ask("v13.5", "13.5", "13.4", "13.6", FS_LUMA_ASK_OLDER_THAN_RUNNING, "newer than SD, older than running");
+    /* a tag that is not a version: asked, but the file's own version is still compared and OLDER / SAME win */
+    expect_ask("nightly", "13.5", "13.4", "13.4", FS_LUMA_ASK_TAG_UNPARSED, "tag not a version");
+    expect_ask("v13.5-rc1", "13.5", "13.4", "13.4", FS_LUMA_ASK_TAG_UNPARSED, "rc tag");
+    expect_ask("nightly", "13.3", "13.4", "13.4", FS_LUMA_ASK_OLDER_THAN_SD, "unparsed tag, older file");
+    expect_ask("nightly", "13.3", "13.2", "13.4", FS_LUMA_ASK_OLDER_THAN_RUNNING, "unparsed tag, older than running");
+    expect_ask("nightly", "13.5", "13.5", "13.5", FS_LUMA_ASK_SAME_VERSION, "unparsed tag, same file version");
+    /* a mislabelled asset: the tag parses and differs from the file */
+    expect_ask("v14.0", "13.5", "13.4", "13.4", FS_LUMA_ASK_TAG_MISMATCH, "tag says 14.0, file 13.5");
+    expect_ask("v13.5.1", "13.5", "13.4", "13.4", FS_LUMA_ASK_TAG_MISMATCH, "tag 13.5.1, file 13.5");
+    expect_ask("v14.0", "13.3", "13.4", "13.4", FS_LUMA_ASK_OLDER_THAN_SD, "mislabelled AND older: older wins");
+    fs_luma_plan p = plan_for("v14.0", "13.5", "13.4", "13.4");
+    CHECK(p.new_version.major == 13 && p.new_version.minor == 5); /* the file's, not the tag's */
+    CHECK(p.have_tag_version && p.tag_version.major == 14);
+    char q[200];
+    fs_luma_ask_text(&p, FS_LANG_EN, q, sizeof(q));
+    CHECK(strstr(q, "v14.0") != NULL && strstr(q, "v13.5") != NULL);
+    fs_luma_ask_text(&p, FS_LANG_ES, q, sizeof(q));
+    CHECK(strstr(q, "v14.0") != NULL && strstr(q, "v13.5") != NULL && strstr(q, "etiqueta") != NULL);
+    p = plan_for("v13.5", "13.5", "13.5", "13.5");
+    fs_luma_ask_text(&p, FS_LANG_EN, q, sizeof(q));
+    CHECK_EQ_STR(q, fs_luma_ask_message(FS_LUMA_ASK_SAME_VERSION, FS_LANG_EN));
 }
 
 static void test_no_sd_firm(void)
 {
-    /* no SD boot.firm: compared with what runs; none known: a fresh install needs no question */
-    expect_ask("v13.5", NULL, "13.4", FS_LUMA_ASK_NONE, "newer than running, no SD file");
-    expect_ask("v13.5", NULL, "13.5", FS_LUMA_ASK_SAME_VERSION, "same as running, no SD file");
-    expect_ask("v13.4", NULL, "13.5", FS_LUMA_ASK_OLDER_THAN_SD, "older than running, no SD file");
-    expect_ask("v13.5", NULL, NULL, FS_LUMA_ASK_NONE, "no SD file and not running Luma");
-    fs_luma_input in = base();
-    fs_luma_plan p;
-    fs_luma_plan_build(&in, &p);
+    /* no SD boot.firm: compared with what runs, and the wording is about the running Luma, not "the SD" */
+    expect_ask("v13.5", "13.5", NULL, "13.4", FS_LUMA_ASK_NONE, "newer than running, no SD file");
+    expect_ask("v13.5", "13.5", NULL, "13.5", FS_LUMA_ASK_NONE, "same as running: no question");
+    expect_ask("v13.4", "13.4", NULL, "13.5", FS_LUMA_ASK_OLDER_THAN_RUNNING, "older than running, no SD file");
+    expect_ask("v13.5", "13.5", NULL, NULL, FS_LUMA_ASK_NONE, "no SD file and not running Luma");
+    expect_ask("nightly", "13.4", NULL, "13.5", FS_LUMA_ASK_OLDER_THAN_RUNNING, "unparsed tag, older than running");
+    expect_ask("nightly", "13.6", NULL, "13.5", FS_LUMA_ASK_TAG_UNPARSED, "unparsed tag, newer");
+    fs_luma_plan p = plan_for("v13.5", "13.5", NULL, "13.4");
     CHECK(p.sd_firm_missing);
+    CHECK(p.base_is_running);
     CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    p = plan_for("v13.5", "13.5", "13.4", "13.4");
+    CHECK(!p.base_is_running && !p.sd_firm_missing);
 }
 
 static void test_state_record(void)
