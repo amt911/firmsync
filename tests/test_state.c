@@ -451,7 +451,7 @@ static void test_cia_heads(void)
     fs_state_init(&st);
     CHECK_EQ_INT(st.ncia_heads, 0);
     CHECK(fs_state_find_cia_head(&st, "a/b", "x.cia", "v1", "") == NULL);
-    CHECK(fs_state_set_cia_head(&st, "a/b", "x.cia", "v1", "", 0x000400000F800100ull, 2145));
+    CHECK(fs_state_set_cia_head(&st, "a/b", "x.cia", "v1", NULL, 0x000400000F800100ull, 2145)); /* NULL = "" */
     CHECK(fs_state_set_cia_head(&st, "https://db.universal-team.net/3ds/checkpoint", "Checkpoint.cia", "v5.3.0", "2026-01-01T00:00:00Z",
                                 0x000400000BCFFF00ull, 5168));
     CHECK_EQ_INT(st.ncia_heads, 2);
