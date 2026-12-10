@@ -10,7 +10,9 @@
 
 #include "core/content.h"
 #include "core/firm.h"
+#include "core/logrot.h"
 #include "core/paths.h"
+#include "core/writeplan.h"
 #include "log.h"
 
 bool fs_file_exists(const char *path)
@@ -150,6 +152,33 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
     return fs_safe_write_ex(req, err, errlen, NULL);
 }
 
+typedef struct {
+    const char *path, *tmp, *bak, *old_bak;
+} rename_ctx;
+
+/* One step of core/writeplan.c on the real file system. */
+static bool rename_exec(fs_ws_step step, void *vctx)
+{
+    const rename_ctx *c = vctx;
+    switch (step) {
+    case FS_WS_DROP_STALE_OLD:
+    case FS_WS_DROP_OLD:
+        remove(c->old_bak);
+        return true;
+    case FS_WS_BAK_TO_OLD:
+        return rename(c->bak, c->old_bak) == 0;
+    case FS_WS_PATH_TO_BAK:
+        return rename(c->path, c->bak) == 0;
+    case FS_WS_TMP_TO_PATH:
+        return rename(c->tmp, c->path) == 0;
+    case FS_WS_UNDO_PATH_TO_BAK:
+        return rename(c->bak, c->path) == 0;
+    case FS_WS_UNDO_BAK_TO_OLD:
+        return rename(c->old_bak, c->bak) == 0;
+    }
+    return false;
+}
+
 bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *io_failed)
 {
     bool io_fail = false; /* set once the SD is touched: every failure after that point is the SD's */
@@ -159,7 +188,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8], old_bak[FS_PATH_MAX + 12];
     char new_hex[FS_SHA256_HEX_SIZE], old_hex[FS_SHA256_HEX_SIZE] = "-";
     uint8_t digest[FS_SHA256_SIZE];
-    bool ok = false, backed_up = false, keep_tmp = false;
+    bool ok = false, keep_tmp = false;
 
     /* 1. Validate before touching anything. */
     fs_path_result pr = fs_path_check_sd(req->path);
@@ -187,6 +216,8 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
                  FS_TR(req->lang, "The SHA-256 does not match the expected one: corrupt file.", "El SHA-256 no coincide con el esperado: archivo corrupto."));
         return false;
     }
+    /* Parent folders are created even under dry_run: a dry run does everything but the final rename (it writes and verifies
+     * <path>.tmp, which needs the folder), so it can leave EMPTY folders such as config/ssl/ behind; never a file. */
     if (!fs_make_parents(req->path)) {
         snprintf(err, errlen, "%s", FS_TR(req->lang, "Could not create the destination folder.", "No se pudo crear la carpeta de destino."));
         if (io_failed != NULL) {
@@ -229,40 +260,35 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
         goto out_remove_tmp;
     }
 
-    /* 5. Keep one backup of what was there. */
-    if (fs_file_exists(req->path)) {
+    /* 5-6. Keep one backup, put the new file in place: the steps and their order come from core/writeplan.c (tested);
+     * a failure runs the planned undo, and the old backup is dropped only after the new file is in place. */
+    bool target_exists = fs_file_exists(req->path);
+    if (target_exists) {
         uint8_t od[FS_SHA256_SIZE];
         if (hash_file(req->path, od, NULL)) { /* streamed: an old file of any size costs no memory */
             fs_sha256_to_hex(od, old_hex);
         }
-        /* Only one .bak per file, but the previous one goes only once the new backup exists. */
-        bool had_bak = fs_file_exists(bak);
-        if (had_bak) {
-            remove(old_bak); /* a leftover from an interrupted run */
-            if (rename(bak, old_bak) != 0) {
-                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
-                goto out_remove_tmp;
-            }
-        }
-        if (rename(req->path, bak) != 0) {
-            snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
-            if (had_bak && rename(old_bak, bak) != 0) {
+    }
+    rename_ctx rc = {req->path, tmp, bak, old_bak};
+    fs_ws_result wr = fs_writeplan_run(target_exists, target_exists && fs_file_exists(bak), rename_exec, &rc);
+    if (wr.status != FS_WS_OK) {
+        if (wr.status == FS_WS_STRANDED) {
+            /* The file is MISSING and the user must act: the verified new file stays as .tmp, the old one is .bak. */
+            keep_tmp = true;
+            snprintf(err, errlen,
+                     FS_TR(req->lang, "STOPPED: %s is MISSING. The verified new file is %s, the old one %s: rename one to %s (GodMode9 or a PC).",
+                           "PARADA: FALTA %s. El archivo nuevo verificado es %s y el viejo %s: renombra uno a %s (GodMode9 o un PC)."),
+                     req->path, tmp, bak, req->path);
+            fs_log(FS_TR(req->lang, "ERROR: restoring %s failed; the original is %s, the verified new file %s", "ERROR: no se pudo restaurar %s; el original es %s y el nuevo verificado %s"), req->path, bak, tmp);
+        } else {
+            if (wr.status == FS_WS_OLD_BAK_LOST) {
                 fs_log(FS_TR(req->lang, "ERROR: the previous backup stays as %s", "ERROR: la copia anterior queda como %s"), old_bak);
             }
-            goto out_remove_tmp;
-        }
-        if (had_bak) {
-            remove(old_bak);
-        }
-        backed_up = true;
-    }
-
-    /* 6. Put the new file in place; on failure bring the backup back. */
-    if (rename(tmp, req->path) != 0) {
-        snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place.", "No se pudo colocar %s."), req->path);
-        if (backed_up && rename(bak, req->path) != 0) {
-            keep_tmp = true; /* nothing is at req->path now: the verified new file stays as .tmp */
-            fs_log(FS_TR(req->lang, "ERROR: %s could not be restored from %s", "ERROR: %s no se pudo restaurar desde %s"), req->path, bak);
+            if (wr.failed == FS_WS_TMP_TO_PATH) {
+                snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place.", "No se pudo colocar %s."), req->path);
+            } else {
+                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
+            }
         }
         goto out_remove_tmp;
     }
@@ -344,9 +370,52 @@ bool fs_chunk_close(fs_chunk_writer *w, bool keep)
     return ok;
 }
 
+bool fs_file_sha256(const char *path, uint8_t out[FS_SHA256_SIZE])
+{
+    return hash_file(path, out, NULL);
+}
+
 bool fs_remove_tmp_file(const char *path)
 {
     return in_tmp_dir(path) && remove(path) == 0;
+}
+
+/* The same rename dance as a safe write (core/writeplan.c), so log.old.txt is never lost: the previous one is moved aside to
+ * log.old.txt.old first and dropped only after the log has become log.old.txt; the "new file" is simply not created. */
+typedef struct {
+    const char *old_path, *prev_path;
+} rotate_ctx;
+
+static bool rotate_exec(fs_ws_step step, void *vctx)
+{
+    const rotate_ctx *c = vctx;
+    switch (step) {
+    case FS_WS_DROP_STALE_OLD:
+    case FS_WS_DROP_OLD:
+        remove(c->prev_path);
+        return true;
+    case FS_WS_BAK_TO_OLD:
+        return rename(c->old_path, c->prev_path) == 0;
+    case FS_WS_PATH_TO_BAK:
+        return rename(FS_LOG_PATH, c->old_path) == 0;
+    case FS_WS_TMP_TO_PATH:
+        return true; /* the new log is created by the next fs_log */
+    case FS_WS_UNDO_PATH_TO_BAK:
+        return rename(c->old_path, FS_LOG_PATH) == 0;
+    case FS_WS_UNDO_BAK_TO_OLD:
+        return rename(c->prev_path, c->old_path) == 0;
+    }
+    return false;
+}
+
+bool fs_log_rotate(void)
+{
+    struct stat st;
+    if (stat(FS_LOG_PATH, &st) != 0 || !fs_logrot_needed((int64_t)st.st_size, FS_LOG_CAP_BYTES)) {
+        return false;
+    }
+    rotate_ctx c = {FS_LOG_OLD_PATH, FS_LOG_OLD_PATH ".old"};
+    return fs_writeplan_run(true, fs_file_exists(FS_LOG_OLD_PATH), rotate_exec, &c).status == FS_WS_OK;
 }
 
 /* ===== CIA: validate from the file ======================================================================= */

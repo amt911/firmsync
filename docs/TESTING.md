@@ -73,6 +73,51 @@ botones, que se pulsan con la cruceta/botones o tocándolos con el lápiz. La ap
 Qué me mandas: el resultado de cada paso (PASS o lo que viste), una foto de las dos pantallas en los
 pasos 2 y 3, y `sdmc:/3ds/firmsync/log.txt`.
 
+## Hito 5 — instalar Luma3DS en la SD
+
+Desde esta versión, **X** (`Install Luma3DS`, antes `Download`) descarga la release y, si todo valida, la
+instala **en la SD**: `boot.3dsx`, `config/ssl/cacert.pem` y, el último, `boot.firm`. **No escribe nada en la
+NAND** (eso es el hito 6): Luma 12 o posterior se copia solo a CTRNAND en su primer arranque.
+
+Antes: ten a mano un modo de volver atrás con el PC o con GodMode9 (una SD con un Luma que arranque, o la
+copia `boot.firm.bak` que FirmSync deja al lado), y **haz la primera prueba con `dry_run = true`** en `config.ini`.
+
+1. **Simulacro (`dry_run = true`).** Pulsa **A** y luego **X**. Sale una pregunta con las versiones (`On the SD`,
+   `Running`, `New`), una línea por archivo con su destino y `hash viejo -> hash nuevo` (o `new`, o `same file,
+   skipped`) y `Dry run: checked, nothing is written`. Sí. Abajo: `Dry run: Luma3DS v13.5 would install 3 files;
+   nothing was written.` (`Simulacro: Luma3DS v13.5 instalaría 3 archivos; no se escribió nada.`).
+   - PASS: `boot.firm`, `boot.3dsx` y `cacert.pem` de la SD no cambian (mismos SHA-256); el log lista los tres.
+     Un simulacro escribe y verifica el `.tmp` antes de parar, así que puede **crear carpetas vacías** (p. ej. `config/ssl/`)
+     pero ningún archivo definitivo.
+2. **Instalación real (`dry_run = false`).** Igual; tras el Sí, abajo: `Luma3DS v13.5 installed on the SD. Reboot: ...`.
+   - Cuenta la versión que lleva `boot.firm` dentro (es la que arranca). Sale una **segunda** pregunta
+     (`Are you sure?`) si es más antigua que la de la SD o que la que se ejecuta, si es la misma versión con otro archivo,
+     si la etiqueta de la release dice otra versión que el archivo (la pregunta nombra las dos) o si la etiqueta no es un
+     número de versión. Si no hay `boot.firm` en la SD se compara con el Luma que se ejecuta.
+   - Si el `boot.firm` de la SD ya es el de la release pero `boot.3dsx` o `cacert.pem` están desactualizados, se ofrece
+     escribir solo esos (confirmación normal). Si los tres coinciden: `nothing to install`.
+   - Si el `boot.firm` de la SD **no es Luma** (otro FIRM que alguien arranca), se **rechaza** con el motivo; solo
+     se puede forzar contestando Sí a `boot.firm is not Luma3DS` (muestra el destino, los hashes viejo y nuevo y la
+     versión detectada) y de nuevo a la confirmación (dos preguntas).
+   - Si se para a medias: `N of M files written; stopped at <archivo>`; `state.json` y el log recogen lo ya escrito. Si
+     además falla devolver un archivo, el mensaje dice `STOPPED: <ruta> is MISSING` y dónde están el nuevo (`.tmp`) y el
+     original (`.bak`): renombra uno a la ruta con GodMode9 o un PC.
+   - PASS en el PC: los tres archivos de la SD tienen el SHA-256 de los de `tmp/luma-v13.5/` (y del zip de la release);
+     los anteriores quedan como `.bak`; `state.json` guarda la etiqueta y los hashes; el log tiene una línea por archivo.
+3. **Reiniciar.** Arranca Luma. Para ver su versión: mantén **SELECT** al encender (menú de Luma) o mira `Running`
+   en FirmSync tras otro `Check`.
+4. **Volver atrás.** Con GodMode9 (o en el PC) renombra `boot.firm.bak` a `boot.firm` (y `boot.3dsx.bak`, `cacert.pem.bak`).
+5. **`tmp/` corrupto.** Si cambias un archivo de `tmp/luma-v13.5/` a mano y vuelves a pulsar **X** sin descargar, FirmSync
+   descarga de nuevo (borra la marca `luma-v13.5.ready.json` al empezar); si la descarga no termina no hay marca y no instala.
+
+`log.txt` pasa a `log.old.txt` al empezar cuando llega a 256 KiB (una sola generación).
+
+### Emulador (Azahar)
+
+`tools/azahar/` ejecuta el `.3dsx` en Azahar con configuración y datos **aislados** (no toca `~/.var/app/org.azahar_emu.Azahar`).
+`make CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE` lee la release de Luma (`release.json` y el zip) de
+`sdmc:/3ds/firmsync/fake-luma/` en vez de la red, dibuja `TEST BUILD` y `make cia` lo rechaza.
+
 ## Apps — instalar y actualizar apps de `apps.ini`
 
 Escribe solo dentro de `sdmc:/3ds/` (el `.3dsx` de cada app) y de `sdmc:/3ds/firmsync/` (`state.json`,

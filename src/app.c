@@ -9,6 +9,7 @@
 #include "core/appslist.h"
 #include "core/content.h"
 #include "core/extras.h"
+#include "core/marker.h"
 #include "core/ratelimit.h"
 #include "fsutil.h"
 #include "log.h"
@@ -146,6 +147,10 @@ void fs_app_init(fs_app *app)
     *gm9 = (fs_comp){.name = "GodMode9", .kind = FS_COMPONENT_GM9, .repo = "d0k3/GodMode9",
                      .pattern = "GodMode9-*.zip"};
     fs_make_parents(FS_APP_DIR "/x");
+    bool rotated = fs_log_rotate();
+    if (rotated) {
+        fs_log("log rotated: the previous log is log.old.txt");
+    }
     fs_log("FirmSync v%s", FIRMSYNC_VERSION);
     load_config(app);
     app->luma_running = fs_luma_running_version(&app->running);
@@ -189,6 +194,32 @@ void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const f
     }
     snprintf(out, outlen, FS_TR(lang, "%s answered HTTP %ld.", "%s respondió HTTP %ld."), fs_source_label(kind), status);
 }
+
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+/* Emulator tests only (refused by make cia, drawn as TEST BUILD): Luma3DS's release JSON and its archive come from
+ * sdmc:/3ds/firmsync/fake-luma/ instead of GitHub. Everything after the fetch (size, digest, zip, plan, marker, the
+ * install) is the real code. */
+#define FAKE_LUMA_DIR FS_APP_DIR "/fake-luma"
+static bool fake_luma_get(const char *file, size_t max_len, fs_net_response *resp)
+{
+    char path[FS_PATH_MAX];
+    uint8_t *data = NULL;
+    size_t len = 0;
+    memset(resp, 0, sizeof(*resp));
+    if (snprintf(path, sizeof(path), FAKE_LUMA_DIR "/%s", file) >= (int)sizeof(path) || !fs_read_file(path, max_len, &data, &len)) {
+        return false;
+    }
+    resp->body = realloc(data, len + 1);
+    if (resp->body == NULL) {
+        free(data);
+        return false;
+    }
+    resp->body[len] = '\0';
+    resp->len = len;
+    resp->status = 200;
+    return true;
+}
+#endif
 
 typedef enum { FETCH_OK, FETCH_FAIL, FETCH_RATE_LIMITED } fetch_result;
 
@@ -284,6 +315,17 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         return FETCH_FAIL;
     }
     fs_net_response resp;
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+    if (strcmp(name, "Luma3DS") == 0) {
+        if (!fake_luma_get("release.json", API_MAX, &resp)) {
+            snprintf(err, errlen, "%s", "fake-luma/release.json missing");
+            return FETCH_FAIL;
+        }
+        gr[0] = parse_one(app, src, (const char *)resp.body, list, pattern, out);
+        fs_net_free(&resp);
+        return FETCH_OK;
+    }
+#endif
     if (!fs_net_get(url, src->kind == FS_SRC_GITHUB ? "application/vnd.github+json" : "application/json", false, API_MAX, NULL,
                     NULL, &resp, app->lang, neterr, sizeof(neterr))) {
         snprintf(err, errlen, "%s", neterr);
@@ -569,8 +611,28 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
                c->latest.tag);
     }
 
+    /* 0. A marker from an earlier unpack says nothing about this one: drop it first (no marker = "download again"). */
+    char marker_path[FS_PATH_MAX] = "";
+    if (c->kind == FS_COMPONENT_LUMA) {
+        char mname[FS_PATH_MAX];
+        if (!fs_marker_file_name("luma", c->latest.tag, mname, sizeof(mname)) ||
+            snprintf(marker_path, sizeof(marker_path), FS_TMP_DIR "/%s", mname) >= (int)sizeof(marker_path)) {
+            return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+        }
+        if (fs_file_exists(marker_path) && !fs_remove_tmp_file(marker_path)) {
+            return fail(app, c, FS_TR(app->lang, "could not remove the old ready marker.", "no se pudo quitar la marca de listo anterior."));
+        }
+    }
+
     /* 1. Download and check size and GitHub's digest. */
     fs_net_response resp;
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+    if (c->kind == FS_COMPONENT_LUMA) {
+        if (!fake_luma_get(c->latest.asset_name, FS_ASSET_MAX_SIZE, &resp)) {
+            return fail(app, c, "fake-luma archive missing");
+        }
+    } else
+#endif
     if (!fs_net_get(c->latest.asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
         return fail(app, c, err);
     }
@@ -630,6 +692,8 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     uint8_t *firm = NULL, *sha = NULL;
     size_t firm_len = 0, sha_len = 0;
     bool ok = true;
+    fs_ready_marker marker;
+    bool marker_ok = c->kind == FS_COMPONENT_LUMA && fs_marker_init(&marker, "luma", c->latest.tag);
     c->files = 0;
     for (size_t k = 0; ok && k < plan->n; k++) {
         const fs_plan_item *it = &plan->items[k];
@@ -652,6 +716,14 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         ok = fs_safe_write(&req, err, sizeof(err));
         if (ok) {
             c->files++;
+            if (c->kind == FS_COMPONENT_LUMA) {
+                uint8_t h[FS_SHA256_SIZE];
+                fs_sha256(data, size, h);
+                if (!marker_ok || !fs_marker_add(&marker, it->path, h)) {
+                    snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker.", "no se pudo anotar un archivo en la marca de listo."));
+                    ok = false;
+                }
+            }
         }
         if (it->kind == FS_KIND_FIRM && c->kind == FS_COMPONENT_GM9 && firm == NULL) {
             firm = data;
@@ -676,6 +748,37 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     if (!ok) {
         return fail(app, c, err);
     }
+    /* 5. LAST: the marker. Without it an install refuses ("download again"), so a half unpack is never installed. */
+    if (c->kind == FS_COMPONENT_LUMA) {
+        char *json = fs_marker_serialize(&marker);
+        if (json == NULL) {
+            return fail(app, c, FS_TR(app->lang, "out of memory writing the ready marker.", "sin memoria al escribir la marca de listo."));
+        }
+        fs_write_req mreq = {marker_path, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
+        bool wrote = fs_safe_write(&mreq, err, sizeof(err));
+        free(json);
+        if (!wrote) {
+            return fail(app, c, err);
+        }
+    }
+#ifdef FIRMSYNC_FAKE_LUMA_RELEASE
+    /* Emulator test: when fake-luma/tamper-after-download exists, one byte of the unpacked boot.3dsx changes AFTER the marker
+     * was written, to show that the install notices (through fs_safe_write, like every write). */
+    if (c->kind == FS_COMPONENT_LUMA && fs_file_exists(FAKE_LUMA_DIR "/tamper-after-download")) {
+        char tp[FS_PATH_MAX];
+        uint8_t *td = NULL;
+        size_t tl = 0;
+        snprintf(tp, sizeof(tp), "%s/boot.3dsx", c->tmp_dir);
+        if (fs_read_file(tp, FS_ARCHIVE_MAX_FILE, &td, &tl) && tl > 0) {
+            td[tl - 1] ^= 0xFF;
+            fs_write_req treq = {tp, td, tl, FS_KIND_FILE, NULL, false, app->lang};
+            char terr[160];
+            fs_safe_write(&treq, terr, sizeof(terr));
+            fs_log("TEST BUILD: tampered with %s after the unpack", tp);
+        }
+        free(td);
+    }
+#endif
     c->status = FS_CS_DOWNLOADED;
     say(app, false, FS_TR(app->lang, "%s %s: %d files downloaded and verified.", "%s %s: %d archivos descargados y verificados."), c->name,
         c->latest.tag, c->files); /* the screen's one line stays short; the full path goes to the log */
@@ -712,6 +815,173 @@ static bool save_state(fs_app *app, char *err, size_t errlen)
     bool saved = fs_safe_write(&sreq, err, errlen);
     free(json);
     return saved;
+}
+
+/* ===== Luma3DS on the SD (milestone 5) ================================================================== */
+
+void fs_app_luma_job_free(fs_luma_job *job)
+{
+    for (int i = 0; i < FS_LUMA_NFILES; i++) {
+        free(job->data[i]);
+        job->data[i] = NULL;
+    }
+    memset(job, 0, sizeof(*job));
+}
+
+static bool luma_fail(fs_app *app, const char *what)
+{
+    say(app, true, "Luma3DS: %s", what);
+    return false;
+}
+
+bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
+{
+    memset(job, 0, sizeof(*job));
+    fs_comp *c = &app->comps[0];
+    if (!c->checked || c->latest.tag[0] == '\0') {
+        return luma_fail(app, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
+    }
+    job->force_not_luma = force_not_luma;
+    char dir[FS_PATH_MAX], tag[FS_TAG_MAX], mname[FS_PATH_MAX], mpath[FS_PATH_MAX];
+    dir_safe(c->latest.tag, tag, sizeof(tag));
+    if (snprintf(dir, sizeof(dir), FS_TMP_DIR "/luma-%s", tag) >= (int)sizeof(dir) ||
+        !fs_marker_file_name("luma", c->latest.tag, mname, sizeof(mname)) ||
+        snprintf(mpath, sizeof(mpath), FS_TMP_DIR "/%s", mname) >= (int)sizeof(mpath)) {
+        return luma_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+    }
+
+    fs_luma_input in;
+    memset(&in, 0, sizeof(in));
+    in.tag = c->latest.tag;
+    in.force_not_luma = force_not_luma;
+
+    /* The marker: absent or unreadable means "the unpack never finished". */
+    uint8_t *mtext = NULL;
+    size_t mlen = 0;
+    if (fs_read_file(mpath, 4096, &mtext, &mlen)) {
+        char *z = malloc(mlen + 1);
+        if (z == NULL) {
+            free(mtext);
+            return luma_fail(app, FS_TR(app->lang, "out of memory.", "sin memoria."));
+        }
+        memcpy(z, mtext, mlen);
+        z[mlen] = '\0';
+        char err[160] = "";
+        if (fs_marker_parse(z, app->lang, &job->marker, err, sizeof(err))) {
+            in.marker = &job->marker;
+        } else {
+            fs_log("Luma3DS: %s", err);
+        }
+        free(z);
+        free(mtext);
+    }
+
+    /* The files of tmp/ (capped reads) and what the SD has at each destination. */
+    const struct { const char *dest; bool wanted; size_t cap; } where[FS_LUMA_NFILES] = {
+        [FS_LUMA_FILE_3DSX] = {app->cfg.luma.boot3dsx_path, app->cfg.luma.update_boot3dsx, FS_ARCHIVE_MAX_FILE},
+        [FS_LUMA_FILE_CACERT] = {app->cfg.luma.cacert_path, app->cfg.luma.update_cacert, 1024 * 1024},
+        [FS_LUMA_FILE_FIRM] = {app->cfg.luma.sd_path, true, FS_FIRM_MAX_SIZE},
+    };
+    for (int f = 0; f < FS_LUMA_NFILES; f++) {
+        fs_luma_file_in *fi = &in.files[f];
+        fi->wanted = where[f].wanted;
+        snprintf(fi->dest, sizeof(fi->dest), "%s", where[f].dest);
+        if (!fi->wanted) {
+            continue;
+        }
+        char src[FS_PATH_MAX];
+        if (snprintf(src, sizeof(src), "%s/%s", dir, fs_luma_file_rel((fs_luma_file)f)) < (int)sizeof(src) &&
+            fs_file_exists(src)) {
+            if (!fs_read_file(src, where[f].cap, &job->data[f], &job->len[f])) {
+                job->data[f] = NULL; /* too big or unreadable: the plan says "missing" */
+            }
+        }
+        fi->data = job->data[f];
+        fi->len = job->len[f];
+        if (fs_path_check_sd(fi->dest) == FS_PATH_OK && fs_file_exists(fi->dest)) {
+            fi->sd_exists = fs_file_sha256(fi->dest, fi->sd_sha256); /* hashed in chunks, whatever its size */
+        }
+    }
+    fs_luma_file_in *firm = &in.files[FS_LUMA_FILE_FIRM];
+    if (firm->sd_exists) {
+        job->have_sd = fs_file_version(firm->dest, "Luma3DS v", &job->sd);
+        in.sd_firm_is_luma = job->have_sd;
+        in.sd_firm_version = job->sd;
+    }
+    in.have_running = app->luma_running;
+    in.running = app->running;
+    fs_luma_plan_build(&in, &job->plan);
+    fs_log("Luma3DS %s: plan verdict %d, %u of %u files to write", c->latest.tag, (int)job->plan.verdict,
+           (unsigned)fs_luma_plan_writes(&job->plan), (unsigned)job->plan.n);
+    return true;
+}
+
+bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
+{
+    const fs_luma_plan *p = &job->plan;
+    fs_comp *c = &app->comps[0];
+    if (p->verdict != FS_LUMA_OK) {
+        return luma_fail(app, fs_luma_verdict_message(p->verdict, app->lang));
+    }
+    unsigned total = (unsigned)fs_luma_plan_writes(p), done = 0;
+    char err[380] = "";
+    size_t failed_at = 0; /* index of the step that stopped the install */
+    for (size_t i = 0; i < p->n; i++) {
+        const fs_luma_step *s = &p->steps[i];
+        failed_at = i;
+        if (!s->write) {
+            fs_log(FS_TR(app->lang, "Luma3DS: %s is already the new file: skipped", "Luma3DS: %s ya es el archivo nuevo: se omite"), s->dest);
+            continue;
+        }
+        /* The destination must still be what the plan saw (the SD could have changed during the confirmation). */
+        uint8_t now[FS_SHA256_SIZE];
+        bool exists = fs_file_exists(s->dest);
+        bool have_now = exists && fs_file_sha256(s->dest, now);
+        bool same = fs_luma_dest_unchanged(s, exists, have_now ? now : NULL);
+        if (!same) {
+            snprintf(err, sizeof(err), FS_TR(app->lang, "%s changed since the plan was made.", "%s cambió desde que se hizo el plan."), s->dest);
+            goto stopped;
+        }
+        fs_write_req req = {s->dest, job->data[s->file], job->len[s->file], s->kind, s->new_sha256, app->cfg.dry_run, app->lang};
+        char werr[300] = "";
+        if (!fs_safe_write(&req, werr, sizeof(werr))) {
+            snprintf(err, sizeof(err), "%s: %s", s->dest, werr);
+            goto stopped;
+        }
+        done++;
+        fs_log(FS_TR(app->lang, "Luma3DS: %u of %u written: %s", "Luma3DS: %u de %u escritos: %s"), done, total, s->dest);
+    }
+    char ver[24];
+    fs_version_format(&p->new_version, ver, sizeof(ver));
+    if (app->cfg.dry_run) {
+        say(app, false, total == 1 ? FS_TR(app->lang, "Dry run: Luma3DS %s would install 1 file; nothing was written.", "Simulacro: Luma3DS %s instalaría 1 archivo; no se escribió nada.")
+                                   : FS_TR(app->lang, "Dry run: Luma3DS %s would install %u files; nothing was written.", "Simulacro: Luma3DS %s instalaría %u archivos; no se escribió nada."),
+            ver, total);
+        return true;
+    }
+    /* state.json: the tag and every file's hash (the skipped, identical ones too). */
+    char serr[160] = "";
+    bool recorded = fs_luma_record_state(&app->state, c->latest.tag, p, p->n) && save_state(app, serr, sizeof(serr));
+    if (!recorded) {
+        fs_log(FS_TR(app->lang, "WARNING: state.json was not updated: %s", "AVISO: state.json no se actualizó: %s"), serr[0] ? serr : "?");
+    }
+    read_sd_versions(app);
+    c->status = FS_CS_UP_TO_DATE;
+    say(app, false, FS_TR(app->lang, "Luma3DS %s installed on the SD. Reboot: Luma copies itself to CTRNAND.", "Luma3DS %s instalada en la SD. Reinicia: Luma se copia a CTRNAND."), ver);
+    return true;
+
+stopped:
+    /* What is on the SD now (the steps before the failed one, skipped identical ones included) goes to state.json and the log,
+     * so the next run and the user can see the half-done state. */
+    if (!app->cfg.dry_run && failed_at > 0) {
+        char serr[160] = "";
+        bool rec = fs_luma_record_state(&app->state, c->latest.tag, p, failed_at) && save_state(app, serr, sizeof(serr));
+        fs_log(FS_TR(app->lang, "Luma3DS: partial state, %u of %u files written (%s)", "Luma3DS: estado parcial, %u de %u archivos escritos (%s)"), done, total,
+               rec ? FS_TR(app->lang, "recorded in state.json", "anotado en state.json") : FS_TR(app->lang, "state.json not updated", "state.json sin actualizar"));
+    }
+    read_sd_versions(app);
+    say(app, true, FS_TR(app->lang, "Luma3DS: %u of %u files written; stopped at %s", "Luma3DS: %u de %u archivos escritos; se paró en %s"), done, total, err);
+    return false;
 }
 
 typedef enum { PART_SKIPPED, PART_OK, PART_FAILED } part_result;

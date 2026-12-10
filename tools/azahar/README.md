@@ -1,0 +1,26 @@
+# tools/azahar — the emulator harness
+
+Runs a `.3dsx` in Azahar (flatpak) under `xvfb-run`, drives the touch screen from a steps file, and leaves the evidence in
+a folder. Use it for what host tests cannot show: the UI and the real SD file flow. Never for the real console's
+behaviour (battery, Wi-Fi, NAND).
+
+```sh
+tools/azahar/run.sh --3dsx FirmSync.3dsx --out /tmp/run1 --seed seed-dir --steps steps.txt   # --renderer opengl|software
+```
+
+- **Isolated.** The run uses a throwaway `HOME`, so Azahar's config and data (including the emulated SD) live in the
+  output folder and `~/.var/app/org.azahar_emu.Azahar` is never read or written. (Flatpak ignores `--env=XDG_*`;
+  its per-app folders follow `$HOME`.) The emulated SD root is `--seed`'s content over an empty one; the result is copied to
+  `OUT/sd`, FirmSync's log to `OUT/log.txt`.
+- **Waits by polling**, never a fixed sleep: `until TEXT [@SECONDS]` (a line of `log.txt`), `untilframe`, `untilfile`.
+  A timeout writes `OUT/FAILED`; success writes `OUT/DONE`.
+- **Kills only its own emulator** (found by this run's private SD path in its command line) and its own Xvfb
+  (`xvfb-run -a` picks a free display), so two runs, or the user's Azahar, can be up at once. `WAYLAND_DISPLAY` is unset.
+- **Renderer:** OpenGL (Mesa llvmpipe under Xvfb) is the default; software is 6-7 times slower (numbers in
+  `docs/FINDINGS.md`).
+- **Input:** touch coordinates are screen pixels of the 1280x960 virtual display (keyboard events do not reach the
+  emulator without a window manager). With the default layout the Check button is at `563 552`, Install Luma3DS at
+  `716 552`, the confirmation's buttons are on the bottom screen too (see `drive.py` for the step list).
+- **No release data from the network** in these scenarios: build with `CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE` (test-only,
+  `make cia` refuses it, the screen says TEST BUILD) and seed `3ds/firmsync/fake-luma/release.json` and the zip. That build
+  makes no request at all, not even the self-update check. At most one real-network run per PR.
