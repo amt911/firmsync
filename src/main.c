@@ -521,6 +521,7 @@ static void ui_install_selected(session *s)
     fs_app_plan_extras(s->app, i);
     c.extras = s->app->extras_state == 1 ? FS_UI_EXTRAS_PLAN : s->app->extras_state == 2 ? FS_UI_EXTRAS_REFUSED : FS_UI_EXTRAS_NONE;
     c.extras_files = s->app->extras_files;
+    c.extras_replaced = s->app->extras_replaced;
     c.extras_conflicts = s->app->extras_conflicts;
     c.extras_error = s->app->extras_error[0] != '\0' ? s->app->extras_error : NULL;
     int n = fs_ui_build_app_confirm(s->app->lang, &c, title, sizeof(title), lines);

@@ -819,6 +819,7 @@ void fs_app_cia_discard(fs_app *app, int i)
     rt->cia_path[0] = '\0';
     rt->cia_ready = false;
     rt->cia_needs_reinstall = false;
+    rt->extras_fresh = false; /* declined or finished: nothing of this install may reach a later one */
     rt->cia_kept = false;
     rt->cia_kept_tag[0] = '\0';
 }
@@ -977,7 +978,7 @@ static void plan_extras_for(fs_app *app, int i, bool fresh, fs_extras_scan *scan
         fs_log("%s: %s", e->name, err);
         return;
     }
-    if (fs_extras_plan_build(&app->cfg, fresh, scan, fs_extras_disk_state, NULL, app->lang, plan) != FS_EXTRAS_OK) {
+    if (fs_extras_plan_build(&app->cfg, &app->state, fresh, scan, fs_extras_disk_state, NULL, app->lang, plan) != FS_EXTRAS_OK) {
         *state = 2;
         fs_log("%s: %s", e->name, plan->detail); /* the full reason; the short line goes on screen */
         snprintf(err, errlen, "%s", plan->error);
@@ -991,7 +992,7 @@ void fs_app_plan_extras(fs_app *app, int i)
     static fs_extras_scan scan;
     static fs_extras_plan plan;
     app->extras_state = 0;
-    app->extras_files = app->extras_conflicts = 0;
+    app->extras_files = app->extras_replaced = app->extras_conflicts = 0;
     app->extras_error[0] = '\0';
     if (i < 0 || (size_t)i >= app->cfg.napps) {
         return;
@@ -1000,20 +1001,21 @@ void fs_app_plan_extras(fs_app *app, int i)
     plan_extras_for(app, i, rt->status == FS_APP_NOT_INSTALLED, &scan, &plan, &app->extras_state, app->extras_error, sizeof(app->extras_error));
     if (app->extras_state == 1) {
         app->extras_files = (unsigned)fs_extras_to_write(&plan);
+        app->extras_replaced = plan.replaced;
         app->extras_conflicts = plan.conflicts;
     }
 }
 
 /* After a successful install: copy the app's extras (the plan is made again, now, from what is on the SD). Adds a
  * line to `notes`; false when it failed (the app itself is installed). */
-static bool apply_extras(fs_app *app, int i, char *notes, size_t cap)
+static bool apply_extras(fs_app *app, int i, bool fresh, char *notes, size_t cap)
 {
     static fs_extras_scan scan;
     static fs_extras_plan plan;
     const fs_app_entry_t *e = &app->cfg.apps[i];
     int state = 0;
     char err[320];
-    plan_extras_for(app, i, app->apps[i].extras_fresh, &scan, &plan, &state, err, sizeof(err));
+    plan_extras_for(app, i, fresh, &scan, &plan, &state, err, sizeof(err));
     size_t n = strlen(notes);
     const char *sep = n > 0 ? "; " : "";
     if (state == 0) {
@@ -1024,9 +1026,12 @@ static bool apply_extras(fs_app *app, int i, char *notes, size_t cap)
         return false;
     }
     fs_extras_apply_result r;
-    if (!fs_extras_apply(&app->cfg, e->name, &plan, app->apps[i].extras_fresh, app->cfg.dry_run, app->lang, &r, err, sizeof(err))) {
-        fs_log("%s: %s", e->name, err);
-        snprintf(notes + n, cap - n, FS_TR(app->lang, "%s%s (the app itself is installed)", "%s%s (la app en sí está instalada)"), sep, err);
+    if (!fs_extras_apply(&app->cfg, &app->state, e->name, &plan, app->cfg.dry_run, app->lang, &r, err, sizeof(err))) {
+        fs_log("%s: %s (%u of %u extras copied before the error)", e->name, err, r.written + r.replaced + r.conflicts, r.planned);
+        snprintf(notes + n, cap - n,
+                 FS_TR(app->lang, "%s%u of %u extras copied before the error: %s (the app itself is installed; the log lists every file)",
+                       "%s%u de %u extras copiados antes del error: %s (la app en sí está instalada; el log lista cada archivo)"),
+                 sep, r.written + r.replaced + r.conflicts, r.planned, err);
         return false;
     }
     if (app->cfg.dry_run) {
@@ -1086,7 +1091,8 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
     bool do3 = fs_app_part_offered(rt->part3, rt->part_cia), doc = fs_app_part_offered(rt->part_cia, rt->part3);
     char notes[700] = "", note[200];
     bool recorded = true, failed = false;
-    rt->extras_fresh = rt->status == FS_APP_NOT_INSTALLED;
+    const bool fresh = rt->status == FS_APP_NOT_INSTALLED; /* a parameter of this install, never read from a past one */
+    rt->extras_fresh = fresh;                              /* only for the CIA reinstall question, which comes next */
     size_t n = 0;
 
     /* The .3dsx first, then the CIA: separate results, each in the line. */
@@ -1115,7 +1121,8 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
         n += (size_t)snprintf(notes + n, sizeof(notes) - n, "%s%s", n > 0 ? "; " : "", note);
         failed = failed || !recorded;
     }
-    failed = !apply_extras(app, i, notes, sizeof(notes)) || failed; /* only after the app itself went in */
+    failed = !apply_extras(app, i, fresh, notes, sizeof(notes)) || failed; /* only after the app itself went in */
+    rt->extras_fresh = false;
     finish_install(app, i, failed, notes);
     return true;
 }
@@ -1132,7 +1139,8 @@ bool fs_app_cia_reinstall(fs_app *app, int i)
         return false;
     }
     snprintf(notes, sizeof(notes), "%s", note);
-    bool extras_ok = apply_extras(app, i, notes, sizeof(notes));
+    bool extras_ok = apply_extras(app, i, app->apps[i].extras_fresh, notes, sizeof(notes));
+    app->apps[i].extras_fresh = false; /* this install is over */
     finish_install(app, i, !recorded || !extras_ok, notes);
     return true;
 }

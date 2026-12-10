@@ -65,7 +65,7 @@ typedef struct {
     uint64_t cia_title_id;
     uint16_t cia_title_version;
     uint64_t cia_size;
-    bool extras_fresh;                /* the app was not installed when its install began: extras replace, not .new */
+    bool extras_fresh;                /* only between the install and the CIA reinstall question: the app was not installed when it began (extras replace, not .new). Set when an install starts, cleared when it ends or the question is declined */
 } fs_app_rt;
 
 typedef struct {
@@ -90,7 +90,8 @@ typedef struct {
     fs_app_rt apps[FS_APPS_MAX]; /* parallel to cfg.apps[0..napps-1] */
     /* the extra files of the app the confirmation is about (fs_app_plan_extras) */
     int extras_state;            /* 0 the app has none, 1 a plan, 2 refused: extras_error says why */
-    unsigned extras_files;       /* to be written (conflicts included) */
+    unsigned extras_files;       /* to be written (replacements and conflicts included) */
+    unsigned extras_replaced;    /* of those, existing files an install replaces (each kept once as .bak) */
     unsigned extras_conflicts;
     char extras_error[320];
 } fs_app;
