@@ -443,6 +443,26 @@ bool fs_state_set_app_updated(fs_state_t *st, const char *path, const char *repo
     return true;
 }
 
+bool fs_state_set_ctrnand_file(fs_component_state_t *c, const char *path, const uint8_t sha256[FS_SHA256_SIZE])
+{
+    if (fs_path_check_ctrnand(path) != FS_PATH_OK) {
+        return false;
+    }
+    for (size_t i = 0; i < c->nfiles; i++) {
+        if (strcmp(c->files[i].path, path) == 0) {
+            memcpy(c->files[i].sha256, sha256, FS_SHA256_SIZE);
+            return true;
+        }
+    }
+    if (c->nfiles == FS_STATE_MAX_FILES) {
+        return false;
+    }
+    strcpy(c->files[c->nfiles].path, path); /* fits: fs_path_check_ctrnand bounds it to FS_PATH_MAX - 1 */
+    memcpy(c->files[c->nfiles].sha256, sha256, FS_SHA256_SIZE);
+    c->nfiles++;
+    return true;
+}
+
 bool fs_state_set_app(fs_state_t *st, const char *path, const char *repo, const char *tag,
                       const uint8_t sha256[FS_SHA256_SIZE])
 {
