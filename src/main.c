@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "app.h"
@@ -336,7 +337,7 @@ static void build_model(session *s)
         const fs_self_rt *sr = &app->self;
         v->self = FS_UV_SELF_NONE;
         v->self_tag = sr->check.release.tag;
-        if (sr->checked) {
+        if (sr->checked && !sr->installed) { /* once installed, the pill and the chip go: restart */
             switch (sr->check.state) {
             case FS_SELF_AVAILABLE: v->self = sr->enabled ? FS_UV_SELF_AVAILABLE : FS_UV_SELF_REFUSED; break;
             case FS_SELF_DEV: v->self = sr->check.have_release ? FS_UV_SELF_DEV : FS_UV_SELF_DEV_NONE; break;
@@ -997,8 +998,24 @@ int main(int argc, char **argv)
 
     static fs_app app; /* the app state: the one mutable "global", kept off the stack */
     fs_app_init(&app);
-    fs_app_set_self(&app, argc > 0 && argv != NULL && strncmp(argv[0], "sdmc:/", 6) == 0 ? argv[0] : NULL);
-    fs_app_self_init(&app, FIRMSYNC_SELF_REPO, FIRMSYNC_VERSION, !envIsHomebrew()); /* a .3dsx started by the Homebrew Launcher or a CIA from HOME */
+    const char *a0 = argc > 0 && argv != NULL && argv[0] != NULL ? argv[0] : "";
+#ifdef FIRMSYNC_FAKE_SELF_RELEASE
+    /* Emulator tests only: Azahar starts a .3dsx with no argv at all, so the path (and the CIA mode) is made up. */
+    if (a0[0] == '\0') {
+        a0 = "sdmc:/3ds/FirmSync.3dsx";
+    }
+#endif
+    fs_app_set_self(&app, strncmp(a0, "sdmc:/", 6) == 0 ? a0 : NULL);
+    /* A .3dsx is told apart by the Homebrew Launcher's service list or, for loaders that give none, by an argv[0] that names
+     * a .3dsx file; anything else is the installed CIA (a CIA started from HOME gets no argv). */
+    {
+        size_t an = strlen(a0);
+        bool dsx = envIsHomebrew() || (an >= 5 && strcasecmp(a0 + an - 5, ".3dsx") == 0);
+#if defined(FIRMSYNC_FAKE_SELF_RELEASE) && defined(FIRMSYNC_FAKE_SELF_RELEASE_AS_CIA)
+        dsx = false; /* test the CIA path from an emulator-run .3dsx */
+#endif
+        fs_app_self_init(&app, FIRMSYNC_SELF_REPO, FIRMSYNC_VERSION, !dsx);
+    }
     if (R_FAILED(rc)) {
         snprintf(app.message, sizeof(app.message),
                  FS_TR(app.lang, "Could not open romfs (0x%08lX): no certificates.",

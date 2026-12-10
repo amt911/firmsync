@@ -47,11 +47,13 @@ void fs_app_self_init(fs_app *app, const char *repo, const char *version, bool a
         }
     }
     s->enabled = true;
+    fs_log(FS_TR(app->lang, "Self-update: running as %s, repository %s%s%s", "Autoactualización: se ejecuta como %s, repositorio %s%s%s"), as_cia ? "CIA" : ".3dsx", repo,
+           as_cia ? "" : FS_TR(app->lang, ", file ", ", archivo "), as_cia ? "" : app->self_argv0);
 }
 
 bool fs_app_self_available(const fs_app *app)
 {
-    return app->self.enabled && app->self.checked && app->self.check.state == FS_SELF_AVAILABLE;
+    return app->self.enabled && app->self.checked && !app->self.installed && app->self.check.state == FS_SELF_AVAILABLE;
 }
 
 const char *fs_app_self_dest(const fs_app *app)
@@ -193,8 +195,6 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
     }
     uint8_t *body = NULL;
     size_t len = 0;
-    fs_net_response resp;
-    bool have_resp = false;
 #ifdef FIRMSYNC_FAKE_SELF_RELEASE
     (void)progress;
     (void)ctx;
@@ -202,10 +202,10 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
         return fail(app, FS_TR(app->lang, "FirmSync was not updated: no test asset file.", "FirmSync no se actualizó: no hay archivo de prueba."));
     }
 #else
+    fs_net_response resp;
     if (!fs_net_get(r->asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
         return failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), err);
     }
-    have_resp = true;
     if (resp.status != 200) {
         snprintf(err, sizeof(err), FS_TR(app->lang, "the download answered HTTP %ld.", "la descarga respondió HTTP %ld."), resp.status);
         fs_net_free(&resp);
@@ -214,7 +214,6 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
     body = resp.body;
     len = resp.len;
 #endif
-    (void)have_resp;
     bool ok = false;
     uint8_t digest[FS_SHA256_SIZE];
     fs_sha256(body, len, digest);
