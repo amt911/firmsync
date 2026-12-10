@@ -84,6 +84,11 @@ fs_udb_t *fs_udb_parse(const char *json);
 fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const char *asset_pattern, fs_release_t *out);
 void fs_udb_free(fs_udb_t *db);
 
+/* The parsed list itself, for the browser's search (src/core/udb_search.c). */
+struct cJSON;
+const struct cJSON *fs_udb_root(const fs_udb_t *db);
+bool fs_udb_systems_include_3ds(const struct cJSON *systems);
+
 /* `r` of a check of an app from `kind`, in `lang`. */
 const char *fs_source_result_message(fs_github_result r, fs_source_kind kind, fs_lang lang);
 

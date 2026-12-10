@@ -264,7 +264,7 @@ fs_github_result fs_gitlab_pick_release(const char *json, const fs_source_t *src
     return pick(json, src, SHAPE_GITLAB, asset_pattern, false, out);
 }
 
-static bool systems_include_3ds(const cJSON *systems)
+bool fs_udb_systems_include_3ds(const cJSON *systems)
 {
     const cJSON *s;
     cJSON_ArrayForEach(s, systems)
@@ -279,7 +279,7 @@ static bool systems_include_3ds(const cJSON *systems)
 
 static fs_github_result udb_entry(const cJSON *entry, const fs_source_t *src, const char *pattern, fs_release_t *out)
 {
-    if (!systems_include_3ds(cJSON_GetObjectItemCaseSensitive(entry, "systems"))) {
+    if (!fs_udb_systems_include_3ds(cJSON_GetObjectItemCaseSensitive(entry, "systems"))) {
         return FS_GH_NOT_3DS;
     }
     const cJSON *version = cJSON_GetObjectItemCaseSensitive(entry, "version");
@@ -336,6 +336,11 @@ static fs_github_result udb_entry(const cJSON *entry, const fs_source_t *src, co
 struct fs_udb {
     cJSON *root;
 };
+
+const struct cJSON *fs_udb_root(const fs_udb_t *db)
+{
+    return db->root;
+}
 
 fs_udb_t *fs_udb_parse(const char *json)
 {

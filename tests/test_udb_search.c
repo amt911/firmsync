@@ -1,0 +1,211 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "core/udb_search.h"
+
+static const char DB[] =
+    "["
+    "{\"slug\":\"anemone3ds\",\"title\":\"Anemone3DS\",\"author\":\"Astronautlevel\",\"version\":\"v3.0.1\",\"systems\":[\"3DS\"],"
+    " \"description\":\"Theme manager\\nfor the 3DS,\\tmade easy\","
+    " \"downloads\":{\"Anemone3DS.3dsx\":{\"url\":\"https://x/a.3dsx\",\"size\":1000},\"Anemone3DS.cia\":{\"url\":\"https://x/a.cia\",\"size\":2000}}},"
+    "{\"slug\":\"checkpoint\",\"title\":\"Checkpoint\",\"author\":\"FlagBrew\",\"version\":\"3.9.1\",\"systems\":[\"3DS\"],"
+    " \"downloads\":{\"Checkpoint.3dsx\":{\"url\":\"https://x/c.3dsx\",\"size\":500}}},"
+    "{\"slug\":\"nds-only\",\"title\":\"Anemone for DS\",\"author\":\"Someone\",\"version\":\"1\",\"systems\":[\"DS\"],"
+    " \"downloads\":{\"a.nds\":{\"url\":\"https://x/a.nds\",\"size\":5}}},"
+    "{\"slug\":\"scripts-only\",\"title\":\"Anemone scripts\",\"author\":\"Someone\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+    " \"downloads\":{\"scripts.zip\":{\"url\":\"https://x/s.zip\",\"size\":5}}},"
+    "{\"slug\":\"nodownloads\",\"title\":\"Anemone empty\",\"author\":\"Someone\",\"systems\":[\"3DS\"]},"
+    "{\"slug\":\"my-anemone-theme\",\"title\":\"Theme pack\",\"author\":\"Bob\",\"version\":\"2\",\"systems\":[\"3DS\",\"DS\"],"
+    " \"downloads\":{\"pack.CIA\":{\"url\":\"https://x/p.cia\",\"size\":77}}},"
+    "{\"slug\":\"bad slug!\",\"title\":\"Anemone bad slug\",\"author\":\"x\",\"systems\":[\"3DS\"],"
+    " \"downloads\":{\"a.3dsx\":{\"url\":\"https://x/b.3dsx\",\"size\":5}}},"
+    "{\"slug\":\"two-files\",\"title\":\"Anemone two\",\"author\":\"x\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+    " \"downloads\":{\"a.3dsx\":{\"url\":\"https://x/b.3dsx\",\"size\":5},\"b.3dsx\":{\"url\":\"https://x/c.3dsx\",\"size\":6}}},"
+    "{\"slug\":\"by-author\",\"title\":\"Zed\",\"author\":\"ANEMONE Team\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+    " \"downloads\":{\"z.3dsx\":{\"url\":\"https://x/z.3dsx\",\"size\":9}}}"
+    "]";
+
+static fs_udb_t *open_db(const char *json)
+{
+    fs_udb_t *db = fs_udb_parse(json);
+    CHECK(db != NULL);
+    return db;
+}
+
+static bool has_slug(const fs_udb_results *r, const char *slug)
+{
+    for (size_t i = 0; i < r->n; i++) {
+        if (strcmp(r->hits[i].slug, slug) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_filters(void)
+{
+    static fs_udb_results r;
+    fs_udb_t *db = open_db(DB);
+    fs_udb_search(db, "anemone", NULL, &r);
+    /* 3DS entries with a .3dsx or .cia only: not the DS one, the zip one, the one without downloads, the bad slug */
+    CHECK(has_slug(&r, "anemone3ds"));
+    CHECK(has_slug(&r, "my-anemone-theme")); /* by slug */
+    CHECK(has_slug(&r, "by-author"));        /* by author, any case */
+    CHECK(has_slug(&r, "two-files"));
+    CHECK(!has_slug(&r, "nds-only"));
+    CHECK(!has_slug(&r, "scripts-only"));
+    CHECK(!has_slug(&r, "nodownloads"));
+    CHECK(!has_slug(&r, "bad slug!"));
+    CHECK(!has_slug(&r, "checkpoint"));
+    CHECK_EQ_INT(r.n, 4);
+    CHECK_EQ_INT(r.more, 0);
+    /* title-prefix matches first (by title), then the others by title */
+    CHECK_EQ_STR(r.hits[0].slug, "two-files");        /* "Anemone two": a space sorts before "3" */
+    CHECK_EQ_STR(r.hits[1].slug, "anemone3ds");       /* "Anemone3DS" */
+    CHECK_EQ_STR(r.hits[2].slug, "my-anemone-theme"); /* "Theme pack" */
+    CHECK_EQ_STR(r.hits[3].slug, "by-author");        /* "Zed" */
+    fs_udb_free(db);
+}
+
+static void test_fields(void)
+{
+    static fs_udb_results r;
+    fs_udb_t *db = open_db(DB);
+    fs_udb_search(db, "  ANEMONE3  ", NULL, &r);
+    CHECK_EQ_INT(r.n, 1);
+    const fs_udb_hit *h = &r.hits[0];
+    CHECK_EQ_STR(h->title, "Anemone3DS");
+    CHECK_EQ_STR(h->author, "Astronautlevel");
+    CHECK_EQ_STR(h->version, "v3.0.1");
+    CHECK(h->has_3dsx && h->has_cia);
+    CHECK_EQ_INT(h->size_3dsx, 1000);
+    CHECK_EQ_INT(h->size_cia, 2000);
+    CHECK(!h->ambiguous);
+    fs_udb_search(db, "theme pack", NULL, &r);
+    CHECK_EQ_INT(r.n, 1);
+    CHECK(!r.hits[0].has_3dsx && r.hits[0].has_cia); /* ".CIA": any case */
+    CHECK_EQ_INT(r.hits[0].size_cia, 77);
+    fs_udb_search(db, "two", NULL, &r);
+    CHECK_EQ_INT(r.n, 1);
+    CHECK(r.hits[0].ambiguous);
+    /* a query that matches nothing, an empty one, blanks */
+    fs_udb_search(db, "nothing like this", NULL, &r);
+    CHECK_EQ_INT(r.n, 0);
+    fs_udb_search(db, "", NULL, &r);
+    CHECK_EQ_INT(r.n, 0);
+    fs_udb_search(db, "   ", NULL, &r);
+    CHECK_EQ_INT(r.n, 0);
+    fs_udb_search(NULL, "anemone", NULL, &r);
+    CHECK_EQ_INT(r.n, 0);
+    /* description: one line, control characters become spaces */
+    char d[80];
+    CHECK(fs_udb_description(db, "anemone3ds", d, sizeof(d)));
+    CHECK_EQ_STR(d, "Theme manager for the 3DS, made easy");
+    CHECK(fs_udb_description(db, "checkpoint", d, sizeof(d)));
+    CHECK_EQ_STR(d, "");
+    CHECK(!fs_udb_description(db, "nope", d, sizeof(d)));
+    char tiny[10];
+    CHECK(fs_udb_description(db, "anemone3ds", tiny, sizeof(tiny)));
+    CHECK_EQ_STR(tiny, "Theme man");
+    fs_udb_free(db);
+}
+
+static void test_listed(void)
+{
+    static fs_udb_results r;
+    static fs_config_t cfg;
+    fs_udb_t *db = open_db(DB);
+    fs_config_defaults(&cfg);
+    cfg.napps = 2;
+    snprintf(cfg.apps[0].name, sizeof(cfg.apps[0].name), "Anemone3DS");
+    cfg.apps[0].source.kind = FS_SRC_UDB;
+    snprintf(cfg.apps[0].source.path, sizeof(cfg.apps[0].source.path), "anemone3ds");
+    snprintf(cfg.apps[1].name, sizeof(cfg.apps[1].name), "Other");
+    cfg.apps[1].source.kind = FS_SRC_GITHUB; /* the same text on another site is not the same app */
+    snprintf(cfg.apps[1].source.path, sizeof(cfg.apps[1].source.path), "by-author");
+    fs_udb_search(db, "anemone", &cfg, &r);
+    CHECK_EQ_INT(r.n, 4);
+    for (size_t i = 0; i < r.n; i++) {
+        CHECK_EQ_INT(r.hits[i].listed, strcmp(r.hits[i].slug, "anemone3ds") == 0);
+    }
+    fs_udb_search(db, "anemone", NULL, &r);
+    for (size_t i = 0; i < r.n; i++) {
+        CHECK(!r.hits[i].listed);
+    }
+    fs_udb_free(db);
+}
+
+/* the limit: 120 matches, the best 50 kept in order, the rest counted */
+static void test_limit(void)
+{
+    static fs_udb_results r;
+    static char json[200000];
+    size_t n = 0;
+    n += (size_t)snprintf(json + n, sizeof(json) - n, "[");
+    for (int i = 0; i < 120; i++) {
+        /* the "App" titles are the odd numbers, in reverse order in the file, and "Zzz app" ones that only contain the query */
+        n += (size_t)snprintf(json + n, sizeof(json) - n,
+                              "%s{\"slug\":\"s%d\",\"title\":\"%s %03d\",\"author\":\"a\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+                              "\"downloads\":{\"a.3dsx\":{\"url\":\"https://x/a\",\"size\":1}}}",
+                              i ? "," : "", i, i % 2 ? "My app" : "App", 119 - i);
+    }
+    snprintf(json + n, sizeof(json) - n, "]");
+    fs_udb_t *db = open_db(json);
+    fs_udb_search(db, "app", NULL, &r);
+    CHECK_EQ_INT(r.n, FS_UDB_HITS_MAX);
+    CHECK_EQ_INT(r.more, 70);
+    /* the 60 "App ..." titles are the prefix matches: the first 50 of them by title, 001 up */
+    CHECK_EQ_STR(r.hits[0].title, "App 001");
+    CHECK_EQ_STR(r.hits[49].title, "App 099");
+    for (size_t i = 1; i < r.n; i++) {
+        CHECK(strcmp(r.hits[i - 1].title, r.hits[i].title) < 0);
+        CHECK(strncmp(r.hits[i].title, "App", 3) == 0);
+    }
+    /* a query that only 10 match: all kept, none more */
+    fs_udb_search(db, "App 01", NULL, &r);
+    CHECK_EQ_INT(r.n, 10);
+    CHECK_EQ_INT(r.more, 0);
+    /* 10 "My app 1xx" titles, which come in worst-first order in the file */
+    fs_udb_search(db, "my app 1", NULL, &r);
+    CHECK_EQ_INT(r.n, 10);
+    CHECK_EQ_INT(r.more, 0);
+    for (size_t i = 1; i < r.n; i++) {
+        CHECK(strcmp(r.hits[i - 1].title, r.hits[i].title) < 0);
+    }
+    fs_udb_free(db);
+}
+
+static void test_text(void)
+{
+    static fs_udb_results r;
+    /* a long title is cut at a character boundary, never in the middle of one */
+    fs_udb_t *db = open_db(
+        "[{\"slug\":\"long\",\"title\":\"Ééééééééééééééééééééééééééééééééééé\",\"author\":\"a\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+        "\"downloads\":{\"a.3dsx\":{\"url\":\"https://x/a\",\"size\":1}}},"
+        "{\"slug\":\"ctl\",\"title\":\"Tab\\there\",\"author\":\"a\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+        "\"downloads\":{\"a.3dsx\":{\"url\":\"https://x/a\",\"size\":1}}}]");
+    fs_udb_search(db, "tab", NULL, &r);
+    CHECK_EQ_INT(r.n, 1);
+    CHECK_EQ_STR(r.hits[0].title, "Tab here");
+    fs_udb_search(db, "é", NULL, &r); /* non-ASCII bytes compare as they are */
+    CHECK_EQ_INT(r.n, 1);
+    fs_udb_search(db, "Ééé", NULL, &r);
+    CHECK_EQ_INT(r.n, 1);
+    size_t tl = strlen(r.hits[0].title);
+    CHECK(tl < sizeof(r.hits[0].title));
+    CHECK_EQ_INT(tl % 2, 0); /* whole two-byte characters only */
+    CHECK_EQ_INT((unsigned char)r.hits[0].title[tl - 1] & 0xC0, 0x80);
+    fs_udb_free(db);
+}
+
+int main(void)
+{
+    test_filters();
+    test_fields();
+    test_listed();
+    test_limit();
+    test_text();
+    return CHECK_DONE();
+}
