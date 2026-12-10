@@ -278,7 +278,7 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
         env_ctx ec = {app};
         fs_nand_req req = {planned.comp, it->src, planned.dest, &planned, forced, dry, lang, cn_env, &ec};
         uint8_t new_hash[FS_SHA256_SIZE];
-        fs_cn_outcome o = fs_nand_sync(&req, new_hash, detail[r], sizeof(detail[r]));
+        fs_cn_outcome o = fs_nand_sync(&req, new_hash, &res[r].hint, detail[r], sizeof(detail[r]));
         res[r].outcome = o;
         res[r].detail = detail[r][0] != '\0' ? detail[r] : NULL;
         if (o == FS_CN_O_WRITTEN) {

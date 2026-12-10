@@ -971,6 +971,7 @@ static void nand_hash(FS_Archive arch, const char *path, fs_lang lang, nand_hash
     uint8_t *buf = malloc(NAND_CHUNK);
     u64 size = 0;
     if (buf == NULL) {
+        r->rc = (Result)FS_NAND_ERR_NO_MEMORY;
         fs_log(FS_TR(lang, "ERROR CTRNAND read %s: out of memory", "ERROR CTRNAND lectura %s: sin memoria"), path);
     } else if (R_FAILED(r->rc = FSFILE_GetSize(h, &size))) {
         nand_log_rc(lang, "size", path, r->rc);
@@ -986,6 +987,7 @@ static void nand_hash(FS_Archive arch, const char *path, fs_lang lang, nand_hash
                 nand_log_rc(lang, "read", path, r->rc);
                 ok = false;
             } else if (got != want) {
+                r->rc = (Result)FS_NAND_ERR_SHORT_READ;
                 fs_log(FS_TR(lang, "ERROR CTRNAND read %s: short read at %llu", "ERROR CTRNAND lectura %s: lectura corta en %llu"), path, (unsigned long long)off);
                 ok = false;
             } else {
@@ -1013,7 +1015,7 @@ static void nand_ctr_from(const nand_hash_res *r, fs_cn_ctr *ctr, uint32_t *code
         ctr->size = r->size;
     }
     if (code != NULL) {
-        *code = ctr->read == FS_CN_READ_OK ? 0 : (uint32_t)r->rc;
+        *code = ctr->read == FS_CN_READ_OK ? 0 : (r->rc != 0 ? (uint32_t)r->rc : FS_NAND_ERR_UNKNOWN);
     }
 }
 
@@ -1149,6 +1151,27 @@ static bool nand_exists(const nand_ctx *c, const char *path, bool *exists)
     return false;
 }
 
+/* Does the directory exist? Read-only. False (answer unknown) unless the open worked or failed with "not found". */
+static bool nand_dir_exists(const nand_ctx *c, const char *path, bool *exists)
+{
+    Handle h = 0;
+    Result rc = FSUSER_OpenDirectory(&h, c->arch, fsMakePath(PATH_ASCII, path));
+    if (R_SUCCEEDED(rc)) {
+        Result crc = FSDIR_Close(h);
+        if (R_FAILED(crc)) {
+            nand_log_rc(c->lang, "close folder", path, crc);
+        }
+        *exists = true;
+        return true;
+    }
+    if ((uint32_t)rc == FS_CN_RESULT_NOT_FOUND) {
+        *exists = false;
+        return true;
+    }
+    nand_log_rc(c->lang, "open folder", path, rc);
+    return false;
+}
+
 /* Creates <tmp> of `len` bytes and writes `data` in flushed chunks. */
 static bool nand_write_tmp(const nand_ctx *c, const uint8_t *data, size_t len)
 {
@@ -1196,7 +1219,7 @@ static void nand_now(const fs_nand_req *req, const nand_ctx *c, const fs_cn_sd *
     }
 }
 
-fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SIZE], char *err, size_t errlen)
+fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SIZE], fs_cn_hint *hint, char *err, size_t errlen)
 {
     fs_lang lang = req->lang;
     fs_cn_outcome outcome = FS_CN_O_FAILED;
@@ -1206,6 +1229,7 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     bool arch_open = false;
     nand_ctx c = {0, req->dest, tmp, bak, old_bak, lang};
     err[0] = '\0';
+    *hint = FS_CN_HINT_STRANDED;
     memset(new_hash, 0, FS_SHA256_SIZE);
 
     /* 1. Only whitelisted names, and only the ones the user confirmed. */
@@ -1248,14 +1272,29 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
         goto out;
     }
 
-    /* 5. <dest>.tmp: a leftover is removed, the folder (only its immediate parent, whitelisted) created, the file written. */
-    nand_delete(&c, tmp);
+    /* 5. <dest>.tmp: a leftover is removed, the folder (only its immediate parent, whitelisted) created, the file written.
+     * A dry run creates nothing: a missing folder ends it, and says the real sync would create it. */
     if (fs_cn_parent_dir(req->comp, req->dest, parent, sizeof(parent))) {
-        rc = FSUSER_CreateDirectory(c.arch, fsMakePath(PATH_ASCII, parent), 0);
-        if (R_FAILED(rc)) { /* "already exists" is the normal case; a real problem shows when the file cannot be created */
-            fs_log(FS_TR(lang, "CTRNAND folder %s: 0x%08lX (continuing)", "Carpeta CTRNAND %s: 0x%08lX (se continúa)"), parent, (unsigned long)rc);
+        bool dir_ok = false;
+        if (req->dry_run) {
+            if (!nand_dir_exists(&c, parent, &dir_ok)) {
+                snprintf(err, errlen, FS_TR(lang, "Could not tell whether the folder %s exists.", "No se pudo saber si existe la carpeta %s."), parent);
+                goto out;
+            }
+            if (!dir_ok) {
+                snprintf(err, errlen, FS_TR(lang, "folder %s is missing: the real sync would create it; nothing was written", "falta la carpeta %s: la copia real la crearía; no se escribió nada"), parent);
+                fs_log(FS_TR(lang, "dry-run CTRNAND %s: %s", "dry-run CTRNAND %s: %s"), req->dest, err);
+                outcome = FS_CN_O_DRY_OK;
+                goto out;
+            }
+        } else {
+            rc = FSUSER_CreateDirectory(c.arch, fsMakePath(PATH_ASCII, parent), 0);
+            if (R_FAILED(rc)) { /* "already exists" is the normal case; a real problem shows when the file cannot be created */
+                fs_log(FS_TR(lang, "CTRNAND folder %s: 0x%08lX (continuing)", "Carpeta CTRNAND %s: 0x%08lX (se continúa)"), parent, (unsigned long)rc);
+            }
         }
     }
+    nand_delete(&c, tmp);
     if (!nand_write_tmp(&c, data, len)) {
         snprintf(err, errlen, FS_TR(lang, "Error writing %s.", "Error al escribir %s."), tmp);
         nand_delete(&c, tmp);
@@ -1274,7 +1313,10 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     }
 
     if (req->dry_run) {
-        nand_delete(&c, tmp);
+        if (!nand_delete(&c, tmp)) { /* a dry run must leave nothing: a leftover .tmp is a failure, named */
+            snprintf(err, errlen, FS_TR(lang, "the temporary file nand:%s could not be deleted: delete it with GodMode9", "no se pudo borrar el archivo temporal nand:%s: bórralo con GodMode9"), tmp);
+            goto out;
+        }
         fs_log(FS_TR(lang, "dry-run CTRNAND %s: temporary file written, verified and deleted", "dry-run CTRNAND %s: archivo temporal escrito, verificado y borrado"), req->dest);
         outcome = FS_CN_O_DRY_OK;
         goto out;
@@ -1284,6 +1326,9 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     fs_cn_sd sd2;
     fs_cn_read_sd(req->comp, req->src, &sd2);
     nand_now(req, &c, &sd2, &now);
+    if (now.free_known) { /* the .tmp already written uses room that the decision counts for the .tmp itself */
+        now.free_bytes = fs_cn_free_with_tmp(now.free_bytes, len);
+    }
     rr = fs_cn_recheck(req->planned, &now, req->forced);
     if (rr != FS_CN_RECHECK_OK) {
         snprintf(err, errlen, "%s", fs_cn_recheck_message(rr, lang));
@@ -1305,6 +1350,7 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     if (wr.status == FS_WS_STRANDED) {
         /* The file is MISSING from CTRNAND and the user must act: the verified new file stays as .tmp, the old one is .bak. */
         outcome = FS_CN_O_FAILED_RESTORE_FAILED;
+        *hint = FS_CN_HINT_STRANDED;
         snprintf(err, errlen, "%s", FS_TR(lang, "the file is missing from CTRNAND", "el archivo falta en CTRNAND"));
         fs_log(FS_TR(lang, "ERROR CTRNAND: restoring %s failed; the original is %s, the verified new file %s", "ERROR CTRNAND: no se pudo restaurar %s; el original es %s y el nuevo verificado %s"), req->dest, bak, tmp);
         goto out;
@@ -1321,12 +1367,43 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
         goto out;
     }
 
-    /* 8. The file in place is read back too; if it is not the SD file, say so with the backup's name. */
+    /* 8. The file in place is read back too (core/ctrnand.c decides what a mismatch or a failed read means). */
     nand_hash(c.arch, req->dest, lang, &back);
-    if (!back.hashed || memcmp(back.hash, sd.hash, FS_SHA256_SIZE) != 0) {
+    switch (fs_cn_postcheck(back.hashed, back.hashed && memcmp(back.hash, sd.hash, FS_SHA256_SIZE) == 0, target_exists)) {
+    case FS_CN_POST_OK:
+        break;
+    case FS_CN_POST_UNKNOWN: /* the state is unknown: NAND is not touched again */
         outcome = FS_CN_O_FAILED_RESTORE_FAILED;
-        snprintf(err, errlen, "%s", FS_TR(lang, "the new file does not match the SD file", "el archivo nuevo no coincide con el de la SD"));
-        fs_log(FS_TR(lang, "ERROR CTRNAND: %s does not match the SD file after the rename; the previous one is %s", "ERROR CTRNAND: %s no coincide con el de la SD tras renombrar; el anterior es %s"), req->dest, bak);
+        *hint = target_exists ? FS_CN_HINT_UNVERIFIED : FS_CN_HINT_UNVERIFIED_NO_BAK;
+        snprintf(err, errlen, "%s", FS_TR(lang, "the new file could not be read back", "no se pudo releer el archivo nuevo"));
+        goto out;
+    case FS_CN_POST_RESTORE: /* the new file is moved away (its name is free again), the backup goes back */
+        if (!nand_rename(&c, req->dest, tmp)) {
+            outcome = FS_CN_O_FAILED_RESTORE_FAILED;
+            *hint = FS_CN_HINT_BAD_AT_DEST;
+            snprintf(err, errlen, "%s", FS_TR(lang, "the new file does not match the SD file", "el archivo nuevo no coincide con el de la SD"));
+            goto out;
+        }
+        if (!nand_rename(&c, bak, req->dest)) {
+            outcome = FS_CN_O_FAILED_RESTORE_FAILED;
+            *hint = FS_CN_HINT_RESTORE_STRANDED;
+            snprintf(err, errlen, "%s", FS_TR(lang, "the new file does not match the SD file", "el archivo nuevo no coincide con el de la SD"));
+            goto out;
+        }
+        nand_delete(&c, tmp);
+        outcome = FS_CN_O_FAILED_RESTORED;
+        snprintf(err, errlen, "%s", FS_TR(lang, "the new file did not match the SD file", "el archivo nuevo no coincidía con el de la SD"));
+        goto out;
+    case FS_CN_POST_REMOVE_NEW: /* nothing was replaced: CTRNAND goes back to "no file" */
+        if (!nand_rename(&c, req->dest, tmp)) {
+            outcome = FS_CN_O_FAILED_RESTORE_FAILED;
+            *hint = FS_CN_HINT_BAD_AT_DEST_NO_BAK;
+            snprintf(err, errlen, "%s", FS_TR(lang, "the new file does not match the SD file", "el archivo nuevo no coincide con el de la SD"));
+            goto out;
+        }
+        nand_delete(&c, tmp);
+        outcome = FS_CN_O_FAILED;
+        snprintf(err, errlen, "%s", FS_TR(lang, "the new file did not match the SD file and was removed: CTRNAND has no file there again (it had none before)", "el archivo nuevo no coincidía con el de la SD y se quitó: CTRNAND vuelve a no tener archivo (antes no había)"));
         goto out;
     }
     fs_log(FS_TR(lang, "wrote CTRNAND %s: sha256 %s -> %s", "escrito CTRNAND %s: sha256 %s -> %s"), req->dest, old_hex, new_hex);

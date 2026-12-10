@@ -51,6 +51,8 @@ fresh; plant src/app.c 'static void t(void){ FSUSER_OpenFile(0,0,0,0,0,0); }'
 expect_fail "FSUSER_OpenFile outside fsutil.c" "FSUSER_ outside src/fsutil.c"
 fresh; plant src/ui.c 'static void t(void){ FSUSER_GetArchiveResource(0, 0); }'
 expect_fail "FSUSER_GetArchiveResource outside fsutil.c" "FSUSER_ outside src/fsutil.c"
+fresh; plant src/ui.c 'static void t(void){ FSUSER_OpenDirectory(0, 0, 0); }'
+expect_fail "FSUSER_OpenDirectory outside fsutil.c" "FSUSER_ outside src/fsutil.c"
 
 fresh; plant src/fsutil.c 'static void t(FS_ArchiveID id){ FS_Archive a; FSUSER_OpenArchive(&a, id, fsMakePath(PATH_EMPTY, "")); }'
 expect_fail "archive id in a variable" "FSUSER_OpenArchive not in the form"

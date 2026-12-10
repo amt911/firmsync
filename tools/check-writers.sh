@@ -98,11 +98,11 @@ done < <(scan '(^|[^"A-Za-z0-9_])AM_[A-Za-z0-9_]+([[:space:]]*[^[:space:](A-Za-z
 # --- 1c. CTRNAND (milestone 6): the only archive FirmSync ever opens is the CTRNAND root, only from fsutil.c -------------
 # The whitelist of paths lives in core/ctrnand.c; this is the other half: no other archive, no other FS service, no
 # FSUSER_ call outside a short list of what the NAND safe write needs. Comments count on purpose, like MEDIATYPE_ above.
-fsuser_allowed='FSUSER_(OpenArchive|CloseArchive|OpenFile|DeleteFile|RenameFile|CreateFile|CreateDirectory|GetArchiveResource)'
+fsuser_allowed='FSUSER_(OpenArchive|CloseArchive|OpenFile|DeleteFile|RenameFile|CreateFile|CreateDirectory|OpenDirectory|GetArchiveResource)'
 # Every FSUSER_ identifier is one of the allowed calls (so never OpenFileDirectly, the save-data and format calls, ...).
 while IFS= read -r hit; do
     [[ -z "$hit" ]] && continue
-    echo "FSUSER_ call that FirmSync never makes (only OpenArchive/CloseArchive/OpenFile/DeleteFile/RenameFile/CreateFile/CreateDirectory/GetArchiveResource): $hit"
+    echo "FSUSER_ call that FirmSync never makes (only OpenArchive/CloseArchive/OpenFile/DeleteFile/RenameFile/CreateFile/CreateDirectory/OpenDirectory/GetArchiveResource): $hit"
     bad=1
 done < <(grep -nHoE '\bFSUSER_[A-Za-z0-9_]+' "${files[@]}" | awk -F: '$3 !~ /^'"$fsuser_allowed"'$/ {print}' || true)
 # FSUSER_ at all only in fsutil.c.

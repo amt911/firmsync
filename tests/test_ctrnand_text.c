@@ -347,6 +347,20 @@ static void test_restore_failed_fits_the_screen(void)
     CHECK_EQ_STR(lines[0], "\xC3\xA9");
 }
 
+static void test_dry_run_detail(void)
+{
+    fs_cn_file_result r = {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_DRY_OK, "folder /rw/luma/payloads is missing", FS_CN_HINT_STRANDED};
+    char out[400];
+    fs_cn_build_result(FS_LANG_EN, &r, 1, true, out, sizeof(out));
+    CHECK(strstr(out, "1 of 1 checked") != NULL);
+    CHECK(strstr(out, "folder /rw/luma/payloads is missing") != NULL);
+    fs_cn_build_log_line(FS_LANG_EN, &r, out, sizeof(out));
+    CHECK(strstr(out, "folder /rw/luma/payloads is missing") != NULL);
+    r.detail = NULL;
+    fs_cn_build_result(FS_LANG_EN, &r, 1, true, out, sizeof(out));
+    CHECK(strstr(out, "missing") == NULL);
+}
+
 int main(void)
 {
     test_confirm();
@@ -354,6 +368,7 @@ int main(void)
     test_restore_outcomes();
     test_force_confirm();
     test_restore_failed_fits_the_screen();
+    test_dry_run_detail();
     test_log_line();
     return CHECK_DONE();
 }

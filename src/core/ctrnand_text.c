@@ -147,6 +147,9 @@ void fs_cn_build_result(fs_lang lang, const fs_cn_file_result *r, size_t n, bool
         add(out, cap, &len, FS_TR(lang, "CTRNAND: %zu of %zu written.", "CTRNAND: %zu de %zu escritos."), done, n);
     }
     for (size_t i = 0; i < n; i++) {
+        if (r[i].outcome == FS_CN_O_DRY_OK && r[i].detail != NULL && r[i].detail[0] != '\0') { /* e.g. a folder the real sync would create */
+            add(out, cap, &len, " nand:%s: %s.", r[i].dest, r[i].detail);
+        }
         fs_cn_outcome o = r[i].outcome;
         if (o != FS_CN_O_FAILED && o != FS_CN_O_FAILED_RESTORED && o != FS_CN_O_FAILED_RESTORE_FAILED) {
             continue;
@@ -190,6 +193,9 @@ void fs_cn_build_log_line(fs_lang lang, const fs_cn_file_result *r, char *out, s
         break;
     case FS_CN_O_DRY_OK:
         add(out, cap, &len, "%s", FS_TR(lang, "checked (dry run)", "comprobado (simulacro)"));
+        if (r->detail != NULL && r->detail[0] != '\0') {
+            add(out, cap, &len, ": %s", r->detail);
+        }
         break;
     case FS_CN_O_FAILED:
         add(out, cap, &len, FS_TR(lang, "FAILED: %s", "FALLO: %s"), r->detail != NULL ? r->detail : "?");
