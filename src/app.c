@@ -1863,11 +1863,51 @@ struct fs_zip_job {
     bool has_cia;
     unsigned nidentical;
     unsigned nrecord; /* items state.json will record */
+    fs_zip_cursor *cur; /* where the next entry is read from: one pass for the hashes and the CIA, one for the writes */
 };
+
+typedef struct {
+    fs_sha256_ctx c;
+} zip_sha_sink;
+
+static bool zip_sha_write(void *ctx, const uint8_t *data, size_t n)
+{
+    fs_sha256_update(&((zip_sha_sink *)ctx)->c, data, n);
+    return true;
+}
+
+typedef struct {
+    fs_chunk_writer *w;
+    bool failed;
+} zip_chunk_sink;
+
+static bool zip_chunk_write(void *ctx, const uint8_t *data, size_t n)
+{
+    zip_chunk_sink *s = ctx;
+    s->failed = !fs_chunk_write(s->w, data, n);
+    return !s->failed;
+}
+
+typedef struct {
+    uint8_t *buf;
+    size_t got, cap;
+} zip_buf_sink;
+
+static bool zip_buf_write(void *ctx, const uint8_t *data, size_t n)
+{
+    zip_buf_sink *s = ctx;
+    if (n > s->cap - s->got) {
+        return false;
+    }
+    memcpy(s->buf + s->got, data, n);
+    s->got += n;
+    return true;
+}
 
 static void zip_job_free(fs_app *app)
 {
     if (app->zjob != NULL) {
+        fs_zip_cursor_close(app->zjob->cur);
         fs_net_free(&app->zjob->resp);
         free(app->zjob);
     }
@@ -1960,33 +2000,78 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return app_fail(app, e, err);
     }
     job->has_cia = job->zl.cia_index >= 0;
-    /* The files: unpacked and hashed one at a time (never all in memory), so the plan can compare them with the SD. */
-    job->scan.n = job->zl.nfiles;
-    for (size_t k = 0; k < job->zl.nfiles && why == NULL; k++) {
-        const fs_archive_entry *en = &list.entries[job->zl.file_index[k]];
-        uint8_t *data = NULL;
-        if (!fs_zip_extract(job->resp.body, job->resp.len, job->zl.file_index[k], en->size, &data, app->lang, err, sizeof(err))) {
-            why = err;
-            break;
-        }
-        snprintf(job->scan.files[k].rel, sizeof(job->scan.files[k].rel), "%s", job->zl.rel[k]);
-        job->scan.files[k].size = en->size;
-        fs_sha256(data, en->size, job->scan.files[k].sha256);
-        free(data);
-    }
-    uint32_t cia_size = job->has_cia ? list.entries[job->zl.cia_index].size : 0;
-    fs_zip_free_listing(&list);
-    if (why != NULL) {
+    job->cur = fs_zip_cursor_open(job->resp.body, job->resp.len);
+    if (job->cur == NULL) {
+        fs_zip_free_listing(&list);
         zip_job_free(app);
-        return app_fail(app, e, why);
+        return app_fail_k(app, e, FS_FAIL_MEMORY, FS_TR(app->lang, "out of memory.", "sin memoria."));
+    }
+    /* One pass over the entries, in order, in blocks: each file is hashed for the plan, the CIA goes straight to tmp/. Nothing
+     * is ever held whole. */
+    job->scan.n = job->zl.nfiles;
+    char cia_path[FS_PATH_MAX] = "";
+    uint32_t cia_size = job->has_cia ? list.entries[job->zl.cia_index].size : 0;
+    fs_fail_kind fail = FS_FAIL_APP;
+    size_t kf = 0;
+    bool cia_done = !job->has_cia, pass_ok = true;
+    while (pass_ok && (kf < job->zl.nfiles || !cia_done)) {
+        bool take_cia = !cia_done && (kf >= job->zl.nfiles || (size_t)job->zl.cia_index < job->zl.file_index[kf]);
+        if (take_cia) {
+            snprintf(cia_path, sizeof(cia_path), FS_TMP_DIR "/app-zip-%d.cia", i);
+            zip_chunk_sink cs = {fs_chunk_open(cia_path, app->lang, err, sizeof(err)), false};
+            if (cs.w == NULL) {
+                fail = FS_FAIL_SD;
+                pass_ok = false;
+                cia_path[0] = '\0';
+                break;
+            }
+            pass_ok = fs_zip_cursor_stream(job->cur, (size_t)job->zl.cia_index, cia_size, FS_ZIPAPP_MAX_CIA, zip_chunk_write, &cs, app->lang, err, sizeof(err));
+            bool closed = fs_chunk_close(cs.w, pass_ok);
+            if (cs.failed || (pass_ok && !closed)) {
+                pass_ok = false;
+                fail = FS_FAIL_SD;
+                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not write the CIA to the SD card. Is it full or locked?", "no se pudo escribir el CIA en la tarjeta SD. ¿Está llena o bloqueada?"));
+            }
+            cia_done = true;
+        } else {
+            zip_sha_sink ss;
+            fs_sha256_init(&ss.c);
+            uint32_t size = list.entries[job->zl.file_index[kf]].size;
+            pass_ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_EXTRAS_MAX_FILE_BYTES, zip_sha_write, &ss, app->lang, err, sizeof(err));
+            if (pass_ok) {
+                memcpy(job->scan.files[kf].rel, job->zl.rel[kf], strlen(job->zl.rel[kf]) + 1); /* same size: FS_PATH_MAX == FS_EXTRAS_REL_MAX */
+                job->scan.files[kf].size = size;
+                fs_sha256_final(&ss.c, job->scan.files[kf].sha256);
+            }
+            kf++;
+        }
+    }
+    fs_zip_free_listing(&list);
+    if (cia_path[0] != '\0') {
+        snprintf(rt->cia_path, sizeof(rt->cia_path), "%s", cia_path); /* from here a failure removes the file: fs_app_cia_discard */
+    }
+    if (!pass_ok) {
+        fs_app_cia_discard(app, i);
+        return app_fail_k(app, e, fail, err);
     }
     fs_extras_result pr = fs_extras_plan_build_ex(&app->cfg, &app->state, rt->status == FS_APP_NOT_INSTALLED, &job->scan, fs_extras_disk_state, NULL,
                                                   zip_prev_hash, app, app->lang, &job->plan);
     if (pr != FS_EXTRAS_OK) {
         fs_log("%s: %s", e->name, job->plan.detail);
         snprintf(err, sizeof(err), "%s", job->plan.error);
-        zip_job_free(app);
+        fs_app_cia_discard(app, i);
         return app_fail(app, e, err);
+    }
+    /* A destination another section wrote is not taken over: no silent last-one-wins. */
+    for (size_t k = 0; k < job->plan.n; k++) {
+        const char *owner = NULL;
+        if (fs_zipapp_dest_taken(&app->state, e->name, job->plan.items[k].dest, &owner)) {
+            fs_log(FS_TR(app->lang, "%s: %s was written by [%s]; [%s] would take it over", "%s: %s lo escribió [%s]; [%s] se lo quedaría"), e->name, job->plan.items[k].dest, owner, e->name);
+            snprintf(err, sizeof(err), FS_TR(app->lang, "%s belongs to [%s], another section of apps.ini; nothing is installed.", "%s es de [%s], otra sección de apps.ini; no se instala nada."),
+                     job->plan.items[k].dest, owner);
+            fs_app_cia_discard(app, i);
+            return app_fail(app, e, err);
+        }
     }
     /* state.json must have room for what will be recorded. */
     const char *paths[FS_EXTRAS_MAX_FILES];
@@ -1999,41 +2084,19 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
     }
     job->nrecord = (unsigned)np;
     if (app->state_ok && !fs_state_zip_fits(&app->state, paths, np)) {
-        zip_job_free(app);
+        fs_app_cia_discard(app, i);
         return app_fail(app, e, FS_TR(app->lang, "state.json cannot record that many zip files (limit 256 for all apps).", "state.json no puede anotar tantos archivos de zips (el límite es 256 entre todas las apps)."));
     }
     for (size_t k = 0; k < job->plan.n; k++) {
         job->nidentical += job->plan.items[k].action == FS_EXTRA_SKIP;
     }
-    /* The CIA: unpacked into tmp/ and validated like any other. */
+    /* The CIA written to tmp/ is validated like any other. */
     if (job->has_cia) {
-        char path[FS_PATH_MAX];
-        snprintf(path, sizeof(path), FS_TMP_DIR "/app-zip-%d.cia", i);
-        uint8_t *cia = NULL;
-        if (!fs_zip_extract(job->resp.body, job->resp.len, (size_t)job->zl.cia_index, cia_size, &cia, app->lang, err, sizeof(err))) {
-            zip_job_free(app);
-            return app_fail(app, e, err);
-        }
-        fs_chunk_writer *w = fs_chunk_open(path, app->lang, err, sizeof(err));
-        bool ok = w != NULL && fs_chunk_write(w, cia, cia_size);
-        bool closed = w != NULL && fs_chunk_close(w, ok);
-        free(cia);
-        if (!ok || !closed) {
-            if (w == NULL) {
-                /* err has the reason */
-            } else {
-                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not write the CIA to the SD card. Is it full or locked?", "no se pudo escribir el CIA en la tarjeta SD. ¿Está llena o bloqueada?"));
-            }
-            zip_job_free(app);
-            return app_fail_k(app, e, FS_FAIL_SD, err);
-        }
         fs_cia_info info;
-        if (!fs_cia_validate_file(path, app->lang, &info, err, sizeof(err)) || title_owner_refused(app, i, info.title_id, err, sizeof(err))) {
-            fs_remove_tmp_file(path);
-            zip_job_free(app);
+        if (!fs_cia_validate_file(rt->cia_path, app->lang, &info, err, sizeof(err)) || title_owner_refused(app, i, info.title_id, err, sizeof(err))) {
+            fs_app_cia_discard(app, i);
             return app_fail(app, e, err);
         }
-        snprintf(rt->cia_path, sizeof(rt->cia_path), "%s", path);
         rt->cia_ready = true;
         rt->cia_title_id = info.title_id;
         rt->cia_title_version = info.title_version;
@@ -2099,16 +2162,23 @@ bool fs_app_zip_confirm_fill(const fs_app *app, int i, fs_ui_zip_confirm *c)
     return true;
 }
 
-/* The bytes of one planned file: its entry of the zip. */
+/* The bytes of one planned file: its entry of the zip, read in order from the job's cursor. */
 static bool zip_load(const fs_extra_item *it, uint8_t **data, size_t *len, fs_lang lang, char *err, size_t errlen, void *ctx)
 {
-    const struct fs_zip_job *job = ctx;
+    struct fs_zip_job *job = ctx;
     for (size_t k = 0; k < job->zl.nfiles; k++) {
         if (strcmp(job->zl.rel[k], it->dest + 6) == 0) { /* dest is sdmc:/<rel> */
-            if (!fs_zip_extract(job->resp.body, job->resp.len, job->zl.file_index[k], (uint32_t)it->size, data, lang, err, errlen)) {
+            zip_buf_sink s = {malloc(it->size > 0 ? (size_t)it->size : 1), 0, (size_t)it->size};
+            if (s.buf == NULL) {
+                snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to unpack.", "Sin memoria para descomprimir."));
                 return false;
             }
-            *len = (size_t)it->size;
+            if (!fs_zip_cursor_stream(job->cur, job->zl.file_index[k], (uint32_t)it->size, FS_EXTRAS_MAX_FILE_BYTES, zip_buf_write, &s, lang, err, errlen)) {
+                free(s.buf);
+                return false;
+            }
+            *data = s.buf;
+            *len = s.got;
             return true;
         }
     }
