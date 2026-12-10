@@ -65,6 +65,10 @@ ROWS = [
     ("clip-shows", "a notice that does not fit is clipped, not hidden", "src/core/ctrnand_text.c",
      "    if (best < 0) {\n        return 0;\n    }\n    memcpy(buf, text, cuts[best]);",
      "    if (best < 1000000) {\n        return 0;\n    }\n    memcpy(buf, text, cuts[best]);", "test-ctrnand_text"),
+    ("clip-clamp", "the 1024-byte clamp never ends inside a character", "src/core/ctrnand_text.c",
+     "            len--; /* the clamp never ends inside a character */", "            break;", "test-ctrnand_text"),
+    ("clip-zero", "\"…\" alone is tried even after a stray continuation byte", "src/core/ctrnand_text.c",
+     "    cuts[nc++] = 0; /* nothing kept", "    (void)0; /* nothing kept", "test-ctrnand_text"),
     # --- decision ---
     ("dec-disabled", "config switch off -> refused", "src/core/ctrnand.c", "if (!in->sync_enabled) {", "if (false) {", "test-ctrnand"),
     ("dec-no-sd", "no SD file -> refused", "src/core/ctrnand.c", "if (!in->sd.present) {\n        REFUSE", "if (false) {\n        REFUSE", "test-ctrnand"),

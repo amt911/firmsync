@@ -390,6 +390,28 @@ static void test_wrap_clip(void)
         huge[i] = (i % 8 == 7) ? ' ' : 'y';
     }
     huge[sizeof(huge) - 1] = '\0';
+    /* a clamp that would fall inside a character backs up: "ñ" at bytes FS_CN_CLIP_MAX-1..FS_CN_CLIP_MAX, and 26 lines
+     * that hold the whole clamped start: the kept text ends before the "ñ", never with half of it */
+    static char wide[1100];
+    for (size_t i = 0; i < sizeof(wide) - 1; i++) {
+        wide[i] = (i % 10 == 9) ? ' ' : 'z';
+    }
+    wide[sizeof(wide) - 1] = '\0';
+    wide[FS_CN_CLIP_MAX - 1] = (char)0xC3;
+    wide[FS_CN_CLIP_MAX] = (char)0xB1;
+    char tall[26][FS_UI_CONFIRM_LINE_MAX];
+    CHECK_EQ_INT(fs_cn_wrap(wide, 46, 26, tall), -1);
+    int nt = fs_cn_wrap_clip(wide, 46, 26, tall);
+    CHECK(nt > 0);
+    if (nt > 0) {
+        size_t ll = strlen(tall[nt - 1]);
+        CHECK(ll >= 4 && strcmp(tall[nt - 1] + ll - 3, "\xE2\x80\xA6") == 0);
+        CHECK(ll >= 4 && (unsigned char)tall[nt - 1][ll - 4] != 0xC3);
+    }
+    char one_line[1][FS_UI_CONFIRM_LINE_MAX];
+    /* a text that starts with a stray continuation byte: "…" alone is still tried */
+    CHECK_EQ_INT(fs_cn_wrap_clip("\xB1zzzzzzzzzzzz", 3, 1, one_line), 1);
+    CHECK_EQ_STR(one_line[0], "\xE2\x80\xA6");
     CHECK_EQ_INT(fs_cn_wrap(huge, 46, 16, lines), -1);
     CHECK_EQ_INT(fs_cn_wrap_clip(huge, 46, 16, lines), 16);
     CHECK(strstr(lines[15], "\xE2\x80\xA6") != NULL);

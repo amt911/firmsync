@@ -275,14 +275,19 @@ int fs_cn_wrap_clip(const char *text, size_t width, int max_lines, char lines[][
     size_t len = strlen(text);
     if (len > FS_CN_CLIP_MAX) {
         len = FS_CN_CLIP_MAX;
+        while (len > 0 && ((unsigned char)text[len] & 0xC0) == 0x80) {
+            len--; /* the clamp never ends inside a character */
+        }
     }
     /* The character boundaries of the kept start; binary search for the longest that fits with "…" (more text never
      * needs fewer lines). 0 bytes kept is tried last: "…" alone may not fit a very narrow width. */
     static const char ell[] = "\xE2\x80\xA6";
-    size_t cuts[FS_CN_CLIP_MAX + 1], nc = 0;
-    for (size_t i = 0; i <= len; i++) {
+    uint16_t cuts[FS_CN_CLIP_MAX + 1];
+    size_t nc = 0;
+    cuts[nc++] = 0; /* nothing kept but "…": tried even for a text that starts with a stray continuation byte */
+    for (size_t i = 1; i <= len; i++) {
         if (i == len || ((unsigned char)text[i] & 0xC0) != 0x80) {
-            cuts[nc++] = i;
+            cuts[nc++] = (uint16_t)i;
         }
     }
     char buf[FS_CN_CLIP_MAX + sizeof(ell)];
