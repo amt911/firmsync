@@ -35,6 +35,7 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 
 1. **`v0.2.3`:** long log lines wrapped on the log page (`fix/log-wrap`). Published.
    **`v0.2.4`:** real Apps status for CIAs installed by other tools, so L installs the missing ones (`fix/app-status`, #23).
+   Published; works on the user's console (user, 2026-12-10: "funciona bien").
 2. **`v0.3.0`:** apps released as a `.zip`, for Nimbus (`docs/superpowers/specs/2026-12-10-zip-apps-design.md`).
 3. **Crisp text:** bundled Noto Sans bitmap fonts drawn 1:1 (`feat/crisp-text`).
 4. **Universal-DB icons:** shown while searching.
