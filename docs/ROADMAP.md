@@ -16,15 +16,29 @@ Milestones from the spec ([`superpowers/specs/2026-12-09-firmsync-design.md`](su
 | 4f | Universal-DB browser: search from the app, add to `apps.ini`, remove, install everything missing | done (#11) | user approval 2026-12-09 ("Me parece bien"); design § 1 in `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`; steps in `docs/TESTING.md` § Apps — Universal-DB browser; real-console test by the user pending |
 | 4g | FirmSync updates itself: checks its own release with the same A press, replaces its `.3dsx` (safe write, `.bak`) or installs its CIA over itself (AM, own title only) | done (#12) | user approval 2026-12-09 ("que se actualice la propia app"); design § 2 in `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`; steps in `docs/TESTING.md` § Autoactualización; real-console test: `v0.1.0` to `v0.2.0` |
 | 5 | Install Luma on the SD through the safe-write function | done (#14) | `X` downloads and installs (`boot.3dsx`, `cacert.pem`, `boot.firm` last) after one confirmation, a second one for older / same version / unparsed tag, refusal for a non-Luma SD `boot.firm`; ready marker in `tmp/`; `.bak` rotation planned by `core/writeplan`; `log.txt` rotation; no CTRNAND write |
-| 6 | Sync Luma **and the GodMode9 payload** to CTRNAND | done (#15; untested on hardware) | user's explicit go for NAND writes 2026-12-10; read-only compare on every check, `Y` copies after a confirmation per file (two if forced), `.tmp` -> verify -> `.bak` rotation (`core/writeplan`) -> rename; whitelist `/boot.firm` and `/rw/luma/*.firm`; steps in `docs/TESTING.md` § Hito 6; **the real-console test is the user's** |
+| 6 | Sync Luma **and the GodMode9 payload** to CTRNAND | done (#15, #20); the user reports the copy works on a console (v0.2.1, 2026-12-10) | user's explicit go for NAND writes 2026-12-10; read-only compare on every check, `Y` copies after a confirmation per file (two if forced), `.tmp` -> verify -> `.bak` rotation (`core/writeplan`) -> rename; whitelist `/boot.firm` and `/rw/luma/*.firm`; steps in `docs/TESTING.md` § Hito 6; **the real-console test is the user's** |
 | 7 | GodMode9: SD payload + `gm9/` folder policy | done (#16) | `L` downloads and installs: `gm9/` files by the spec's table (copy / overwrite when untouched / `<file>.new` + conflict / skip), never a delete, payload last; marker lists the whole release; `state.json` keeps the release hashes; SD only (the CTRNAND copy is 6) |
 | 8 | Polish: configurable paths tested, log, error messages, user README | done (#17) | config -> plan mappings for Luma, CTRNAND and GodMode9 live in core and are tested field by field (`fs_luma_input_from_config`, `fs_cn_paths_from_config`, `fs_gm9_input_from_config`); error strings carry the file, the code (`fs_io_fail`) and the next step, long paths are shortened so the hint survives, `make audit-strings` checks every `FS_TR` pair; refusals and rename failures are logged, the log page shows `log.old.txt` after a rotation; Spanish user README, build notes in `docs/DEVELOPMENT.md`; Azahar scenarios P, Q, R |
 | 9 | *(optional)* citro2d UI; Universal-Updater DB entry | UI done (#3, #5): style "A · Noche", English/Spanish | UDB entry prepared in `docs/universal-db/`; submission is the user's (hand-written PR, hardware test first) |
 
-## Waiting on the user
+## Releases and console feedback (2026-12-10)
 
-- **Releases `v0.1.0` and `v0.2.0`** (published by the agent at the user's request, 2026-12-10; `v0.2.0` carries milestones 5–8):
-  their real-console test, starting with `dry_run`, is the user's (`docs/TESTING.md`). Nothing has run on hardware yet; Azahar
-  covered UI and file flow.
-- **Self-update end to end:** update `v0.1.0` to `v0.2.0` on the console (`docs/TESTING.md` § Autoactualización).
-- **Milestone 6** (NAND writes) is built; its first run on a console is the user's, read-only first (`docs/TESTING.md` § Hito 6).
+The user asked for a release at every step ("en cada paso genera versión"). Each release is published by the agent.
+
+- **`v0.1.0` and `v0.2.0`:** milestones 1–8.
+- **`v0.2.1` (#20):** Y is lit whenever CTRNAND differs from the SD, and a refused copy says why. The user reports that the
+  CTRNAND copy now works on their console.
+- **`v0.2.2` (#21):** CIA installs ask whether the SD title database exists before creating it. On the console, v0.2.1's
+  self-update had stopped at `AM_InitializeExternalTitleDatabase` (`0xC8A0802D`). The fix's console test is the user's.
+
+## Next, in the user's order
+
+1. **`v0.2.3`:** long log lines wrapped on the log page (`fix/log-wrap`). Published.
+   **`v0.2.4`:** real Apps status for CIAs installed by other tools, so L installs the missing ones (`fix/app-status`, #23).
+   Published; works on the user's console (user, 2026-12-10: "funciona bien").
+2. **`v0.3.0`:** apps released as a `.zip`, for Nimbus (`docs/superpowers/specs/2026-12-10-zip-apps-design.md`).
+3. **Crisp text:** bundled Noto Sans bitmap fonts drawn 1:1 (`feat/crisp-text`).
+4. **Universal-DB icons:** shown while searching.
+5. **A non-blocking update check:** the app must not look frozen while it checks (user, 2026-12-10: "al final de todo eso").
+6. **Sharper icons, boxes and logo, with animations** (user, 2026-12-10: "los iconos y recuadros, así como el logo dentro de la
+   app, están demasiado pixelados y no tiene animaciones… para el final"). Needs its own design (brainstorming) first.

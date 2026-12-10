@@ -180,4 +180,13 @@ typedef struct {
 bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
                      fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen);
 
+/* Where the bytes of a planned file come from: a malloc'd buffer of exactly it->size bytes (the caller frees it), or false
+ * with `err` set. fs_extras_apply reads FS_EXTRAS_DIR/<app>/...; a zip app reads the entry of the zip it downloaded. */
+typedef bool (*fs_extras_load_fn)(const fs_extra_item *it, uint8_t **data, size_t *len, fs_lang lang, char *err, size_t errlen, void *ctx);
+
+/* fs_extras_apply with another source of bytes. Every rule is the same: destination re-checked, SD re-read, the bytes must
+ * have the planned SHA-256 (fs_safe_write refuses others), a log line each, stop at the first failure. */
+bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
+                          fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_apply_result *res, char *err, size_t errlen);
+
 #endif

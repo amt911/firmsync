@@ -910,8 +910,32 @@ static void log_not_copied(const char *app_name, const fs_extras_plan *plan, siz
     }
 }
 
+/* The extras of an app: files under FS_EXTRAS_DIR/<app>/. */
+static bool load_extras_file(const fs_extra_item *it, uint8_t **data, size_t *len, fs_lang lang, char *err, size_t errlen, void *ctx)
+{
+    const char *app_name = ctx;
+    char src[EXTRAS_SRC_MAX];
+    if (snprintf(src, sizeof(src), FS_EXTRAS_DIR "/%s/%s", app_name, it->dest + 6) >= (int)sizeof(src)) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "Extras: a path is too long.", "Extras: una ruta es demasiado larga."));
+        return false;
+    }
+    if (!fs_read_file(src, FS_EXTRAS_MAX_FILE_BYTES, data, len) || *len != it->size) {
+        free(*data);
+        *data = NULL;
+        snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s (or it changed).", "Extras: no se pudo leer %s (o cambió)."), src);
+        return false;
+    }
+    return true;
+}
+
 bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
                      fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen)
+{
+    return fs_extras_apply_from(cfg, state, app_name, plan, dry_run, lang, load_extras_file, (void *)app_name, res, err, errlen);
+}
+
+bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
+                          fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_apply_result *res, char *err, size_t errlen)
 {
     memset(res, 0, sizeof(*res));
     res->planned = (unsigned)fs_extras_to_write(plan);
@@ -933,41 +957,24 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
                            : it->action == FS_EXTRA_REPLACE ? FS_TR(lang, "replaced", "reemplazado")
                                                             : FS_TR(lang, "written", "escrito");
         snprintf(res->failed_file, sizeof(res->failed_file), "%s", it->dest);
-        /* The rules once more, right before this write. */
-        fs_extras_dest_result dr = fs_extras_dest_check(cfg, state, it->dest);
-        if (dr != FS_EXTRAS_DEST_OK) {
-            snprintf(err, errlen, FS_TR(lang, "Extras: %s is not allowed (%s).", "Extras: %s no está permitido (%s)."), it->dest, fs_extras_dest_message(dr, lang));
-            res->failed++;
-            log_not_copied(app_name, plan, i, lang);
-            return false;
-        }
-        /* And what is on the SD must still be what the plan saw: never replace bytes it did not plan for. */
-        fs_extras_disk_info dnow = {0}, tnow = {0};
-        if (!fs_extras_disk_state(it->dest, true, &dnow, NULL) || dnow.is_dir ||
-            (it->action == FS_EXTRA_NEW && (!fs_extras_disk_state(it->target, true, &tnow, NULL) || tnow.is_dir))) {
-            snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), it->dest);
-            res->failed++;
-            log_not_copied(app_name, plan, i, lang);
-            return false;
-        }
-        if (fs_extras_state_changed(it, dnow.exists, dnow.sha256, tnow.exists, tnow.sha256)) {
-            snprintf(err, errlen, FS_TR(lang, "Extras: %s changed since the plan; left alone.", "Extras: %s cambió desde el plan; no se toca."), it->dest);
-            res->failed++;
-            log_not_copied(app_name, plan, i, lang);
-            return false;
-        }
-        char src[EXTRAS_SRC_MAX];
-        if (snprintf(src, sizeof(src), FS_EXTRAS_DIR "/%s/%s", app_name, it->dest + 6) >= (int)sizeof(src)) {
-            snprintf(err, errlen, "%s", FS_TR(lang, "Extras: a path is too long.", "Extras: una ruta es demasiado larga."));
+        /* The rules once more, right before this write, and the SD must still be what the plan saw. */
+        fs_extras_dest_result dr = FS_EXTRAS_DEST_OK;
+        fs_extras_pre_result pre = fs_extras_prewrite(cfg, state, it, fs_extras_disk_state, NULL, &dr);
+        if (pre != FS_EXTRAS_PRE_OK) {
+            if (pre == FS_EXTRAS_PRE_FORBIDDEN) {
+                snprintf(err, errlen, FS_TR(lang, "Extras: %s is not allowed (%s).", "Extras: %s no está permitido (%s)."), it->dest, fs_extras_dest_message(dr, lang));
+            } else if (pre == FS_EXTRAS_PRE_UNREADABLE) {
+                snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), it->dest);
+            } else {
+                snprintf(err, errlen, FS_TR(lang, "Extras: %s changed since the plan; left alone.", "Extras: %s cambió desde el plan; no se toca."), it->dest);
+            }
             res->failed++;
             log_not_copied(app_name, plan, i, lang);
             return false;
         }
         uint8_t *data = NULL;
         size_t len = 0;
-        if (!fs_read_file(src, FS_EXTRAS_MAX_FILE_BYTES, &data, &len) || len != it->size) {
-            free(data);
-            snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s (or it changed).", "Extras: no se pudo leer %s (o cambió)."), src);
+        if (!load(it, &data, &len, lang, err, errlen, load_ctx)) {
             res->failed++;
             log_not_copied(app_name, plan, i, lang);
             return false;

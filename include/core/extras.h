@@ -115,10 +115,33 @@ typedef bool (*fs_extras_disk_fn)(const char *path, bool want_hash, fs_extras_di
 fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, const fs_state_t *st, bool fresh, const fs_extras_scan *scan,
                                       fs_extras_disk_fn disk, void *ctx, fs_lang lang, fs_extras_plan *plan);
 
+/* The SHA-256 FirmSync last wrote at `dest` ("sdmc:/..."), or NULL when it has no record. */
+typedef const uint8_t *(*fs_extras_prev_fn)(const char *dest, void *ctx);
+
+/* The same, for a zip app's files: with `prev` set, what happens to a file that is on the SD and differs is decided by
+ * fs_gm9_decide against the recorded hash instead of by `fresh` (unchanged since FirmSync wrote it -> FS_EXTRA_REPLACE,
+ * the safe write keeps the .bak; changed by the user, or there before FirmSync -> FS_EXTRA_NEW). `prev` NULL = the rules
+ * of fs_extras_plan_build. */
+fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_t *st, bool fresh, const fs_extras_scan *scan,
+                                         fs_extras_disk_fn disk, void *ctx, fs_extras_prev_fn prev, void *prev_ctx, fs_lang lang,
+                                         fs_extras_plan *plan);
+
 /* True when the SD no longer matches what the plan saw for `it` (dest, and for a .new also its target): the apply
  * refuses that file and stops, so it never replaces bytes it did not plan for. */
 bool fs_extras_state_changed(const fs_extra_item *it, bool dest_exists, const uint8_t dest_sha[FS_SHA256_SIZE], bool target_exists,
                              const uint8_t target_sha[FS_SHA256_SIZE]);
+
+typedef enum {
+    FS_EXTRAS_PRE_OK = 0,
+    FS_EXTRAS_PRE_FORBIDDEN,  /* the destination rules refuse it (*why says which) */
+    FS_EXTRAS_PRE_UNREADABLE, /* the SD could not be read there, or a folder is where a file goes */
+    FS_EXTRAS_PRE_CHANGED,    /* the SD is not what the plan saw */
+} fs_extras_pre_result;
+
+/* The check made again right before each write of a plan item: fs_extras_dest_check, then the SD (read through `disk`) must
+ * still be what the plan saw (fs_extras_state_changed). One rule for the extras and for zip apps. */
+fs_extras_pre_result fs_extras_prewrite(const fs_config_t *cfg, const fs_state_t *st, const fs_extra_item *it, fs_extras_disk_fn disk, void *ctx,
+                                        fs_extras_dest_result *why);
 
 /* Files that would be written (everything but skips). */
 size_t fs_extras_to_write(const fs_extras_plan *plan);

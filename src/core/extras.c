@@ -1,5 +1,7 @@
 #include "core/extras.h"
 
+#include "core/gm9_policy.h"
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -71,7 +73,7 @@ fs_extras_dest_result fs_extras_dest_check(const fs_config_t *cfg, const fs_stat
         }
     }
     for (size_t a = 0; a < cfg->napps; a++) {
-        if (cfg->apps[a].format != FS_APP_FMT_CIA && fs_path_same(dest, cfg->apps[a].path)) {
+        if (cfg->apps[a].format != FS_APP_FMT_CIA && cfg->apps[a].format != FS_APP_FMT_ZIP && fs_path_same(dest, cfg->apps[a].path)) {
             return FS_EXTRAS_DEST_APP_PATH;
         }
     }
@@ -220,6 +222,13 @@ static fs_extras_result probe_target(const char *target, const char *rel, fs_ext
 fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, const fs_state_t *st, bool fresh, const fs_extras_scan *scan, fs_extras_disk_fn disk,
                                       void *ctx, fs_lang lang, fs_extras_plan *plan)
 {
+    return fs_extras_plan_build_ex(cfg, st, fresh, scan, disk, ctx, NULL, NULL, lang, plan);
+}
+
+fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_t *st, bool fresh, const fs_extras_scan *scan,
+                                         fs_extras_disk_fn disk, void *ctx, fs_extras_prev_fn prev, void *prev_ctx, fs_lang lang,
+                                         fs_extras_plan *plan)
+{
     memset(plan, 0, sizeof(*plan));
     char shortmsg[sizeof(plan->error)];
     if (scan->odd_entry[0] != '\0') {
@@ -345,7 +354,26 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, const fs_state_t *
         memcpy(it->dest_sha, dinfo.sha256, FS_SHA256_SIZE);
 
         bool in_gm9 = fs_path_inside(it->dest, folder);
-        if (!dinfo.exists) {
+        if (prev != NULL) {
+            /* a zip app: the gm9/ policy, keyed on the hash FirmSync wrote here last time */
+            fs_gm9_file_t g = {dinfo.exists, {0}, prev(it->dest, prev_ctx), {0}};
+            memcpy(g.sd_hash, dinfo.sha256, FS_SHA256_SIZE);
+            memcpy(g.new_hash, it->sha256, FS_SHA256_SIZE);
+            switch (fs_gm9_decide(&g)) {
+            case FS_GM9_COPY:
+                it->action = FS_EXTRA_WRITE;
+                break;
+            case FS_GM9_SKIP:
+                it->action = FS_EXTRA_SKIP;
+                break;
+            case FS_GM9_OVERWRITE:
+                it->action = FS_EXTRA_REPLACE;
+                break;
+            case FS_GM9_WRITE_NEW:
+                it->action = FS_EXTRA_NEW;
+                break;
+            }
+        } else if (!dinfo.exists) {
             it->action = FS_EXTRA_WRITE;
         } else if (memcmp(dinfo.sha256, it->sha256, FS_SHA256_SIZE) == 0) {
             it->action = FS_EXTRA_SKIP;
@@ -367,6 +395,11 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, const fs_state_t *
             }
             memcpy(it->target, it->dest, strlen(it->dest) + 1);
             memcpy(it->target + strlen(it->dest), ".new", 5);
+            fs_extras_dest_result tr = fs_extras_dest_check(cfg, st, it->target); /* the .new file is a write of its own */
+            if (tr != FS_EXTRAS_DEST_OK) {
+                msgf(shortmsg, sizeof(shortmsg), FS_TR(lang, "Extras: %s.new not allowed; none copied.", "Extras: %s.new no permitido; no se copia nada."), rel);
+                return refuse(plan, FS_EXTRAS_FORBIDDEN, shortmsg, fs_extras_dest_message(tr, lang));
+            }
             fs_extras_disk_info tinfo;
             r = probe_target(it->target, rel, disk, ctx, lang, plan, &tinfo);
             if (r != FS_EXTRAS_OK) {
@@ -411,6 +444,28 @@ fs_extras_result fs_extras_plan_build(const fs_config_t *cfg, const fs_state_t *
         }
     }
     return FS_EXTRAS_OK;
+}
+
+fs_extras_pre_result fs_extras_prewrite(const fs_config_t *cfg, const fs_state_t *st, const fs_extra_item *it, fs_extras_disk_fn disk, void *ctx,
+                                        fs_extras_dest_result *why)
+{
+    *why = fs_extras_dest_check(cfg, st, it->dest);
+    if (*why == FS_EXTRAS_DEST_OK && it->action == FS_EXTRA_NEW) {
+        *why = fs_extras_dest_check(cfg, st, it->target);
+    }
+    if (*why != FS_EXTRAS_DEST_OK) {
+        return FS_EXTRAS_PRE_FORBIDDEN;
+    }
+    fs_extras_disk_info dnow, tnow;
+    memset(&dnow, 0, sizeof(dnow));
+    memset(&tnow, 0, sizeof(tnow));
+    if (!disk(it->dest, true, &dnow, ctx) || dnow.is_dir || (it->action == FS_EXTRA_NEW && (!disk(it->target, true, &tnow, ctx) || tnow.is_dir))) {
+        return FS_EXTRAS_PRE_UNREADABLE;
+    }
+    if (fs_extras_state_changed(it, dnow.exists, dnow.sha256, tnow.exists, tnow.sha256)) {
+        return FS_EXTRAS_PRE_CHANGED;
+    }
+    return FS_EXTRAS_PRE_OK;
 }
 
 bool fs_extras_state_changed(const fs_extra_item *it, bool dest_exists, const uint8_t dest_sha[FS_SHA256_SIZE], bool target_exists,

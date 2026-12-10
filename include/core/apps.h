@@ -69,6 +69,36 @@ uint64_t fs_cia_status_title(const fs_cia_record_t *rec, const fs_release_t *lat
 fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_release_t *latest,
                                const fs_cia_head *head, const fs_am_title *am, const char **installed_tag);
 
+/* What FirmSync knows about the installed copy of a zip app (format = zip), read from state.json, AM and the SD. */
+typedef struct {
+    const fs_cia_record_t *cia; /* this section's CIA record (fs_state_find_cia_for), NULL for none */
+    const fs_am_title *am;      /* AM's answer for that record's title ID (ignored without a record) */
+    size_t nfiles;              /* how many files state.json records for this section */
+    bool files_intact;          /* every one of them still has the hash FirmSync recorded */
+    const char *files_tag;      /* the release those records came from ("" or NULL for none) */
+    const char *files_updated;  /* Universal-DB: its `updated` ("" or NULL for none) */
+} fs_zip_installed;
+
+/* Status of a zip app: its CIA record when it has one (AM's answer and the recorded tag, as fs_cia_status_of); else the
+ * recorded files, while every one still has its hash (a changed file: version unknown); else not installed. */
+fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed *in, const fs_release_t *latest,
+                               const char **installed_tag);
+
+/* Which other section already installed the CIA with this title ID? Returns its index in cfg->apps, or -1 for none. A CIA
+ * whose title ID another section installed would replace that app (two files of one release, like ftpd.cia and
+ * ftpd-classic.cia, are one title), so the caller refuses before AM is called. A record without a recorded file (state.json from before this) belongs to the first section of its repo that installs a CIA, the one that existed then (new sections are appended). */
+/* How many sections of apps.ini on `repo` (without case) install a CIA: format cia, both or zip. */
+size_t fs_apps_cia_sections(const fs_config_t *cfg, const char *repo);
+
+int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id);
+
+/* "Several matching files" (FS_GH_MANY_ASSETS): ask the user when there is a screen to ask on, otherwise skip the app
+ * and say so. Never choose one. */
+typedef enum { FS_PICK_NONE = 0, FS_PICK_ASK, FS_PICK_SKIP } fs_pick_action;
+fs_pick_action fs_pick_decide(fs_github_result r, bool can_ask);
+/* The app's error line while its file is not chosen yet. */
+const char *fs_pick_needed_message(fs_lang lang);
+
 /* One format of an app (.3dsx or .cia): `present` = the app's format wants it and the release has it. */
 typedef struct {
     bool present;
