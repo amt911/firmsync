@@ -1,5 +1,6 @@
 #include "core/selfupdate.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static char lower(char c)
@@ -24,9 +25,14 @@ const char *fs_self_asset_name(bool as_cia)
     return as_cia ? FS_SELF_ASSET_CIA : FS_SELF_ASSET_3DSX;
 }
 
-/* https://github.com/<repo>/releases/download/ : the one place a release file of this repository lives. */
-static bool url_is_repo_download(const char *url, const char *repo)
+/* https://github.com/<repo>/releases/download/<tag>/<asset> and nothing else: one tag segment, then the exact asset name at
+ * the very end. No "..", "%", "?", "#", "\\", control or blank characters, no extra "/". (Redirects after this first hop
+ * may go to another https host: the digest and the size are what bind the bytes.) */
+bool fs_self_url_ok(const char *url, const char *repo, const char *asset)
 {
+    if (url == NULL || repo == NULL || asset == NULL) {
+        return false;
+    }
     static const char host[] = "https://github.com/";
     static const char tail[] = "/releases/download/";
     const char *parts[3] = {host, repo, tail};
@@ -36,6 +42,20 @@ static bool url_is_repo_download(const char *url, const char *repo)
                 return false;
             }
         }
+    }
+    const char *slash = strchr(url, '/');
+    if (slash == NULL || slash == url || strcmp(slash + 1, asset) != 0) {
+        return false;
+    }
+    for (const char *p = url; *p != '\0'; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c <= 0x20 || c >= 0x7f || c == '%' || c == '?' || c == '#' || c == '\\') {
+            return false;
+        }
+    }
+    size_t taglen = (size_t)(slash - url);
+    if ((taglen == 1 && url[0] == '.') || strstr(url, "..") != NULL || strchr(slash + 1, '/') != NULL) {
+        return false;
     }
     return true;
 }
@@ -71,10 +91,6 @@ void fs_self_decide(const char *running, bool as_cia, const char *repo, const ch
         finish(out, FS_SELF_DEV, FS_SELF_WHY_NONE);
         return;
     }
-    if (rel.prerelease) {
-        finish(out, FS_SELF_REFUSED, FS_SELF_WHY_PRERELEASE);
-        return;
-    }
     fs_version_t mine;
     if (!rel.version_known || !fs_version_parse(running, &mine)) {
         finish(out, FS_SELF_REFUSED, FS_SELF_WHY_TAG);
@@ -84,11 +100,15 @@ void fs_self_decide(const char *running, bool as_cia, const char *repo, const ch
         finish(out, FS_SELF_UP_TO_DATE, FS_SELF_WHY_NONE);
         return;
     }
+    if (rel.prerelease) { /* only a newer one matters, so an older prerelease never reaches this */
+        finish(out, FS_SELF_REFUSED, FS_SELF_WHY_PRERELEASE);
+        return;
+    }
     switch (r) {
     case FS_GH_OK:
         break;
     case FS_GH_NO_ASSET:
-        finish(out, FS_SELF_REFUSED, FS_SELF_WHY_NO_ASSET);
+        finish(out, FS_SELF_PUBLISHING, FS_SELF_WHY_NO_ASSET);
         return;
     case FS_GH_MANY_ASSETS:
         finish(out, FS_SELF_REFUSED, FS_SELF_WHY_MANY_ASSETS);
@@ -105,7 +125,7 @@ void fs_self_decide(const char *running, bool as_cia, const char *repo, const ch
         finish(out, FS_SELF_REFUSED, FS_SELF_WHY_NO_DIGEST);
         return;
     }
-    if (repo == NULL || !url_is_repo_download(rel.asset_url, repo)) {
+    if (repo == NULL || !fs_self_url_ok(rel.asset_url, repo, fs_self_asset_name(as_cia))) {
         finish(out, FS_SELF_REFUSED, FS_SELF_WHY_BAD_URL);
         return;
     }
@@ -145,4 +165,114 @@ uint64_t fs_self_title_id(uint32_t unique_id)
 fs_cia_refusal fs_self_cia_check(uint64_t title_id, uint32_t self_unique_id)
 {
     return fs_cia_title_check(title_id, self_unique_id, true);
+}
+
+fs_self_verify_result fs_self_verify_digest(uint64_t len, const uint8_t sha256[FS_SHA256_SIZE], const fs_release_t *rel)
+{
+    if (!rel->has_size || len != (uint64_t)rel->asset_size) {
+        return FS_SELF_VERIFY_SIZE;
+    }
+    if (!rel->has_digest || memcmp(sha256, rel->asset_sha256, FS_SHA256_SIZE) != 0) {
+        return FS_SELF_VERIFY_DIGEST;
+    }
+    return FS_SELF_VERIFY_OK;
+}
+
+fs_self_verify_result fs_self_verify_buffer(const uint8_t *data, size_t len, const fs_release_t *rel)
+{
+    uint8_t d[FS_SHA256_SIZE];
+    fs_sha256(data, len, d);
+    return fs_self_verify_digest(len, d, rel);
+}
+
+const char *fs_self_verify_message(fs_self_verify_result r, fs_lang lang)
+{
+    switch (r) {
+    case FS_SELF_VERIFY_SIZE:
+        return FS_TR(lang, "the downloaded size does not match GitHub's.", "el tamaño descargado no coincide con el de GitHub.");
+    case FS_SELF_VERIFY_DIGEST:
+        return FS_TR(lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub.");
+    case FS_SELF_VERIFY_OK:
+    default:
+        return "";
+    }
+}
+
+size_t fs_self_download_cap(const fs_release_t *rel)
+{
+    size_t generic = fs_asset_size_cap(rel->asset_name);
+    return rel->has_size && rel->asset_size < generic ? (size_t)rel->asset_size : generic;
+}
+
+bool fs_self_normalize_argv0(const char *argv0, char *out, size_t cap)
+{
+    static const char prefix[] = "sdmc:/";
+    if (cap > 0) {
+        out[0] = '\0';
+    }
+    if (argv0 == NULL || strlen(argv0) >= cap) {
+        return false;
+    }
+    for (size_t i = 0; prefix[i] != '\0'; i++) {
+        if (lower(argv0[i]) != prefix[i]) {
+            return false;
+        }
+    }
+    memcpy(out, "sdmc:", 5);
+    strcpy(out + 5, argv0 + 5);
+    return true;
+}
+
+fs_self_mode fs_self_pick_mode(bool have_title, uint64_t title_id, uint32_t self_unique_id, const char *norm_argv0)
+{
+    if (have_title && title_id == fs_self_title_id(self_unique_id)) {
+        return FS_SELF_MODE_CIA;
+    }
+    if (norm_argv0 != NULL && fs_path_has_suffix(norm_argv0, ".3dsx")) {
+        return FS_SELF_MODE_3DSX;
+    }
+    return FS_SELF_MODE_NONE;
+}
+
+const char *fs_self_no_mode_message(fs_lang lang)
+{
+    return FS_TR(lang, "FirmSync could not tell how it was installed (not its own CIA, and no .3dsx path from the launcher)",
+                 "FirmSync no pudo saber cómo se instaló (no es su propio CIA y el lanzador no dio ruta de .3dsx)");
+}
+
+static void plan_off(fs_self_plan *p, const char *why)
+{
+    p->enabled = false;
+    snprintf(p->off, sizeof(p->off), "%s", why);
+}
+
+void fs_self_plan_make(fs_self_plan *p, const char *repo, bool have_title, uint64_t title_id, uint32_t self_unique_id, const char *argv0, const fs_config_t *cfg, fs_lang lang)
+{
+    memset(p, 0, sizeof(*p));
+    char norm[FS_PATH_MAX];
+    if (!fs_self_normalize_argv0(argv0, norm, sizeof(norm))) {
+        norm[0] = '\0';
+    }
+    p->mode = fs_self_pick_mode(have_title, title_id, self_unique_id, norm);
+    if (!fs_github_repo_valid(repo)) {
+        plan_off(p, FS_TR(lang, "this build's update repository is not valid", "el repositorio de actualización de esta compilación no es válido"));
+        return;
+    }
+    if (p->mode == FS_SELF_MODE_NONE) {
+        plan_off(p, fs_self_no_mode_message(lang));
+        return;
+    }
+    if (p->mode == FS_SELF_MODE_3DSX) {
+        fs_config_error_t e = {0, ""};
+        if (cfg == NULL) {
+            plan_off(p, FS_TR(lang, "config.ini did not load", "config.ini no se cargó"));
+            return;
+        }
+        if (!fs_config_check_self_destination(cfg, norm, lang, &e)) {
+            plan_off(p, e.message);
+            return;
+        }
+        snprintf(p->dest, sizeof(p->dest), "%s", norm);
+    }
+    p->enabled = true;
 }
