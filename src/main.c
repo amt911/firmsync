@@ -223,6 +223,7 @@ typedef struct {
     fs_ui_model model;
     char sd[2][24];
     char running[24];
+    char ctrnand[2][64]; /* the CTRNAND line of each card (milestone 6) */
     char source_label[FS_UI_MAX_APPS][24]; /* "GitHub 3DSX+CIA" per app row */
     char label[64];
     const char *busy_msg; /* shown instead of app->message while an operation runs */
@@ -294,7 +295,13 @@ static void build_model(session *s)
         vc->latest_version_known = c->latest.version_known;
         vc->error = c->error;
         vc->folder_files = -1;
+        bool cn_ok = false;
+        if (fs_app_cn_note(app, i, s->ctrnand[i], sizeof(s->ctrnand[i]), &cn_ok)) {
+            vc->ctrnand = s->ctrnand[i];
+            vc->ctrnand_ok = cn_ok;
+        }
     }
+    v->sync_offered = fs_app_cn_offered(app);
     s->running[0] = '\0';
     if (app->luma_running) {
         fs_version_format(&app->running, s->running, sizeof(s->running));
@@ -439,7 +446,21 @@ static void ui_check(session *s)
 {
     begin_busy(s, FS_TR(s->app->lang, "Checking…", "Comprobando…"), -1);
     fs_app_check(s->app);
+    fs_app_cn_check(s->app); /* read-only look at CTRNAND for the card lines */
     end_busy(s);
+}
+
+/* Y on the Firmware page: copy the SD files to CTRNAND (src/app_ctrnand.c asks through this). */
+static bool cn_ask(void *vs, const char *title, const char *const *lines, int n, bool danger)
+{
+    session *s = vs;
+    build_model(s);
+    return fs_ui_confirm(s->ui, &s->model, title, lines, n, danger);
+}
+
+static void ui_sync_ctrnand(session *s)
+{
+    fs_app_cn_sync(s->app, cn_ask, s); /* checks again, asks per file, writes, and says the result in the app message */
 }
 
 static void ui_download(session *s, int i)
@@ -973,6 +994,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
                (unsigned long)rc);
     }
     sys_refresh(&s);
+    fs_app_cn_check(app); /* read-only: the cards say how CTRNAND compares with the SD from the start */
 #ifdef FIRMSYNC_START_PAGE /* screenshots: open on that page (make CFLAGS_EXTRA="-DFIRMSYNC_START_PAGE=1") */
     s.page = FIRMSYNC_START_PAGE;
 #endif
@@ -1056,11 +1078,13 @@ static void run_ui(fs_ui *ui, fs_app *app)
             }
             discard_input();
             break;
-        case FS_UI_ACT_SYNC_CTRNAND: /* Apps page, switch on: Y searches Universal-DB (disabled on the Firmware page until milestone 6) */
+        case FS_UI_ACT_SYNC_CTRNAND: /* Apps page, switch on: Y searches Universal-DB; Firmware page: Y copies the SD files to CTRNAND */
             if (s.page == 1) {
                 ui_search(&s);
-                discard_input();
+            } else {
+                ui_sync_ctrnand(&s);
             }
+            discard_input();
             break;
         case FS_UI_ACT_TOGGLE_BROWSER:
             ui_toggle_browser(&s);

@@ -245,6 +245,48 @@ static void test_actions(void)
     CHECK_EQ_INT(build(&v).action_enabled[FS_UI_ACT_SYNC_CTRNAND], 0);
 }
 
+/* ---- CTRNAND line and the Y action (milestone 6) ---- */
+static void test_ctrnand_note_and_sync_action(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.cards[0].note, ""); /* nothing read yet: no line */
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_SYNC_CTRNAND], 0);
+
+    v.comps[0].ctrnand = "CTRNAND: same as SD";
+    v.comps[0].ctrnand_ok = true;
+    v.comps[1].ctrnand = "CTRNAND: differs from SD";
+    v.comps[1].ctrnand_ok = false;
+    v.comps[1].status = FS_UV_DOWNLOADED; /* the pill says downloaded; the line is the CTRNAND one */
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].note, "CTRNAND: same as SD");
+    CHECK_EQ_INT(m.cards[0].note_ok, 1);
+    CHECK_EQ_STR(m.cards[1].note, "CTRNAND: differs from SD");
+    CHECK_EQ_INT(m.cards[1].note_ok, 0);
+
+    v.comps[0].status = FS_UV_ERROR; /* an error wins over the CTRNAND line */
+    v.comps[0].error = "no network";
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[0].note, "no network");
+
+    v.comps[1].enabled = false; /* a disabled component shows no line */
+    m = build(&v);
+    CHECK_EQ_STR(m.cards[1].note, "");
+
+    v = base(FS_LANG_EN);
+    v.sync_offered = true;
+    m = build(&v);
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_SYNC_CTRNAND], 1);
+    v.busy = true;
+    m = build(&v);
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_SYNC_CTRNAND], 0);
+    v.busy = false;
+    v.page = 1; /* on the Apps page Y is the Universal-DB search, whatever the sync says */
+    v.browser_on = false;
+    m = build(&v);
+    CHECK_EQ_INT(m.action_enabled[FS_UI_ACT_SYNC_CTRNAND], 0);
+}
+
 static void test_footer(void)
 {
     fs_ui_view v = base(FS_LANG_EN);
@@ -1173,6 +1215,7 @@ int main(void)
     test_disabled_component_fields();
     test_notes();
     test_actions();
+    test_ctrnand_note_and_sync_action();
     test_footer();
     test_header_and_passthrough();
     test_progress();

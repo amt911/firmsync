@@ -91,10 +91,13 @@ static void fill_card(fs_ui_card *card, const fs_uv_comp *c, fs_lang lang, const
         set_field(&card->fields[2], FS_TR(lang, "Folder gm9/", "Carpeta gm9/"), files);
     }
 
-    /* The note stays empty until milestone 6 has a real CTRNAND comparison to show. */
+    /* An error comes first; otherwise the CTRNAND comparison (the status pill already says "downloaded"). */
     if (on && c->status == FS_UV_ERROR) {
         PUT(card->note, has(c->error) ? c->error : FS_TR(lang, "Error", "Error"));
         card->note_ok = false;
+    } else if (on && has(c->ctrnand)) {
+        PUT(card->note, c->ctrnand);
+        card->note_ok = c->ctrnand_ok;
     } else if (on && c->status == FS_UV_DOWNLOADED) {
         PUT(card->note, FS_TR(lang, "Downloaded and verified in tmp/", "Descargado y verificado en tmp/"));
         card->note_ok = true;
@@ -555,7 +558,9 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
             m->action_enabled[FS_UI_ACT_UPDATE_GM9] = v->comps[1].enabled && v->comps[1].status == FS_UV_UPDATE;
         }
     }
-    /* FS_UI_ACT_SYNC_CTRNAND stays false until milestone 6. */
+    if (m->page == 0 && !v->busy) {
+        m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = v->sync_offered; /* Y: copy SD to CTRNAND */
+    }
     fill_app_rows(m, v); /* the rows are always filled; on the Apps page X is the install button */
     if (m->page == 0)
         m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = !v->busy && v->comps[0].enabled && v->comps[0].status == FS_UV_UPDATE;

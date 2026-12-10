@@ -88,6 +88,11 @@ ROWS = [
     # --- config.c component mapping ---
     ("config-comp-luma", "config: Luma's key uses Luma's rule", "src/core/config.c", "fs_cn_comp cn_comp = (k->rules & R_BOOT_FIRM) ? FS_CN_LUMA : FS_CN_GM9;", "fs_cn_comp cn_comp = FS_CN_GM9;", "test-config"),
     ("config-comp-gm9", "config: the payload key uses GodMode9's rule", "src/core/config.c", "fs_cn_comp cn_comp = (k->rules & R_BOOT_FIRM) ? FS_CN_LUMA : FS_CN_GM9;", "fs_cn_comp cn_comp = FS_CN_LUMA;", "test-config"),
+    # --- the cards and the Y action (core/ui_view.c) ---
+    ("view-note", "the card shows the CTRNAND line", "src/core/ui_view.c", "    } else if (on && has(c->ctrnand)) {", "    } else if (false) {", "test-ui_view"),
+    ("view-err-first", "an error note wins over the CTRNAND line", "src/core/ui_view.c", "    if (on && c->status == FS_UV_ERROR) {\n        PUT(card->note, has(c->error)", "    if (false) {\n        PUT(card->note, has(c->error)", "test-ui_view"),
+    ("view-sync-offered", "Y is enabled only when a file is offered", "src/core/ui_view.c", "m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = v->sync_offered;", "m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = true;", "test-ui_view"),
+    ("view-sync-busy", "Y is off while an operation runs", "src/core/ui_view.c", "    if (m->page == 0 && !v->busy) {\n        m->action_enabled[FS_UI_ACT_SYNC_CTRNAND]", "    if (m->page == 0) {\n        m->action_enabled[FS_UI_ACT_SYNC_CTRNAND]", "test-ui_view"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---
