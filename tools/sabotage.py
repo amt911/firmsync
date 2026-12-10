@@ -123,6 +123,12 @@ ROWS = [
     ("msg-show-once", "a long error is shown once per message, not on every action", "src/core/msgfmt.c", "&& seq != shown_seq;", "&& (seq != shown_seq || seq == shown_seq);", "test-msgfmt"),
     ("audit-count", "an FS_TR call the parser cannot read fails the audit", "src/zip_reader.c", '"El zip no se puede abrir (libarchive %d: %s)."', 'es_text', "audit-strings"),
     ("audit-lone-pct", "a lone % in a message fails the audit", "src/zip_reader.c", "La descarga puede estar dañada", "La descarga 100 % dañada", "audit-strings"),
+    ("msg-log-hint", "the STOPPED text points to log.txt for the full paths", "src/core/msgfmt.c", " Old file: %s. Full paths: log.txt.\"", " Old file: %s.\"", "test-msgfmt"),
+    ("msg-log-full", "the STOPPED log line carries the full path first", "src/core/msgfmt.c", "ERROR: restoring %s failed;", "ERROR: restoring failed;", "test-msgfmt"),
+    ("msg-stopped-raw", "a STOPPED text is shown as it is, not wrapped again", "src/core/msgfmt.c", 'strncmp(why, "STOPPED:", 8) == 0 ||', 'false ||', "test-msgfmt"),
+    ("msg-same-form", "path and path.tmp are shown in one shortened form", "src/core/msgfmt.c", "strlen(path + bl) <= 8", "strlen(path + bl) <= 0", "test-msgfmt"),
+    ("msg-utf8-head", "a shortened path is not cut inside a UTF-8 character", "src/core/msgfmt.c", "while (head > 0 && IS_CONT(path[head])) {", "while (0) {", "test-msgfmt"),
+    ("msg-tiny-cap", "a tiny buffer gets just the dots", "src/core/msgfmt.c", "if (cap < 16) {", "if (cap < 1) {", "test-msgfmt"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

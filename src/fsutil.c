@@ -345,7 +345,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
             /* The file is MISSING and the user must act: the verified new file stays as .tmp, the old one is .bak. */
             keep_tmp = true;
             fs_msg_stopped(req->lang, req->path, tmp, bak, err, errlen); /* the full paths are in the log line below */
-            fs_log(FS_TR(req->lang, "ERROR: restoring %s failed; the original is %s, the verified new file %s", "ERROR: no se pudo restaurar %s; el original es %s y el nuevo verificado %s"), req->path, bak, tmp);
+            fs_log(fs_msg_stopped_log_fmt(req->lang), req->path, bak, tmp); /* all three paths in full: the screen shows them shortened */
         } else {
             if (wr.status == FS_WS_OLD_BAK_LOST) {
                 fs_log(FS_TR(req->lang, "ERROR: the previous backup stays as %s", "ERROR: la copia anterior queda como %s"), old_bak);

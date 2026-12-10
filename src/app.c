@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "core/msgfmt.h"
 #include "core/appslist.h"
 #include "core/content.h"
 #include "core/extras.h"
@@ -58,7 +59,7 @@ static void load_config(fs_app *app)
     if (!fs_file_exists(FS_CONFIG_PATH)) {
         char buf[2048];
         size_t n = fs_config_default_text(buf, sizeof(buf));
-        char err[384] = "";
+        char err[FS_MSG_MAX] = "";
         fs_write_req req = {FS_CONFIG_PATH, (const uint8_t *)buf, n, FS_KIND_FILE, NULL, false, app->lang};
         if (n >= sizeof(buf) || !fs_safe_write(&req, err, sizeof(err))) {
             snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not create %s: %s", "No se pudo crear %s: %s"),
@@ -138,7 +139,7 @@ static void load_state(fs_app *app)
     } else {
         memcpy(json, text, len);
         json[len] = '\0';
-        char err[384] = "";
+        char err[FS_MSG_MAX] = "";
         if (fs_state_parse(json, app->lang, &app->state, err, sizeof(err))) {
             app->state_ok = true;
         } else {
@@ -178,7 +179,7 @@ void fs_app_init(fs_app *app)
     read_sd_versions(app);
     load_apps(app);
     load_state(app);
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     app->net_ready = fs_net_init(app->lang, err, sizeof(err));
     if (!app->net_ready) {
         say(app, true, "%s", err);
@@ -624,7 +625,7 @@ static bool fail(fs_app *app, fs_comp *c, const char *what)
 bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
 {
     fs_comp *c = &app->comps[i];
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     if (!c->checked) {
         return fail(app, c, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
     }
@@ -795,7 +796,7 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         if (fs_read_file(tp, FS_ARCHIVE_MAX_FILE, &td, &tl) && tl > 0) {
             td[tl - 1] ^= 0xFF;
             fs_write_req treq = {tp, td, tl, FS_KIND_FILE, NULL, false, app->lang};
-            char terr[384];
+            char terr[160];
             fs_safe_write(&treq, terr, sizeof(terr));
             fs_log("TEST BUILD: tampered with %s after the unpack", tp);
         }
@@ -889,7 +890,7 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
         }
         memcpy(z, mtext, mlen);
         z[mlen] = '\0';
-        char err[384] = "";
+        char err[FS_MSG_MAX] = "";
         if (fs_marker_parse(z, app->lang, &job->marker, err, sizeof(err))) {
             in.marker = &job->marker;
         } else {
@@ -946,7 +947,7 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
         return luma_fail(app, fs_luma_verdict_message(p->verdict, app->lang));
     }
     unsigned total = (unsigned)fs_luma_plan_writes(p), done = 0;
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     size_t failed_at = 0; /* index of the step that stopped the install */
     for (size_t i = 0; i < p->n; i++) {
         const fs_luma_step *s = &p->steps[i];
@@ -965,9 +966,9 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
             goto stopped;
         }
         fs_write_req req = {s->dest, job->data[s->file], job->len[s->file], s->kind, s->new_sha256, app->cfg.dry_run, app->lang};
-        char werr[384] = "";
+        char werr[FS_MSG_MAX] = "";
         if (!fs_safe_write(&req, werr, sizeof(werr))) {
-            snprintf(err, sizeof(err), "%s: %s", s->dest, werr);
+            fs_msg_write_failed(s->dest, werr, err, sizeof(err)); /* the STOPPED text names its path: shown as it is */
             goto stopped;
         }
         done++;
@@ -982,7 +983,7 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
         return true;
     }
     /* state.json: the tag and every file's hash (the skipped, identical ones too). */
-    char serr[384] = "";
+    char serr[160] = "";
     bool recorded = fs_luma_record_state(&app->state, c->latest.tag, p, p->n) && save_state(app, serr, sizeof(serr));
     if (!recorded) {
         fs_log(FS_TR(app->lang, "WARNING: state.json was not updated: %s", "AVISO: state.json no se actualizó: %s"), serr[0] ? serr : "?");
@@ -996,7 +997,7 @@ stopped:
     /* What is on the SD now (the steps before the failed one, skipped identical ones included) goes to state.json and the log,
      * so the next run and the user can see the half-done state. */
     if (!app->cfg.dry_run && failed_at > 0) {
-        char serr[384] = "";
+        char serr[160] = "";
         bool rec = fs_luma_record_state(&app->state, c->latest.tag, p, failed_at) && save_state(app, serr, sizeof(serr));
         fs_log(FS_TR(app->lang, "Luma3DS: partial state, %u of %u files written (%s)", "Luma3DS: estado parcial, %u de %u archivos escritos (%s)"), done, total,
                rec ? FS_TR(app->lang, "recorded in state.json", "anotado en state.json") : FS_TR(app->lang, "state.json not updated", "state.json sin actualizar"));
@@ -1082,7 +1083,7 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
         }
         memcpy(z, mtext, mlen);
         z[mlen] = '\0';
-        char err[160] = "";
+        char err[FS_MSG_MAX] = "";
         if (fs_marker_parse(z, app->lang, &job->marker, err, sizeof(err))) {
             in.marker = &job->marker;
         } else {
@@ -1218,7 +1219,7 @@ bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
     dir_safe(c->latest.tag, tag, sizeof(tag));
     snprintf(dir, sizeof(dir), FS_TMP_DIR "/gm9-%s", tag);
     unsigned total = (unsigned)fs_gm9_plan_writes(p), done = 0;
-    char err[760] = "", msg[900];
+    char err[FS_MSG_MAX] = "", msg[FS_MSG_MAX];
     size_t failed_at = 0; /* index of the step that stopped the install */
     for (size_t i = 0; i < p->n; i++) {
         const fs_gm9_step *s = &p->steps[i];
@@ -1264,11 +1265,11 @@ bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
             bytes = own;
         }
         fs_write_req req = {s->dest, bytes, blen, s->is_payload ? FS_KIND_FIRM : FS_KIND_FILE, s->new_sha256, app->cfg.dry_run, app->lang};
-        char werr[300] = "";
+        char werr[FS_MSG_MAX] = "";
         bool wrote = fs_safe_write(&req, werr, sizeof(werr));
         free(own);
         if (!wrote) {
-            snprintf(err, sizeof(err), "%s: %s", s->dest, werr);
+            fs_msg_write_failed(s->dest, werr, err, sizeof(err)); /* the STOPPED text names its path: shown as it is */
             goto stopped;
         }
         done++;
@@ -1311,7 +1312,7 @@ static part_result install_3dsx(fs_app *app, int i, fs_net_progress progress, vo
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     *recorded = true;
 
     fs_config_error_t derr = {0, ""};
@@ -1451,7 +1452,7 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
     const fs_release_t *cr = &rt->latest_cia;
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     fs_app_cia_discard(app, i);
     if (!rt->has_cia || !rt->checked) {
         return app_fail(app, e, FS_TR(app->lang, "there is no CIA to install.", "no hay ningún CIA que instalar."));
@@ -1529,7 +1530,7 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     *recorded = true;
     /* an app is never a self-update; the whole-file digest is checked when its source published one */
     fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false, rt->latest.has_digest ? rt->latest.asset_sha256 : NULL};
@@ -1548,7 +1549,7 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
         snprintf(rt->cia_kept_tag, sizeof(rt->cia_kept_tag), "%s", kept);
         rt->cia_needs_reinstall = false;
         rt->part_cia.status = FS_APP_NOT_INSTALLED;
-        char msg[420];
+        char msg[FS_MSG_MAX];
         snprintf(msg, sizeof(msg), FS_TR(app->lang, "the old copy was removed and the install failed (%s). Press X again to retry from the kept file.",
                                          "se quitó la copia anterior y la instalación falló (%s). Pulsa X otra vez para reintentar desde el archivo guardado."), err);
         fs_log("%s: %s", e->name, msg);
@@ -1636,7 +1637,7 @@ static bool apply_extras(fs_app *app, int i, bool fresh, char *notes, size_t cap
     static fs_extras_plan plan;
     const fs_app_entry_t *e = &app->cfg.apps[i];
     int state = 0;
-    char err[384];
+    char err[FS_MSG_MAX];
     plan_extras_for(app, i, fresh, &scan, &plan, &state, err, sizeof(err));
     size_t n = strlen(notes);
     const char *sep = n > 0 ? "; " : "";
@@ -1799,7 +1800,7 @@ void fs_app_set_language(fs_app *app, fs_lang lang)
     uint8_t *text = NULL;
     size_t len = 0;
     char *out = NULL;
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     bool saved = false;
     if (fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
         size_t need = fs_config_set_language((const char *)text, len, lang, NULL, 0);
@@ -1844,7 +1845,7 @@ bool fs_app_set_browser(fs_app *app, bool on)
     uint8_t *text = NULL;
     size_t len = 0;
     char *out = NULL;
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     fs_io_fail why;
     bool saved = false;
     fs_config_t *check = malloc(sizeof(*check)); /* the parse-before-write copy: 64 apps do not fit on the stack */
@@ -1895,7 +1896,7 @@ const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx
         return NULL;
     }
     fs_source_t src = {FS_SRC_UDB, ""};
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     if (!fetch_udb(app, &src, "Universal-DB", progress, ctx, err, sizeof(err))) {
         say(app, true, "%s", err);
         free_udb(app); /* a failed download is not remembered: the next search tries again */
@@ -1939,7 +1940,7 @@ static void reset_runtime(fs_app *app)
 /* Writes `out` as apps.ini (an explicit user action: also under dry_run) and loads it again. */
 static bool save_apps(fs_app *app, const char *out, size_t n)
 {
-    char err[384] = "";
+    char err[FS_MSG_MAX] = "";
     fs_write_req req = {FS_APPS_PATH, (const uint8_t *)out, n, FS_KIND_FILE, NULL, false, app->lang};
     if (!fs_safe_write(&req, err, sizeof(err))) {
         say(app, true, FS_TR(app->lang, "Could not save apps.ini. %s", "No se pudo guardar apps.ini. %s"), err);
