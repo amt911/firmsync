@@ -493,8 +493,8 @@ static void test_app_formats(void)
     CHECK_EQ_STR(cfg.apps[0].asset, "*.3dsx"); /* untouched */
     CHECK(parse_apps("[A]\nrepo = a/b\nformat = both\n", &cfg, &err));
     CHECK_EQ_INT(cfg.apps[0].format, FS_APP_FMT_BOTH);
-    expect_apps_error("[A]\nrepo = a/b\nformat = zip\n", 3, "3dsx, cia or both");
-    expect_apps_error("[A]\nrepo = a/b\nformat = CIA\n", 3, "3dsx, cia or both");
+    expect_apps_error("[A]\nrepo = a/b\nformat = rar\n", 3, "3dsx, cia, zip or both");
+    expect_apps_error("[A]\nrepo = a/b\nformat = CIA\n", 3, "3dsx, cia, zip or both");
     expect_apps_error("[A]\nrepo = a/b\nformat =\n", 3, "format: missing value");
     expect_apps_error("[A]\nrepo = a/b\ncia_asset = x.3dsx\n", 3, "must end in .cia");
     expect_apps_error("[A]\nrepo = a/b\ncia_asset = x/y.cia\n", 3, "asset name");
@@ -524,6 +524,61 @@ static void test_app_formats(void)
     expect_apps_error("[A]\nrepo = https://codeberg.org/a/b\nformat = cia\n[B]\nrepo = https://codeberg.org/a/b\nformat = cia\n", 0, "same repo");
     CHECK(parse_apps("[A]\nrepo = a/b\nformat = 3dsx\n[B]\nrepo = a/b\nformat = 3dsx\npath = sdmc:/3ds/B.3dsx\n", &cfg, &err)); /* .3dsx only: unchanged */
     CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\n[B]\nrepo = https://codeberg.org/a/b\nformat = cia\n", &cfg, &err)); /* another site */
+}
+
+/* format = zip, zip_asset (docs/superpowers/specs/2026-12-10-zip-apps-design.md) */
+static void test_zip_format(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse_apps("[Nimbus]\nrepo = PretendoNetwork/nimbus\nformat = zip\n", &cfg, &err));
+    CHECK_EQ_INT(cfg.apps[0].format, FS_APP_FMT_ZIP);
+    CHECK_EQ_STR(cfg.apps[0].zip_asset, "*.zip"); /* the default */
+    CHECK_EQ_STR(cfg.apps[0].path, "");           /* a zip app has no .3dsx path */
+    CHECK(parse_apps("[Nimbus]\nrepo = PretendoNetwork/nimbus\nformat = zip\nzip_asset = cia.*.zip\n", &cfg, &err));
+    CHECK_EQ_STR(cfg.apps[0].zip_asset, "cia.*.zip");
+    CHECK(parse_apps("[N]\nrepo = a/b\nformat = zip\nzip_asset = x.ZIP\n", &cfg, &err)); /* the suffix ignores case, like .3dsx and .cia */
+    /* every key the format makes useless is a load error, in any order */
+    expect_apps_error("[A]\nrepo = a/b\nformat = zip\nasset = x.3dsx\n", 1, "[A]: format = zip ignores asset");
+    expect_apps_error("[A]\nrepo = a/b\nasset = x.3dsx\nformat = zip\n", 1, "[A]: format = zip ignores asset");
+    expect_apps_error("[A]\nrepo = a/b\nformat = zip\npath = sdmc:/3ds/A.3dsx\n", 1, "[A]: format = zip ignores path");
+    expect_apps_error("[A]\nrepo = a/b\nformat = zip\ncia_asset = x.cia\n", 1, "[A]: format = zip ignores cia_asset");
+    expect_apps_error("[A]\nrepo = a/b\nzip_asset = x.zip\n", 1, "[A]: format = both ignores zip_asset");
+    expect_apps_error("[A]\nrepo = a/b\nformat = 3dsx\nzip_asset = x.zip\n", 1, "[A]: format = 3dsx ignores zip_asset");
+    expect_apps_error("[A]\nrepo = a/b\nzip_asset = x.zip\nformat = cia\n", 1, "[A]: format = cia ignores zip_asset");
+    expect_apps_error("[A]\nrepo = a/b\nformat = zip\nzip_asset = x.cia\n", 4, "must end in .zip");
+    expect_apps_error("[A]\nrepo = a/b\nformat = zip\nzip_asset = x/y.zip\n", 4, "asset name");
+    expect_apps_error("[A]\nrepo = a/b\nformat = zip\nzip_asset = a.zip\nzip_asset = b.zip\n", 5, "zip_asset appears twice");
+    /* zip apps have no path, so they never clash on one, and never on a .3dsx's */
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = zip\n[B]\nrepo = c/d\nformat = zip\n[C]\nrepo = e/f\n", &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, 3);
+    CHECK(fs_config_check_app_destination(&cfg, 0, FS_LANG_EN, &err));
+    CHECK(fs_config_check_app_destination(&cfg, 1, FS_LANG_EN, &err));
+    CHECK(parse_apps(ANEMONE, &cfg, &err));
+}
+
+/* two sections on one repo: each must pin its own exact CIA or zip file */
+static void test_same_repo_pinned_files(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    /* ftpd: two CIAs of one release */
+    CHECK(parse_apps("[ftpd]\nrepo = mtheall/ftpd\ncia_asset = ftpd.cia\n[ftpd-classic]\nrepo = mtheall/ftpd\nformat = cia\ncia_asset = ftpd-classic.cia\n", &cfg, &err));
+    CHECK_EQ_INT(cfg.napps, 2);
+    expect_apps_error("[ftpd]\nrepo = mtheall/ftpd\ncia_asset = ftpd.cia\n[b]\nrepo = mtheall/ftpd\nformat = cia\ncia_asset = ftpd.cia\n", 0, "use the same repo");
+    expect_apps_error("[ftpd]\nrepo = mtheall/ftpd\ncia_asset = ftpd.cia\n[b]\nrepo = mtheall/ftpd\nformat = cia\n", 0, "[ftpd] and [b] use the same repo");
+    expect_apps_error("[ftpd]\nrepo = mtheall/ftpd\ncia_asset = ftpd-*.cia\n[b]\nrepo = mtheall/ftpd\nformat = cia\ncia_asset = ftpd-classic.cia\n", 0, "use the same repo");
+    /* a .3dsx-only section has no pinned file: still an error next to a CIA section */
+    expect_apps_error("[a]\nrepo = a/b\nformat = 3dsx\n[b]\nrepo = a/b\nformat = cia\ncia_asset = x.cia\n", 0, "use the same repo");
+    /* zips: Nimbus' two variants, pinned */
+    CHECK(parse_apps("[N]\nrepo = P/n\nformat = zip\nzip_asset = cia.2.2.0.zip\n[N2]\nrepo = P/n\nformat = zip\nzip_asset = 3dsx.2.2.0.zip\n", &cfg, &err));
+    expect_apps_error("[N]\nrepo = P/n\nformat = zip\nzip_asset = cia.2.2.0.zip\n[N2]\nrepo = P/n\nformat = zip\nzip_asset = cia.2.2.0.zip\n", 0, "use the same repo");
+    expect_apps_error("[N]\nrepo = P/n\nformat = zip\n[N2]\nrepo = P/n\nformat = zip\nzip_asset = 3dsx.2.2.0.zip\n", 0, "use the same repo");
+    /* a zip next to a CIA section of the same repo: both pinned and different */
+    CHECK(parse_apps("[z]\nrepo = a/b\nformat = zip\nzip_asset = a.zip\n[c]\nrepo = a/b\nformat = cia\ncia_asset = a.cia\n", &cfg, &err));
+    expect_apps_error("[z]\nrepo = a/b\nformat = zip\nzip_asset = a.zip\n[c]\nrepo = a/b\nformat = 3dsx\n", 0, "use the same repo");
+    /* another site, or another repo: unchanged */
+    CHECK(parse_apps("[z]\nrepo = a/b\nformat = zip\n[c]\nrepo = c/d\nformat = zip\n", &cfg, &err));
 }
 
 /* repo = the address of the project page, for each source */
@@ -870,6 +925,8 @@ int main(void)
     test_app_sources();
     test_app_destination_recheck();
     test_app_formats();
+    test_zip_format();
+    test_same_repo_pinned_files();
     test_app_errors();
     test_app_destination_conflicts();
     test_app_messages();

@@ -71,7 +71,7 @@ fs_extras_dest_result fs_extras_dest_check(const fs_config_t *cfg, const fs_stat
         }
     }
     for (size_t a = 0; a < cfg->napps; a++) {
-        if (cfg->apps[a].format != FS_APP_FMT_CIA && fs_path_same(dest, cfg->apps[a].path)) {
+        if (cfg->apps[a].format != FS_APP_FMT_CIA && cfg->apps[a].format != FS_APP_FMT_ZIP && fs_path_same(dest, cfg->apps[a].path)) {
             return FS_EXTRAS_DEST_APP_PATH;
         }
     }
