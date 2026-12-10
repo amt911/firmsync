@@ -1,0 +1,5 @@
+untilframe 120
+until log rotated @60
+key n
+pause 2
+shot R-log-after-rotation-en

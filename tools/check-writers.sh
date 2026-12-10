@@ -47,8 +47,8 @@ while IFS= read -r hit; do
     case "$file" in
         src/fsutil.c) ;;
         src/log.c)
-            # Only fopen(FS_LOG_PATH, "a") (append) and fopen(FS_LOG_PATH, "r") (tail), alone on the line.
-            if ! grep -qE '^[^:]*:[0-9]+:[^(]*\bfopen\(FS_LOG_PATH, "[ar]"\);' <<<"$hit" ||
+            # Only fopen(FS_LOG_PATH, "a") (append), fopen(FS_LOG_PATH, "r") and fopen(FS_LOG_OLD_PATH, "r") (tail), alone on the line.
+            if ! grep -qE '^[^:]*:[0-9]+:[^(]*\bfopen\((FS_LOG_PATH, "[ar]"|FS_LOG_OLD_PATH, "r")\);' <<<"$hit" ||
                 [[ $(grep -oE "\b($all_fns)\(" <<<"$hit" | wc -l) -ne 1 ]]; then
                 echo "not allowed in log.c (open the log to append or read only): $hit"
                 bad=1

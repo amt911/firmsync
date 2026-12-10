@@ -4,7 +4,7 @@
 #   tools/azahar/luma-scenarios.sh --3dsx FAKE.3dsx --zip Luma3DSv13.5.zip --release release.json --out DIR [names...]
 #
 # FAKE.3dsx is a build with CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE. The zip and release.json are a real release (the
-# GitHub API's answer and its asset); they are not kept in the repo. Names: A B C1 C2 D E P Q Q2 (default all):
+# GitHub API's answer and its asset); they are not kept in the repo. Names: A B C1 C2 D E P Q Q2 R (default all):
 #   A  dry_run, English: confirmation, then "would install", nothing written
 #   B  real install over an old boot.3dsx (.bak kept), English
 #   C1 Spanish, the SD boot.firm is not Luma: refusal, answer No
@@ -13,6 +13,7 @@
 #   E  English, a tmp/ file is changed after the unpack: the install refuses and writes nothing
 #   Q  English, a config.ini error longer than the message line: it is shown in full, wrapped, on the log screen at start-up
 #   Q2 Spanish, the same
+#   R  English, log.txt over the cap at start: it rotates, and the log page (SELECT) still shows the old lines first
 #   P  English, custom paths (a renamed payload start_Luma.firm, folders that do not exist): the files land there and nowhere else
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -66,6 +67,9 @@ for n in $NAMES; do
          -e 's#^cacert_path = .*#cacert_path = sdmc:/certs/ca.pem#' "$OUT/seed-P/3ds/firmsync/config.ini";;
   Q|Q2) seed $n false $([ "$n" = Q ] && echo en || echo es)
      sed -i 's#^sd_path = .*#sd_path = sdmc:/backup/boot.bin#' "$OUT/seed-$n/3ds/firmsync/config.ini";;
+  R) seed R false en
+     python3 -I -c 'import sys
+for i in range(1, 6001): print("2026-12-01 10:00:00 seed history line %05d padding padding padding" % i)' > "$OUT/seed-R/3ds/firmsync/log.txt";;
   *) echo "unknown scenario $n" >&2; exit 1;;
   esac
   rc=0; "$HERE/run.sh" --3dsx "$THREEDSX" --seed "$OUT/seed-$n" --steps "$HERE/luma/$n.txt" --out "$OUT/out-$n" --timeout 300 || rc=$?

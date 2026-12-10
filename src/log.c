@@ -1,5 +1,10 @@
 #include "log.h"
 
+#include <stdbool.h>
+
+#include "core/logrot.h"
+#include "fsutil.h"
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,9 +32,9 @@ void fs_log(const char *fmt, ...)
     fclose(f);
 }
 
-int fs_log_tail(char **lines, int max_lines)
+/* The last `max_lines` lines of one file (each malloc'd). */
+static int read_tail(FILE *f, char **lines, int max_lines)
 {
-    FILE *f = fopen(FS_LOG_PATH, "r");
     if (f == NULL || max_lines <= 0) {
         if (f) {
             fclose(f);
@@ -42,12 +47,10 @@ int fs_log_tail(char **lines, int max_lines)
         buf[strcspn(buf, "\r\n")] = '\0';
         size_t blen = strlen(buf) + 1;
         char *copy = malloc(blen);
-        if (copy != NULL) {
-            memcpy(copy, buf, blen);
-        }
         if (copy == NULL) {
             break;
         }
+        memcpy(copy, buf, blen);
         if (n == max_lines) { /* ring: drop the oldest */
             free(lines[0]);
             memmove(lines, lines + 1, sizeof(*lines) * (size_t)(max_lines - 1));
@@ -56,6 +59,51 @@ int fs_log_tail(char **lines, int max_lines)
         lines[n++] = copy;
     }
     fclose(f);
+    return n;
+}
+
+int fs_log_tail(char **lines, int max_lines)
+{
+    if (max_lines <= 0) {
+        return 0;
+    }
+    char **cur = malloc(sizeof(*cur) * (size_t)max_lines);
+    char **old = malloc(sizeof(*old) * (size_t)max_lines);
+    if (cur == NULL || old == NULL) {
+        free(cur);
+        free(old);
+        return 0;
+    }
+    FILE *fc = fopen(FS_LOG_PATH, "r");
+    int n_cur = read_tail(fc, cur, max_lines);
+    /* a log that has just rotated is short: the history is in log.old.txt */
+    FILE *fo = NULL;
+    if (n_cur < max_lines) {
+        fo = fopen(FS_LOG_OLD_PATH, "r");
+    }
+    int n_old = read_tail(fo, old, max_lines - n_cur);
+    int n = fs_logtail_merge(old, n_old, cur, n_cur, max_lines, lines);
+    /* free what the page does not show */
+    for (int i = 0; i < n_old; i++) {
+        bool used = false;
+        for (int k = 0; k < n; k++) {
+            used = used || lines[k] == old[i];
+        }
+        if (!used) {
+            free(old[i]);
+        }
+    }
+    for (int i = 0; i < n_cur; i++) {
+        bool used = false;
+        for (int k = 0; k < n; k++) {
+            used = used || lines[k] == cur[i];
+        }
+        if (!used) {
+            free(cur[i]);
+        }
+    }
+    free(cur);
+    free(old);
     return n;
 }
 
