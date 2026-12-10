@@ -197,16 +197,18 @@ void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const f
 
 #ifdef FIRMSYNC_FAKE_LUMA_RELEASE
 /* Emulator tests only (refused by make cia, drawn as TEST BUILD): Luma3DS's release JSON and its archive come from
- * sdmc:/3ds/firmsync/fake-luma/ instead of GitHub. Everything after the fetch (size, digest, zip, plan, marker, the
+ * sdmc:/3ds/firmsync/fake-luma/ instead of GitHub, and GodMode9's from fake-gm9/ when that folder has a release.json
+ * (without it GodMode9 uses the network as usual). Everything after the fetch (size, digest, zip, plan, marker, the
  * install) is the real code. */
 #define FAKE_LUMA_DIR FS_APP_DIR "/fake-luma"
-static bool fake_luma_get(const char *file, size_t max_len, fs_net_response *resp)
+#define FAKE_GM9_DIR FS_APP_DIR "/fake-gm9"
+static bool fake_get(const char *dir, const char *file, size_t max_len, fs_net_response *resp)
 {
     char path[FS_PATH_MAX];
     uint8_t *data = NULL;
     size_t len = 0;
     memset(resp, 0, sizeof(*resp));
-    if (snprintf(path, sizeof(path), FAKE_LUMA_DIR "/%s", file) >= (int)sizeof(path) || !fs_read_file(path, max_len, &data, &len)) {
+    if (snprintf(path, sizeof(path), "%s/%s", dir, file) >= (int)sizeof(path) || !fs_read_file(path, max_len, &data, &len)) {
         return false;
     }
     resp->body = realloc(data, len + 1);
@@ -218,6 +220,11 @@ static bool fake_luma_get(const char *file, size_t max_len, fs_net_response *res
     resp->len = len;
     resp->status = 200;
     return true;
+}
+
+static bool fake_gm9_on(void)
+{
+    return fs_file_exists(FAKE_GM9_DIR "/release.json");
 }
 #endif
 
@@ -316,9 +323,9 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
     }
     fs_net_response resp;
 #ifdef FIRMSYNC_FAKE_LUMA_RELEASE
-    if (strcmp(name, "Luma3DS") == 0) {
-        if (!fake_luma_get("release.json", API_MAX, &resp)) {
-            snprintf(err, errlen, "%s", "fake-luma/release.json missing");
+    if (strcmp(name, "Luma3DS") == 0 || (strcmp(name, "GodMode9") == 0 && fake_gm9_on())) {
+        if (!fake_get(strcmp(name, "Luma3DS") == 0 ? FAKE_LUMA_DIR : FAKE_GM9_DIR, "release.json", API_MAX, &resp)) {
+            snprintf(err, errlen, "%s", "fake release.json missing");
             return FETCH_FAIL;
         }
         gr[0] = parse_one(app, src, (const char *)resp.body, list, pattern, out);
@@ -613,9 +620,10 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
 
     /* 0. A marker from an earlier unpack says nothing about this one: drop it first (no marker = "download again"). */
     char marker_path[FS_PATH_MAX] = "";
-    if (c->kind == FS_COMPONENT_LUMA) {
+    const char *mcomp = c->kind == FS_COMPONENT_LUMA ? "luma" : "gm9";
+    {
         char mname[FS_PATH_MAX];
-        if (!fs_marker_file_name("luma", c->latest.tag, mname, sizeof(mname)) ||
+        if (!fs_marker_file_name(mcomp, c->latest.tag, mname, sizeof(mname)) ||
             snprintf(marker_path, sizeof(marker_path), FS_TMP_DIR "/%s", mname) >= (int)sizeof(marker_path)) {
             return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
         }
@@ -627,9 +635,9 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     /* 1. Download and check size and GitHub's digest. */
     fs_net_response resp;
 #ifdef FIRMSYNC_FAKE_LUMA_RELEASE
-    if (c->kind == FS_COMPONENT_LUMA) {
-        if (!fake_luma_get(c->latest.asset_name, FS_ASSET_MAX_SIZE, &resp)) {
-            return fail(app, c, "fake-luma archive missing");
+    if (c->kind == FS_COMPONENT_LUMA || fake_gm9_on()) {
+        if (!fake_get(c->kind == FS_COMPONENT_LUMA ? FAKE_LUMA_DIR : FAKE_GM9_DIR, c->latest.asset_name, FS_ASSET_MAX_SIZE, &resp)) {
+            return fail(app, c, "fake release archive missing");
         }
     } else
 #endif
@@ -692,8 +700,8 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     uint8_t *firm = NULL, *sha = NULL;
     size_t firm_len = 0, sha_len = 0;
     bool ok = true;
-    fs_ready_marker marker;
-    bool marker_ok = c->kind == FS_COMPONENT_LUMA && fs_marker_init(&marker, "luma", c->latest.tag);
+    fs_ready_marker *marker = malloc(sizeof(*marker)); /* 37 KB: kept off the 3DS stack */
+    bool marker_ok = marker != NULL && fs_marker_init(marker, mcomp, c->latest.tag);
     c->files = 0;
     for (size_t k = 0; ok && k < plan->n; k++) {
         const fs_plan_item *it = &plan->items[k];
@@ -716,13 +724,11 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         ok = fs_safe_write(&req, err, sizeof(err));
         if (ok) {
             c->files++;
-            if (c->kind == FS_COMPONENT_LUMA) {
-                uint8_t h[FS_SHA256_SIZE];
-                fs_sha256(data, size, h);
-                if (!marker_ok || !fs_marker_add(&marker, it->path, h)) {
-                    snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker.", "no se pudo anotar un archivo en la marca de listo."));
-                    ok = false;
-                }
+            uint8_t h[FS_SHA256_SIZE];
+            fs_sha256(data, size, h);
+            if (!marker_ok || !fs_marker_add(marker, it->path, h)) {
+                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker.", "no se pudo anotar un archivo en la marca de listo."));
+                ok = false;
             }
         }
         if (it->kind == FS_KIND_FIRM && c->kind == FS_COMPONENT_GM9 && firm == NULL) {
@@ -746,11 +752,13 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     fs_zip_free_listing(&list);
     fs_net_free(&resp);
     if (!ok) {
+        free(marker);
         return fail(app, c, err);
     }
     /* 5. LAST: the marker. Without it an install refuses ("download again"), so a half unpack is never installed. */
-    if (c->kind == FS_COMPONENT_LUMA) {
-        char *json = fs_marker_serialize(&marker);
+    {
+        char *json = marker_ok ? fs_marker_serialize(marker) : NULL;
+        free(marker);
         if (json == NULL) {
             return fail(app, c, FS_TR(app->lang, "out of memory writing the ready marker.", "sin memoria al escribir la marca de listo."));
         }

@@ -37,6 +37,31 @@ static void test_round_trip(void)
     free(json);
 }
 
+/* GodMode9's release keeps about 30 files and a marker lists them all: a full marker survives the JSON round trip. */
+static void test_full_marker_round_trip(void)
+{
+    CHECK(FS_MARKER_MAX_FILES >= 128);
+    fs_ready_marker *m = malloc(sizeof(*m)), *back = malloc(sizeof(*back));
+    uint8_t h[32];
+    CHECK(fs_marker_init(m, "gm9", "v2.2.3"));
+    for (int i = 0; i < FS_MARKER_MAX_FILES; i++) {
+        char n[48];
+        snprintf(n, sizeof(n), "gm9/scripts/s%03d.gm9", i);
+        sha_of(h, (uint8_t)i);
+        CHECK(fs_marker_add(m, n, h));
+    }
+    CHECK(!fs_marker_add(m, "gm9/one-too-many", h));
+    char *json = fs_marker_serialize(m);
+    char err[200] = "";
+    CHECK(json != NULL && fs_marker_parse(json, FS_LANG_EN, back, err, sizeof(err)));
+    CHECK_EQ_INT(back->nfiles, FS_MARKER_MAX_FILES);
+    sha_of(h, 77);
+    CHECK(memcmp(fs_marker_find(back, "gm9/scripts/s077.gm9"), h, 32) == 0);
+    free(json);
+    free(m);
+    free(back);
+}
+
 static void test_build_limits(void)
 {
     fs_ready_marker m;
@@ -139,6 +164,7 @@ static void test_file_name(void)
 int main(void)
 {
     test_round_trip();
+    test_full_marker_round_trip();
     test_build_limits();
     test_parse_refusals();
     test_file_name();
