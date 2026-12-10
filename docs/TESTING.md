@@ -396,3 +396,21 @@ archivo de `sdmc:/3ds/firmsync/fake-self/` (`release.json`, `FirmSync.3dsx` o `F
    `ERROR: restoring ...` con las tres rutas completas, sin abreviar. (El texto y su longitud máxima los prueba `make test-msgfmt`.)
 6. **Errores de escritura.** Los mensajes de escritura en la SD llevan `errno` y qué hacer (SD llena o bloqueada); cada rechazo
    antes de escribir deja `NOT WRITTEN <ruta>: <motivo>` en `log.txt`.
+
+## Texto nítido (fuentes Noto Sans incluidas)
+
+No escribe nada. Mira la consola con el 3D apagado y, si puedes, compara con la versión anterior (v0.2.0).
+
+1. **Nitidez.** Recorre todas las pantallas: la principal (tarjetas, pastillas, botones A/X/Y/L, barra inferior), la confirmación
+   (A, luego B), el registro (SELECT), la página Apps y el progreso de una descarga. PASS: las letras tienen el borde limpio, sin
+   halo ni doble trazo en las negritas, y ningún texto aparece más grande o más pequeño de lo que era; nada se sale de su
+   pastilla o botón.
+2. **Acentos y símbolos.** Pulsa R (español). PASS: `á é í ó ú ñ ¿ ¡ …` se ven bien en los botones y mensajes (`Cruceta: página / elegir`
+   cabe entera junto a las pestañas).
+3. **Nombre no latino (Universal-DB).** Activa Universal-DB y busca una app cuyo nombre lleve caracteres no latinos (por ejemplo
+   japoneses). PASS: ese nombre sale con la letra del sistema de la consola (no con cuadros ni huecos) y el resto de la pantalla
+   sigue con Noto Sans.
+4. **Fuentes que no cargan (solo si ocurre).** Si `log.txt` dice `Font romfs:/fonts/... could not be loaded`, todo el texto sale con la
+   letra del sistema (como en v0.2.0) y la app funciona igual: dímelo con ese `log.txt`.
+5. **Memoria y arranque.** Doce fuentes de ~0,5 MB se cargan al empezar. PASS: la app arranca sin retraso apreciable (unos segundos
+   como mucho) y las descargas y la instalación de un CIA siguen funcionando (sin errores de memoria en `log.txt`).

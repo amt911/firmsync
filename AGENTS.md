@@ -86,11 +86,10 @@ refine *how* the work is done; they never override the rules in this file. When 
   up locally and the branch is pushed **once, at the end**, after a clean container build (`.3dsx` +
   `.cia`) and the full `make test`. **Unattended mode never starts milestone 6 or 7** (the NAND
   writes) — those need the user's explicit go, in any mode.
-- **"modo pocos tokens"** (low-token mode) — the user's token quota is short (it resets Wednesdays
-  19:00): same quality and gates, fewer tokens, slower is fine. No subagents (the work and a separate
-  self-review pass done inline, with the same skills), terse messages, no exploratory work beyond the
-  priority the user set, batched tool calls, long output to files (read the tail), progress reports
-  only at milestones. Ends on **"normal mode"**.
+- **"modo pocos tokens"** (low-token mode) — the user's token quota is short (resets Wednesdays 19:00): same quality and
+  gates, fewer tokens, slower is fine. No subagents (the work and a separate self-review pass inline, same skills), terse
+  messages, no exploration beyond the user's priority, batched tool calls, long output to files (read the tail), reports only
+  at milestones. Ends on **"normal mode"**.
 
 Confirm the switch briefly when it happens.
 
@@ -172,7 +171,7 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **Every NAND write asks for explicit confirmation on screen**, showing the file, the destination
   and the hash.
 - **Downloads are untrusted until validated**: TLS verification always on (CA bundle in romfs;
-  `CURLOPT_SSL_VERIFYPEER = 0` never appears, not even in a debug build); archives are checked for the
+  `CURLOPT_SSL_VERIFYPEER = 0` never appears, even in a debug build); archives are checked for the
   expected files before anything is copied; an archive entry with `..`, an absolute path or a path
   outside its target folder is refused (zip slip), never "sanitized".
 - **`gm9/`: never delete, never overwrite a file the user changed** — the policy table in the spec,
@@ -185,15 +184,15 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **Milestones 6 and 7 write to NAND: the user's explicit go is required before starting each one**,
   in every mode. Before the first NAND-writing test on hardware, `docs/TESTING.md` reminds the user to
   have a **GodMode9 NAND backup** and an SD with a Luma that boots; the `dry_run` option comes first.
-- **Never claim a hardware result you didn't get from the user.** The agent cannot run the console;
-  "works on hardware" needs the user's report (or their `log.txt`). The emulator (Azahar) is evidence
+- **Never claim a hardware result you didn't get from the user.** The agent cannot run the console:
+  "works on hardware" needs the user's report or `log.txt`. The emulator (Azahar) is evidence
   for UI and navigation only — never for network, battery, or CTRNAND writes.
 
 ## 🧠 Heavy jobs run inside a memory cgroup (MANDATORY)
 
-Builds here are small (a few C files), but the machine is shared with other agents and is often near
-its RAM limit. Any long or parallel job — the coverage run, mutation testing, a fan-out — runs under
-a kernel-enforced ceiling, with the tool's own concurrency capped as well:
+Builds here are small, but the machine is shared with other agents and often near its RAM limit. Any
+long or parallel job (coverage, mutation, a fan-out) runs under a kernel-enforced ceiling, with the
+tool's own concurrency capped too:
 
 ```bash
 systemd-run --user --scope --quiet -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwapMax=0 -- <command>
@@ -203,8 +202,8 @@ systemd-run --user --scope --quiet -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwa
 does not cap the container** — rootless podman starts it under its own conmon scope, outside yours.
 `tools/dkp.sh` therefore passes `--memory` to podman itself. Check that a ceiling reaches the process
 doing the work (`cat /proc/<pid>/cgroup`), never that the wrapper said it applied one. Why this is a
-rule: an uncapped mutation run once took this 31 GB box down hard enough to need a power cycle, and
-its starved results were inflated garbage (see the claude-md template, § *Heavy jobs*).
+rule: an uncapped mutation run once took this 31 GB box down (power cycle needed), and its starved
+results were garbage (claude-md template, § *Heavy jobs*).
 
 ## Licensing & provenance
 
@@ -212,7 +211,7 @@ its starved results were inflated garbage (see the claude-md template, § *Heavy
   copyright notice and licence, and its origin (repo, commit, file) is written in `docs/FACTS.md`;
   check licence compatibility before copying (GodMode9's licence is in `docs/RESEARCH.md`).
 - **Vendored third-party code lives in `lib/<name>/`** with its own licence file and the upstream
-  version or commit in a `VERSION` file (cJSON is MIT). Never edited in place; a local patch is a
+  version or commit in a `VERSION` file (cJSON MIT, Noto Sans OFL). Never edited in place; a local patch is a
   separate `.patch` file applied by the build.
 - **`romfs/cacert.pem`** is the curl/Mozilla CA bundle, pinned: its source URL, date and SHA-256 go in
   `docs/FACTS.md`; refreshing it is its own commit.
@@ -237,15 +236,15 @@ its starved results were inflated garbage (see the claude-md template, § *Heavy
 firmsync/
 ├── Makefile                # devkitPro 3DS template: .3dsx, `make cia`, `make test` (host)
 ├── resources/              # icon, banner, banner audio, RSF for the CIA
-├── romfs/                  # cacert.pem
-├── lib/cJSON/              # vendored, MIT (v1.7.19)
+├── romfs/                  # cacert.pem (+ fonts built from lib/noto-sans, gitignored)
+├── lib/                    # vendored: cJSON (MIT), noto-sans (OFL 1.1)
 ├── include/                # headers shared by src/ and tests/
 ├── src/
 │   ├── core/               # PURE logic — no <3ds.h>, compiled by `make test` with host gcc:
 │   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy,
 │   │                       #   ui_layout (buttons, hit-testing, input -> action, confirm-dialog guard), ui_text (EN/ES labels),
-│   │                       #   ui_view (app data -> screen model: pills, fields, actions, footer, Apps page, install confirmation),
-│   │                       #   apps (installed-version status of extra apps; apps.ini lives in config), source (GitHub/Codeberg/GitLab/Universal-DB forms and URL rules)
+│   │                       #   ui_view (app data -> screen model), ui_font (font sizes, fit, "…" cut),
+│   │                       #   apps (extra apps' status), source (GitHub/Codeberg/GitLab/Universal-DB URL rules)
 │   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
 ├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
@@ -280,7 +279,6 @@ tools/dkp.sh bash -c 'NM=$DEVKITARM/bin/arm-none-eabi-nm tools/check-writers.sh 
 
 Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`, `check-writers`) need no devkitPro and
 cannot be mixed with 3DS goals in one `make` call.
-A *(planned)* command moves to the runnable list in the same change that makes it exist.
 Native devkitPro (`dkp-pacman`) is in the README; agents use the container, so nothing system-wide is installed.
 
 ## Tests — the rules that bind every branch
@@ -322,8 +320,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 
 ## Working rules
 
-- **Heavy or parallel jobs run inside a memory cgroup** — see above; containers get their own
-  `--memory`.
+- **Heavy or parallel jobs run in a memory cgroup** — see above.
 - **Use superpowers skills whenever they apply** — invoke via `Skill` before acting; process skills
   before implementation skills.
 - **Code changes in a worktree** under `/home/andres/repos/worktrees/firmsync-<topic>`, branched from
@@ -410,6 +407,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
     todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on
     milestones 5–8 ("2 a la vez").
+  - **Crisp text** (user, 2026-12-10: "El texto se ve algo borroso"; took the agent's recommendation): Noto Sans
+    bitmap fonts at exact px, system font only as fallback (`docs/superpowers/specs/2026-12-10-crisp-text-design.md`).
 
 ## Git & GitHub
 
