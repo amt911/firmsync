@@ -63,8 +63,8 @@ struct fs_ui {
     C3D_RenderTarget *bottom;
     C2D_TextBuf buf;     /* glyphs of the strings drawn this frame */
     C2D_TextBuf measure; /* scratch for width measurements */
-    C2D_Font fonts[2][FS_UI_FONT_SLOTS]; /* [bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size */
-    bool fonts_ok;                       /* all of them loaded; false: every string uses the console's system font */
+    C2D_Font fonts[2][FS_UI_FONT_SLOTS]; /* [bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size; NULL until first used */
+    bool fonts_ok;                       /* use them; false (romfs not mounted, or one failed to load): every string uses the system font */
     C2D_SpriteSheet sheet;
     C2D_Sprite icon;
     bool has_icon;
@@ -122,6 +122,8 @@ static bool glyph_cb(void *font, uint32_t cp)
     return cp == ' ' || C2D_FontGlyphIndexFromCodePoint((C2D_Font)font, cp) != C2D_FontGetInfo((C2D_Font)font)->alterCharIndex;
 }
 
+static C2D_Font font_at(fs_ui *ui, int bold, int slot);
+
 /* Decides how the sanitized string `b` is drawn at "mockup size" px, and returns its width in that face.
  * - Bundled fonts (one texel per pixel, never a fractional scale of a bitmap): the baked size for px; when `maxw` > 0 and it is too wide,
  *   the next smaller baked size that fits, else the string is cut with "…" at the size asked for.
@@ -133,25 +135,34 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
     width_ctx wc = { ui, { NULL, 1.0f, 0.0f } }; /* filled in below */
     float w;
     *shown = b;
-    if (ui->fonts_ok) {
-        int slot = fs_ui_font_slot((int)(px + 0.5f));
-        if (fs_ui_font_has_all(b, glyph_cb, ui->fonts[0][slot])) {
+    int slot = fs_ui_font_slot((int)(px + 0.5f));
+    C2D_Font reg = font_at(ui, 0, slot), main_font = font_at(ui, bold, slot);
+    if (reg != NULL && main_font != NULL) {
+        if (fs_ui_font_has_all(b, glyph_cb, reg)) {
             int n = 1, fit;
             float widths[FS_UI_FONT_SLOTS];
-            widths[0] = measure(ui, ui->fonts[bold][slot], b, native_scale(ui->fonts[bold][slot]));
+            C2D_Font sizes[FS_UI_FONT_SLOTS];
+            sizes[0] = main_font;
+            widths[0] = measure(ui, main_font, b, native_scale(main_font));
             if (maxw > 0.0f && widths[0] > maxw) {
                 n = slot + 1; /* every smaller baked size, the smallest is 8 px */
-                for (int i = 1; i < n; i++)
-                    widths[i] = measure(ui, ui->fonts[bold][slot - i], b, native_scale(ui->fonts[bold][slot - i]));
+                for (int i = 1; i < n; i++) {
+                    sizes[i] = font_at(ui, bold, slot - i);
+                    if (sizes[i] == NULL) { /* could not be loaded: stop at the sizes there are */
+                        n = i;
+                        break;
+                    }
+                    widths[i] = measure(ui, sizes[i], b, native_scale(sizes[i]));
+                }
             }
             fit = fs_ui_font_fit(widths, n, maxw);
             if (fit >= 0) {
-                f->font = ui->fonts[bold][slot - fit];
+                f->font = sizes[fit];
                 f->scale = native_scale(f->font);
                 f->lift = LIFT * (float)fs_ui_font_slot_px(slot - fit);
                 return widths[fit];
             }
-            wc.f.font = f->font = ui->fonts[bold][slot];
+            wc.f.font = f->font = main_font;
             wc.f.scale = f->scale = native_scale(f->font);
             f->lift = LIFT * (float)fs_ui_font_slot_px(slot);
             fs_ui_font_ellipsize(b, e, TEXT_MAX + 4, maxw, width_cb, &wc);
@@ -178,7 +189,7 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
 }
 
 /* Draws `str` with its vertical centre at y, on whole pixels. Control characters are drawn as spaces. `maxw` > 0: the text
- * never exceeds it (see layout()). Returns the drawn width. `bold` picks the Bold font; with the system font, the fallback,
+ * never exceeds it (see layout()), except a lone "…" when maxw is narrower than that. Returns the drawn width. `bold` picks the Bold font; with the system font, the fallback,
  * it is faked by a second pass half a pixel right. */
 static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 color, int align,
                   bool bold, float maxw)
@@ -803,9 +814,12 @@ bool fs_ui_text_input(fs_ui *ui, const char *hint, char *out, size_t cap)
 
 /* ---- init / exit ---------------------------------------------------------------------------- */
 
-/* The bundled fonts (romfs:/fonts, made by the Makefile from lib/noto-sans), loaded once romfs is mounted (the caller's
- * romfsInit comes after fs_ui_init). All of them or none: the app never needs a half set, and never fails to start over a
- * font. Without them every string is drawn with the console's system font, as before (logged once).
+/* The bundled fonts (romfs:/fonts, made by the Makefile from lib/noto-sans), enabled once romfs is mounted (the caller's
+ * romfsInit comes after fs_ui_init) and each loaded the first time a string needs it: only the sizes the screens use take
+ * linear memory (each is a 1024x1024 sheet, about 0.5 MB; the 12 of them were about 6 MB loaded at start). One that cannot
+ * be loaded turns them all off, logged once: every string is then drawn with the console's system font, as before. The
+ * fonts loaded already are not freed then, because the frame being built may still draw with them; they go at exit or at
+ * the next fs_ui_load_fonts. The app never fails to start over a font.
  * C2D_FontLoadSystem() would fail under Azahar without dumped system files; the NULL font is fine. */
 static void free_fonts(fs_ui *ui)
 {
@@ -820,21 +834,29 @@ static void free_fonts(fs_ui *ui)
 
 void fs_ui_load_fonts(fs_ui *ui)
 {
-    free_fonts(ui);
-    char path[48];
-    for (int b = 0; b < 2; b++)
-        for (int i = 0; i < FS_UI_FONT_SLOTS; i++) {
-            snprintf(path, sizeof(path), "romfs:/fonts/%s-%d.bcfnt", b ? "bold" : "regular", fs_ui_font_slot_px(i));
-            ui->fonts[b][i] = C2D_FontLoad(path);
-            if (ui->fonts[b][i] == NULL) {
-                fs_log("Font %s could not be loaded: using the system font for all text", path);
-                free_fonts(ui);
-                return;
-            }
-            /* Baked at the exact size and drawn on whole pixels at scale 1.0: no filtering, or it would blur. */
-            C2D_FontSetFilter(ui->fonts[b][i], GPU_NEAREST, GPU_NEAREST);
-        }
+    free_fonts(ui); /* called between frames */
     ui->fonts_ok = true;
+}
+
+static C2D_Font font_at(fs_ui *ui, int bold, int slot)
+{
+    if (!ui->fonts_ok) {
+        return NULL;
+    }
+    if (ui->fonts[bold][slot] == NULL) {
+        char path[48];
+        snprintf(path, sizeof(path), "romfs:/fonts/%s-%d.bcfnt", bold ? "bold" : "regular", fs_ui_font_slot_px(slot));
+        C2D_Font font = C2D_FontLoad(path);
+        if (font == NULL) {
+            fs_log("Font %s could not be loaded: using the system font for all text", path);
+            ui->fonts_ok = false; /* the ones loaded stay until exit: this frame may still draw with them */
+            return NULL;
+        }
+        /* Baked at the exact size and drawn on whole pixels at scale 1.0: no filtering, or it would blur. */
+        C2D_FontSetFilter(font, GPU_NEAREST, GPU_NEAREST);
+        ui->fonts[bold][slot] = font;
+    }
+    return ui->fonts[bold][slot];
 }
 
 fs_ui *fs_ui_init(const char **why)
