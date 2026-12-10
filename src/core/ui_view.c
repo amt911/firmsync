@@ -252,6 +252,95 @@ static void size_text(uint64_t bytes, char *buf, size_t n)
     }
 }
 
+int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *title, size_t tcap,
+                            char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512], a[64], b[64], ver[24], hex[17];
+    int n = 0;
+    const char *nm = c->name != NULL ? c->name : "", *tg = c->tag != NULL ? c->tag : "";
+    snprintf(tmp, sizeof(tmp), c->update ? FS_TR(lang, "Update %s?", "¿Actualizar %s?") : FS_TR(lang, "Install %s?", "¿Instalar %s?"), nm);
+    fs_ui_sanitize(tmp, title, tcap);
+    snprintf(tmp, sizeof(tmp), "%s %s", nm, tg);
+    fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    if (c->has_cia) {
+        fs_cia_version_text(c->title_version, ver, sizeof(ver));
+        fs_cia_title_hex(c->title_id, hex);
+        size_text(c->cia_size, a, sizeof(a));
+        snprintf(tmp, sizeof(tmp),
+                 FS_TR(lang, "CIA: title %s, version %s; %s; contents match the TMD", "CIA: título %s, versión %s; %s; contenido acorde al TMD"), hex,
+                 ver, a);
+        fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    unsigned files = c->nwrite + c->nreplace + c->nconflict + c->nidentical;
+    if (files > 0) {
+        char parts[200] = "";
+        size_t u = 0;
+        const struct {
+            unsigned v;
+            const char *en, *es;
+        } kinds[4] = {{c->nwrite, "new", "nuevos"},
+                      {c->nreplace, "replaced with .bak", "reemplazados con .bak"},
+                      {c->nconflict, "as .new", "como .new"},
+                      {c->nidentical, "identical", "idénticos"}};
+        for (int k = 0; k < 4; k++) {
+            if (kinds[k].v > 0 && u < sizeof(parts)) {
+                u += (size_t)snprintf(parts + u, sizeof(parts) - u, "%s%s: %u", u > 0 ? ", " : "", FS_TR(lang, kinds[k].en, kinds[k].es), kinds[k].v);
+            }
+        }
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Files: %u (%s)", "Archivos: %u (%s)"), files, parts);
+        fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (c->nwrite + c->nreplace + c->nconflict > 0 && c->first_dest != NULL && c->first_dest[0] != '\0') {
+        bool several = c->nwrite + c->nreplace + c->nconflict > 1;
+        snprintf(tmp, sizeof(tmp), several ? FS_TR(lang, "Into %s and others; hashes in the log", "En %s y otros; hashes en el log") : FS_TR(lang, "Into %s; hashes in the log", "En %s; hashes en el log"), c->first_dest);
+        fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (c->nconflict > 0 && c->nconflict_names > 0) {
+        size_t u = (size_t)snprintf(tmp, sizeof(tmp), ".new: ");
+        for (unsigned i = 0; i < c->nconflict_names && i < 2 && u < sizeof(tmp); i++) {
+            u += (size_t)snprintf(tmp + u, sizeof(tmp) - u, "%s%s", i > 0 ? ", " : "", c->conflict_names[i]);
+        }
+        fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    integrity_text(lang, c->site, c->integrity, c->sha256, b, sizeof(b));
+    snprintf(tmp, sizeof(tmp), "zip: %s", b);
+    fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    if (c->note != NULL && c->note[0] != '\0' && n < FS_UI_CONFIRM_MAX_LINES) {
+        fs_ui_sanitize(c->note, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    return n;
+}
+
+void fs_ui_build_pick_title(fs_lang lang, const char *app, char *out, size_t n)
+{
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Which files of %s?", "¿Qué archivos de %s?"), app != NULL ? app : "");
+    fs_ui_sanitize(tmp, out, n);
+}
+
+void fs_ui_build_pick_row(fs_lang lang, const char *name, uint64_t size, bool has_size, bool marked, char *out, size_t n)
+{
+    (void)lang;
+    char tmp[256], sz[32];
+    if (has_size) {
+        size_text(size, sz, sizeof(sz));
+        snprintf(tmp, sizeof(tmp), "[%c] %s  %s", marked ? 'x' : ' ', name != NULL ? name : "", sz);
+    } else {
+        snprintf(tmp, sizeof(tmp), "[%c] %s", marked ? 'x' : ' ', name != NULL ? name : "");
+    }
+    fs_ui_sanitize(tmp, out, n);
+}
+
+void fs_ui_build_pick_marked(fs_lang lang, int marked, char *out, size_t n)
+{
+    snprintf(out, n, "%d %s", marked, marked == 1 ? FS_TR(lang, "marked", "marcado") : FS_TR(lang, "marked", "marcados"));
+}
+
+void fs_ui_build_pick_more(fs_lang lang, char *out, size_t n)
+{
+    snprintf(out, n, "%s", FS_TR(lang, "More files than fit here: write the exact name in apps.ini.", "Hay más archivos de los que caben: escribe el nombre exacto en apps.ini."));
+}
+
 int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *title, size_t tcap,
                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
 {

@@ -45,6 +45,9 @@ typedef enum {
     FS_STR_APPS_HINT_REMOVE,
     FS_STR_LIST_HINT,
     FS_STR_CHIP_SELF,
+    FS_STR_PICK_OK,
+    FS_STR_PICK_HINT,
+    FS_STR_PICK_BAR,
     FS_STR_COUNT
 } fs_ui_str;
 
