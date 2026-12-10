@@ -362,6 +362,11 @@ bool fs_chunk_close(fs_chunk_writer *w, bool keep)
     return ok;
 }
 
+bool fs_file_sha256(const char *path, uint8_t out[FS_SHA256_SIZE])
+{
+    return hash_file(path, out, NULL);
+}
+
 bool fs_remove_tmp_file(const char *path)
 {
     return in_tmp_dir(path) && remove(path) == 0;

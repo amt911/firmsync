@@ -10,6 +10,8 @@
 #include "core/apps.h"
 #include "core/config.h"
 #include "core/github.h"
+#include "core/luma_install.h"
+#include "core/marker.h"
 #include "core/release_plan.h"
 #include "core/selfupdate.h"
 #include "core/ratelimit.h"
@@ -137,6 +139,28 @@ void fs_app_check(fs_app *app);
 
 /* Downloads, verifies, unpacks and validates component `i` into sdmc:/3ds/firmsync/tmp/. */
 bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx);
+
+/* ---- Luma3DS on the SD (milestone 5): after fs_app_download of component 0 ---- */
+
+typedef struct {
+    fs_luma_plan plan;
+    fs_ready_marker marker;
+    uint8_t *data[FS_LUMA_NFILES]; /* the files of tmp/, as hashed for the plan */
+    size_t len[FS_LUMA_NFILES];
+    bool have_sd;                  /* the SD boot.firm is Luma: its version */
+    fs_version_t sd;
+    bool force_not_luma;           /* what this job was prepared with (a parameter, never kept between jobs) */
+} fs_luma_job;
+
+/* Reads the ready marker and the files of tmp/, re-hashes them, looks at the SD and builds the plan. `job` is zeroed first.
+ * False only when it could not even be prepared (out of memory, no checked release); then app->message says why. A
+ * refusal is a true return with job->plan.verdict set. Writes nothing. Free the job with fs_app_luma_job_free. */
+bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job);
+/* Executes the plan, files in plan order (boot.firm last), each through the safe-write function with the planned SHA-256,
+ * after checking that its destination still is what the plan saw. Records state.json (not under dry_run). App->message
+ * says "N of M written" and names the failing file when it stops partway. */
+bool fs_app_luma_install(fs_app *app, fs_luma_job *job);
+void fs_app_luma_job_free(fs_luma_job *job);
 
 /* True when the app's status offers an install or update (checked, and not up to date). */
 bool fs_app_install_offered(const fs_app *app, int i);

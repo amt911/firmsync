@@ -4,6 +4,7 @@
 #include <3ds.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <time.h>
@@ -451,12 +452,100 @@ static void ui_download(session *s, int i)
     end_busy(s);
 }
 
+/* "Download Luma3DS": download, then (when everything validated) one confirmation and the install on the SD. A second
+ * question follows when the release is older, the same version with other bytes, or its version is not understood; a
+ * boot.firm on the SD that is not Luma is refused unless the user says "replace anyway" (then the install confirmation is a
+ * danger one: two questions). `auto_yes` (test builds only) answers the install questions itself, never the refusal. */
+static void ui_luma(session *s, bool auto_yes)
+{
+    fs_app *app = s->app;
+    ui_download(s, 0);
+    if (app->comps[0].status != FS_CS_DOWNLOADED) {
+        return; /* the reason is on the bottom screen */
+    }
+    fs_luma_job *job = calloc(1, sizeof(*job)); /* holds the files: off the stack */
+    if (job == NULL) {
+        fs_app_notice(app, true, FS_TR(app->lang, "Luma3DS: out of memory.", "Luma3DS: sin memoria."));
+        return;
+    }
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    if (!fs_app_luma_prepare(app, false, job)) {
+        free(job);
+        return;
+    }
+    if (job->plan.verdict == FS_LUMA_NOT_LUMA) {
+        int n = fs_ui_build_sentence_confirm(FS_TR(app->lang, "boot.firm is not Luma3DS", "boot.firm no es Luma3DS"),
+                                             FS_TR(app->lang, "The boot.firm on the SD is not Luma3DS (another FIRM that someone boots). Replace it anyway? Its copy is kept as .bak.",
+                                                   "El boot.firm de la SD no es Luma3DS (otro FIRM que alguien arranca). ¿Reemplazarlo igualmente? Su copia queda como .bak."),
+                                             title, sizeof(title), lines);
+        for (int k = 0; k < n; k++) {
+            shown[k] = lines[k];
+        }
+        build_model(s);
+        if (auto_yes || !fs_ui_confirm(s->ui, &s->model, title, shown, n, true)) {
+            fs_app_notice(app, true, fs_luma_verdict_message(FS_LUMA_NOT_LUMA, app->lang));
+            fs_app_luma_job_free(job);
+            free(job);
+            return;
+        }
+        fs_app_luma_job_free(job);
+        if (!fs_app_luma_prepare(app, true, job)) {
+            free(job);
+            return;
+        }
+    }
+    if (job->plan.verdict != FS_LUMA_OK) {
+        fs_app_notice(app, job->plan.verdict != FS_LUMA_NOTHING, fs_luma_verdict_message(job->plan.verdict, app->lang));
+        fs_app_luma_job_free(job);
+        free(job);
+        return;
+    }
+    fs_ui_luma_confirm c = {&job->plan, job->have_sd, job->sd, app->luma_running, app->running, app->cfg.dry_run};
+    int n = fs_ui_build_luma_confirm(app->lang, &c, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    bool go = auto_yes;
+    if (!go) {
+        build_model(s);
+        go = fs_ui_confirm(s->ui, &s->model, title, shown, n, job->plan.not_luma_forced);
+    }
+    if (go && job->plan.ask != FS_LUMA_ASK_NONE && !auto_yes) {
+        n = fs_ui_build_sentence_confirm(FS_TR(app->lang, "Are you sure?", "¿Seguro?"), fs_luma_ask_message(job->plan.ask, app->lang), title,
+                                         sizeof(title), lines);
+        for (int k = 0; k < n; k++) {
+            shown[k] = lines[k];
+        }
+        build_model(s);
+        go = fs_ui_confirm(s->ui, &s->model, title, shown, n, true);
+    }
+    if (!go) {
+        fs_app_notice(app, false, FS_TR(app->lang, "Luma3DS: cancelled, nothing was written to the SD.", "Luma3DS: cancelado, no se escribió nada en la SD."));
+    } else {
+        snprintf(s->label, sizeof(s->label), FS_TR(app->lang, "Installing Luma3DS…", "Instalando Luma3DS…"));
+        begin_busy(s, FS_TR(app->lang, "Writing to the SD. Do not turn off the console.", "Escribiendo en la SD. No apagues la consola."), -1);
+        fs_app_luma_install(app, job);
+        end_busy(s);
+    }
+    fs_app_luma_job_free(job);
+    free(job);
+}
+
 #ifdef FIRMSYNC_AUTORUN
 static void ui_download_pending(session *s)
 {
     for (int i = 0; i < 2; i++) {
         if (s->app->comps[i].enabled && s->app->comps[i].status == FS_CS_UPDATE) {
-            ui_download(s, i);
+            if (i == 0) {
+#ifdef FIRMSYNC_AUTORUN_CONFIRM
+                ui_luma(s, false); /* screenshots: stops at the questions */
+#else
+                ui_luma(s, true); /* NO confirmation in an autorun build: never ship one */
+#endif
+            } else {
+                ui_download(s, i);
+            }
         }
     }
 }
@@ -945,7 +1034,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
             if (s.page == 1) {
                 ui_install_selected(&s);
             } else {
-                ui_download(&s, 0);
+                ui_luma(&s, false);
             }
             discard_input();
             break;

@@ -25,6 +25,8 @@
 /* Whole file into a malloc'd buffer (free it). False if missing, unreadable or over max_len. */
 bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len);
 bool fs_file_exists(const char *path);
+/* SHA-256 of a file of any size, read in chunks. False when it cannot be read. */
+bool fs_file_sha256(const char *path, uint8_t out[FS_SHA256_SIZE]);
 
 /* Creates every missing directory of `path`'s parent; `path` must pass fs_path_check_sd. */
 bool fs_make_parents(const char *path);
