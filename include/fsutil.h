@@ -25,6 +25,8 @@
 /* Whole file into a malloc'd buffer (free it). False if missing, unreadable or over max_len. */
 bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len);
 bool fs_file_exists(const char *path);
+/* SHA-256 of a file of any size, read in chunks. False when it cannot be read. */
+bool fs_file_sha256(const char *path, uint8_t out[FS_SHA256_SIZE]);
 
 /* Creates every missing directory of `path`'s parent; `path` must pass fs_path_check_sd. */
 bool fs_make_parents(const char *path);
@@ -61,6 +63,11 @@ bool fs_chunk_write(fs_chunk_writer *w, const uint8_t *data, size_t n);
 bool fs_chunk_close(fs_chunk_writer *w, bool keep);
 /* Removes a file inside FS_TMP_DIR (a downloaded CIA after its install); false for any other path. */
 bool fs_remove_tmp_file(const char *path);
+
+/* log.txt at the cap (core/logrot.h) becomes log.old.txt, replacing the previous one; true when it rotated. Called once
+ * at start, before the first line is logged. */
+#define FS_LOG_OLD_PATH "sdmc:/3ds/firmsync/log.old.txt"
+bool fs_log_rotate(void);
 
 /* ---- CIA installs through AM (the system installer): the only code that calls it ---- */
 

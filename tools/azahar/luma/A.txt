@@ -1,0 +1,11 @@
+untilframe 120
+click 563 552
+until v13.5,  @120
+click 716 552
+until plan verdict @120
+pause 2
+shot A-confirm-en
+click 566 691
+until would install @60
+pause 1
+shot A-result-en

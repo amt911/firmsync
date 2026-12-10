@@ -117,6 +117,9 @@ void fs_app_self_check(fs_app *app)
     if (!s->repo_ok) {
         return;
     }
+#if defined(FIRMSYNC_FAKE_LUMA_RELEASE) && !defined(FIRMSYNC_FAKE_SELF_RELEASE)
+    return; /* emulator scenarios with fixtures make no request at all (the real-network run is separate) */
+#endif
     s->attempted = true;
     bool none = false;
     char *json = fetch_release(app, &none, s->error, sizeof(s->error));
