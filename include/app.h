@@ -147,6 +147,8 @@ typedef struct {
     fs_fail_kind fail_kind;      /* set by fs_app_install_app and fs_app_prepare_cia (FS_FAIL_NONE on success) */
     fs_pick_set *pick;           /* the candidate files of app `pick_app` (heap, fs_app_pick_prepare), NULL = none */
     int pick_app;
+    char *rel_json;              /* the release answer fs_app_pick_prepare fetched: the re-check after the picker reuses it (one query per repo per action) */
+    char rel_url[300];
     struct fs_zip_job *zjob;     /* the downloaded zip of app `zjob_app`, planned and waiting for the confirmation (heap) */
     int zjob_app;
     fs_self_rt self;

@@ -800,6 +800,7 @@ static inst_result ui_install_zip(session *s, int i)
     const char *shown[FS_UI_CONFIRM_MAX_LINES];
     fs_ui_zip_confirm c;
     if (!fs_app_zip_confirm_fill(s->app, i, &c)) {
+        fs_app_cia_discard(s->app, i);
         return INST_FAILED;
     }
     int n = fs_ui_build_zip_confirm(s->app->lang, &c, title, sizeof(title), lines);

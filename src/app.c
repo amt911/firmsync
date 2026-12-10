@@ -200,6 +200,8 @@ void fs_app_exit(fs_app *app)
     free_udb(app);
     free(app->pick);
     app->pick = NULL;
+    free(app->rel_json);
+    app->rel_json = NULL;
     if (app->zjob != NULL) {
         zip_job_free(app);
     }
@@ -381,6 +383,10 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         snprintf(err, errlen, "%s", FS_TR(app->lang, "Address too long.", "Dirección demasiado larga."));
         return FETCH_FAIL;
     }
+    if (app->rel_json != NULL && strcmp(app->rel_url, url) == 0) { /* the picker just fetched this answer */
+        parse_all(app, src, app->rel_json, list, w, NULL);
+        return FETCH_OK;
+    }
     fs_net_response resp;
 #ifdef FIRMSYNC_FAKE_LUMA_RELEASE
     if (strcmp(name, "Luma3DS") == 0 || (strcmp(name, "GodMode9") == 0 && fake_gm9_on())) {
@@ -412,6 +418,15 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
     }
     parse_all(app, src, (const char *)resp.body, list, w, pick);
+    if (pick != NULL && strlen(url) < sizeof(app->rel_url)) { /* kept for the re-check once the picker saved */
+        free(app->rel_json);
+        app->rel_json = malloc(resp.len + 1);
+        if (app->rel_json != NULL) {
+            memcpy(app->rel_json, resp.body, resp.len);
+            app->rel_json[resp.len] = '\0';
+            snprintf(app->rel_url, sizeof(app->rel_url), "%s", url);
+        }
+    }
     fs_net_free(&resp);
     return FETCH_OK;
 }
@@ -2296,8 +2311,7 @@ static bool install_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
     if (job->has_cia) {
         part_result r = install_cia(app, i, false, false, &recorded, note, sizeof(note));
         if (r == PART_FAILED && rt->cia_needs_reinstall) {
-            snprintf(notes, sizeof(notes), "%s", note);
-            zip_finish(app, i, false, notes);
+            /* nothing is installed yet and the status stays as it was: fs_app_cia_reinstall finishes it, a decline leaves it pending */
             return true; /* main asks the second question; the zip stays for it */
         }
         if (r == PART_FAILED) {
@@ -2325,6 +2339,8 @@ bool fs_app_needs_pick(const fs_app *app, int i)
 
 void fs_app_pick_free(fs_app *app)
 {
+    free(app->rel_json); /* a cancelled picker leaves no answer to be reused later */
+    app->rel_json = NULL;
     free(app->pick);
     app->pick = NULL;
     app->pick_app = -1;
@@ -2360,6 +2376,8 @@ bool fs_app_pick_prepare(fs_app *app, int i)
     }
     if (set->n == 0) {
         free(set);
+        free(app->rel_json);
+        app->rel_json = NULL;
         say(app, true, "%s: %s", e->name, FS_TR(app->lang, "the release has no files to choose from any more. Check again.", "la versión ya no tiene archivos entre los que elegir. Comprueba de nuevo."));
         return false;
     }
@@ -2415,7 +2433,9 @@ bool fs_app_pick_apply(fs_app *app, int i, const fs_pick_mark *marks, size_t n)
     }
     free(out);
     free(text);
-    fs_app_pick_free(app);
+    free(app->pick); /* (not fs_app_pick_free: the fetched answer is still needed by the re-check below) */
+    app->pick = NULL;
+    app->pick_app = -1;
     if (ok) {
         /* The section(s) of that repo are checked again, so the file is looked at before anything is installed. */
         for (size_t k = 0; k < app->cfg.napps; k++) {
@@ -2425,6 +2445,8 @@ bool fs_app_pick_apply(fs_app *app, int i, const fs_pick_mark *marks, size_t n)
         }
         free_udb(app);
     }
+    free(app->rel_json); /* one answer serves one action */
+    app->rel_json = NULL;
     return ok;
 }
 
@@ -2691,6 +2713,10 @@ static bool save_apps(fs_app *app, const char *out, size_t n)
         return false;
     }
     load_apps(app);
+    if (app->apps_error[0] != '\0') { /* it was written but does not load: say so, not "updated" */
+        say(app, true, FS_TR(app->lang, "apps.ini was saved but does not load: %s", "apps.ini se guardó pero no carga: %s"), app->apps_error);
+        return false;
+    }
     return true;
 }
 
