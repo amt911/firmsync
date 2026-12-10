@@ -599,7 +599,12 @@ static float log_measure(void *ctx, const char *s, size_t len)
         return 1.0e9f;
     memcpy(b, s, len);
     b[len] = '\0';
-    return measure(((log_measure_ctx *)ctx)->ui, b, PX(LOG_TEXT_PX));
+    /* the face text() will draw the row with: a bundled font when it has every glyph, else the system font */
+    char sb[TEXT_MAX], e[TEXT_MAX + 4];
+    const char *shown;
+    face f;
+    fs_ui_sanitize(b, sb, sizeof(sb));
+    return layout(((log_measure_ctx *)ctx)->ui, sb, LOG_TEXT_PX, false, 0.0f, &f, e, &shown);
 }
 
 static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const log_view *v, int first)
