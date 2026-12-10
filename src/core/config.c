@@ -403,14 +403,14 @@ static bool open_app(const char *name, size_t n, fs_config_t *cfg, int line, fs_
     trim(&name, &n);
     /* The name also makes the default path, sdmc:/3ds/<name>.3dsx: these characters keep it a
      * plain, visible FAT file name. */
-    bool ok = n >= 1 && n < FS_APP_NAME_MAX && name[0] != '.';
+    bool ok = n >= 1 && n < FS_APP_NAME_MAX && name[0] != '.' && name[n - 1] != '.';
     for (size_t i = 0; ok && i < n; i++) {
         ok = app_name_char(name[i]);
     }
     if (!ok) {
         return fail(err, line,
-                    FS_TR(lang, "[%.*s]: an app name has 1 to %d characters (letters, digits, spaces and . _ + -), not starting with '.'",
-                          "[%.*s]: el nombre de una app tiene de 1 a %d caracteres (letras, números, espacios y . _ + -) y no empieza por '.'"),
+                    FS_TR(lang, "[%.*s]: an app name has 1 to %d characters (letters, digits, spaces and . _ + -), not starting or ending with '.'",
+                          "[%.*s]: el nombre de una app tiene de 1 a %d caracteres (letras, números, espacios y . _ + -) y no empieza ni acaba en '.'"),
                     (int)n, name, FS_APP_NAME_MAX - 1);
     }
     if (cfg->napps == FS_APPS_MAX) {

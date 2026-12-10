@@ -283,9 +283,10 @@ int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *titl
         fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     }
     if (c->extras == FS_UI_EXTRAS_PLAN && c->extras_files > 0) {
-        unsigned f = c->extras_files, m = c->extras_conflicts;
-        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Extras: %u %s (%u %s)", "Extras: %u %s (%u %s)"), f,
-                 f == 1 ? FS_TR(lang, "file", "archivo") : FS_TR(lang, "files", "archivos"), m,
+        unsigned f = c->extras_files, r = c->extras_replaced, m = c->extras_conflicts;
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Extras: %u %s, %u %s (old kept as .bak), %u %s", "Extras: %u %s, %u %s (viejo en .bak), %u %s"), f,
+                 f == 1 ? FS_TR(lang, "file", "archivo") : FS_TR(lang, "files", "archivos"), r,
+                 r == 1 ? FS_TR(lang, "replaces", "reemplaza") : FS_TR(lang, "replace", "reemplazan"), m,
                  m == 1 ? FS_TR(lang, "conflict", "conflicto") : FS_TR(lang, "conflicts", "conflictos"));
         fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     } else if (c->extras == FS_UI_EXTRAS_REFUSED) {

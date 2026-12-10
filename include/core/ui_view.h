@@ -108,7 +108,8 @@ typedef struct {
     fs_ui_integrity cia_integrity;
     const uint8_t *cia_sha256;
     fs_ui_extras extras;       /* the app's extra files: none, a plan, or refused */
-    unsigned extras_files;     /* to be written (conflicts included) */
+    unsigned extras_files;     /* to be written (replacements and conflicts included) */
+    unsigned extras_replaced;  /* of those, existing files the install replaces (each is kept once as .bak) */
     unsigned extras_conflicts; /* different files in the way: the extra goes to <file>.new */
     const char *extras_error;  /* why they were refused (already a full line), NULL = a generic one */
 } fs_ui_app_confirm;

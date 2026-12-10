@@ -741,22 +741,26 @@ static void test_app_confirm_extras(void)
     /* a plan: files to write and conflicts */
     c.extras = FS_UI_EXTRAS_PLAN;
     c.extras_files = 3;
+    c.extras_replaced = 1;
     c.extras_conflicts = 1;
     n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK_EQ_INT(n, 4);
-    CHECK_EQ_STR(lines[3], "Extras: 3 files (1 conflict)");
+    CHECK_EQ_STR(lines[3], "Extras: 3 files, 1 replaces (old kept as .bak), 1 conflict");
     c.extras_files = 1;
+    c.extras_replaced = 0;
     c.extras_conflicts = 0;
     fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
-    CHECK_EQ_STR(lines[3], "Extras: 1 file (0 conflicts)");
+    CHECK_EQ_STR(lines[3], "Extras: 1 file, 0 replace (old kept as .bak), 0 conflicts");
     c.extras_files = 12;
+    c.extras_replaced = 4;
     c.extras_conflicts = 2;
     fs_ui_build_app_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
-    CHECK_EQ_STR(lines[3], "Extras: 12 archivos (2 conflictos)");
+    CHECK_EQ_STR(lines[3], "Extras: 12 archivos, 4 reemplazan (viejo en .bak), 2 conflictos");
     c.extras_files = 2;
+    c.extras_replaced = 1;
     c.extras_conflicts = 1;
     fs_ui_build_app_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
-    CHECK_EQ_STR(lines[3], "Extras: 2 archivos (1 conflicto)");
+    CHECK_EQ_STR(lines[3], "Extras: 2 archivos, 1 reemplaza (viejo en .bak), 1 conflicto");
     /* a plan with nothing to write: no line */
     c.extras_files = 0;
     c.extras_conflicts = 0;
@@ -775,6 +779,7 @@ static void test_app_confirm_extras(void)
     uint8_t sha[FS_SHA256_SIZE] = {0};
     c.extras = FS_UI_EXTRAS_PLAN;
     c.extras_files = 5;
+    c.extras_replaced = 0;
     c.extras_conflicts = 0;
     c.has_cia = true;
     c.title_id = 0x000400000BCFFF00ull;
@@ -785,7 +790,7 @@ static void test_app_confirm_extras(void)
     n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK_EQ_INT(n, 7);
     CHECK_EQ_INT(FS_UI_CONFIRM_MAX_LINES, 7);
-    CHECK_EQ_STR(lines[6], "Extras: 5 files (0 conflicts)");
+    CHECK_EQ_STR(lines[6], "Extras: 5 files, 0 replace (old kept as .bak), 0 conflicts");
 }
 
 static void test_reinstall_confirm(void)

@@ -563,6 +563,7 @@ static void test_app_errors(void)
     expect_apps_error("[Ane/mone]\nrepo = a/b\n", 1, "Ane/mone");
     expect_apps_error("[Ane:mone]\nrepo = a/b\n", 1, "Ane:mone");
     expect_apps_error("[Ané]\n", 1, "Ané");
+    expect_apps_error("[trailing.]\nrepo = a/b\n", 1, "trailing.");   /* FAT drops a trailing dot: the file would be another one */
     expect_apps_error("[.hidden]\nrepo = a/b\n", 1, ".hidden");     /* the default path would be a hidden file */
     expect_apps_error("[Abcdefghijklmnopqrstuvwxy]\n", 1, "Abcdefghijklmnopqrstuvwxy"); /* 25 bytes */
     expect_apps_error(anemone_plus("[anemone3ds]\nrepo = a/b\n"), 3, "anemone3ds"); /* same name, other case */
