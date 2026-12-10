@@ -497,7 +497,7 @@ bool fs_app_install_offered(const fs_app *app, int i)
 void fs_app_check(fs_app *app)
 {
     if (!app->cfg_ok || !app->net_ready) {
-        say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available.", "La red no está disponible.") : app->cfg_error);
+        say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available. Turn Wi-Fi on and try again.", "La red no está disponible. Activa el Wi-Fi e inténtalo de nuevo.") : app->cfg_error);
         return;
     }
     /* Once a site says "rate limited", its other requests would only fail the same way; the other sites go on. */
@@ -620,7 +620,7 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
             return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
         }
         if (fs_file_exists(marker_path) && !fs_remove_tmp_file(marker_path)) {
-            return fail(app, c, FS_TR(app->lang, "could not remove the old ready marker.", "no se pudo quitar la marca de listo anterior."));
+            return fail(app, c, FS_TR(app->lang, "could not delete the old ready marker in sdmc:/3ds/firmsync/tmp/. Is the SD card locked?", "no se pudo borrar la marca de listo anterior de sdmc:/3ds/firmsync/tmp/. ¿La SD está bloqueada?"));
         }
     }
 
@@ -720,7 +720,7 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
                 uint8_t h[FS_SHA256_SIZE];
                 fs_sha256(data, size, h);
                 if (!marker_ok || !fs_marker_add(&marker, it->path, h)) {
-                    snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker.", "no se pudo anotar un archivo en la marca de listo."));
+                    snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker (out of memory). Close other apps and try again.", "no se pudo anotar un archivo en la marca de listo (sin memoria). Cierra otras apps e inténtalo de nuevo."));
                     ok = false;
                 }
             }
@@ -808,7 +808,7 @@ static bool save_state(fs_app *app, char *err, size_t errlen)
     }
     char *json = fs_state_serialize(&app->state);
     if (json == NULL) {
-        snprintf(err, errlen, "%s", FS_TR(app->lang, "could not build state.json (out of memory).", "no se pudo crear state.json (sin memoria)."));
+        snprintf(err, errlen, "%s", FS_TR(app->lang, "could not build state.json (out of memory). Close other apps and try again.", "no se pudo crear state.json (sin memoria). Cierra otras apps e inténtalo de nuevo."));
         return false;
     }
     fs_write_req sreq = {FS_STATE_PATH, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
@@ -1154,7 +1154,7 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
                               sizeof(err));
     if (!fs_chunk_close(sink.w, ok) && ok) {
         ok = false;
-        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card.", "no se pudo terminar de escribir el CIA en la tarjeta SD."));
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card. Is it full or locked?", "no se pudo terminar de escribir el CIA en la tarjeta SD. ¿Está llena o bloqueada?"));
         sd_failed = true;
     }
     if (!ok) {
@@ -1569,7 +1569,7 @@ bool fs_app_set_browser(fs_app *app, bool on)
 const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx)
 {
     if (!app->net_ready) {
-        say(app, true, "%s", FS_TR(app->lang, "The network is not available.", "La red no está disponible."));
+        say(app, true, "%s", FS_TR(app->lang, "The network is not available. Turn Wi-Fi on and try again.", "La red no está disponible. Activa el Wi-Fi e inténtalo de nuevo."));
         return NULL;
     }
     fs_source_t src = {FS_SRC_UDB, ""};

@@ -402,8 +402,8 @@ const char *fs_github_result_message(fs_github_result r, fs_lang lang)
         return FS_TR(lang, "GitHub answered correctly.",
                      "Respuesta de GitHub correcta.");
     case FS_GH_BAD_JSON:
-        return FS_TR(lang, "GitHub sent a response that cannot be understood.",
-                     "GitHub ha devuelto una respuesta que no se entiende.");
+        return FS_TR(lang, "GitHub sent a response that cannot be understood. Try again later.",
+                     "GitHub ha devuelto una respuesta que no se entiende. Inténtalo más tarde.");
     case FS_GH_NO_RELEASE:
         return FS_TR(lang, "There is no usable published release.",
                      "No hay ninguna versión publicada que se pueda usar.");
@@ -449,11 +449,11 @@ const char *fs_source_result_message(fs_github_result r, fs_source_kind kind, fs
     if (r == FS_GH_BAD_JSON) {
         switch (kind) {
         case FS_SRC_CODEBERG:
-            return FS_TR(lang, "Codeberg sent a response that cannot be understood.", "Codeberg ha devuelto una respuesta que no se entiende.");
+            return FS_TR(lang, "Codeberg sent a response that cannot be understood. Try again later.", "Codeberg ha devuelto una respuesta que no se entiende. Inténtalo más tarde.");
         case FS_SRC_GITLAB:
-            return FS_TR(lang, "GitLab sent a response that cannot be understood.", "GitLab ha devuelto una respuesta que no se entiende.");
+            return FS_TR(lang, "GitLab sent a response that cannot be understood. Try again later.", "GitLab ha devuelto una respuesta que no se entiende. Inténtalo más tarde.");
         case FS_SRC_UDB:
-            return FS_TR(lang, "Universal-DB sent a response that cannot be understood.", "Universal-DB ha devuelto una respuesta que no se entiende.");
+            return FS_TR(lang, "Universal-DB sent a response that cannot be understood. Try again later.", "Universal-DB ha devuelto una respuesta que no se entiende. Inténtalo más tarde.");
         case FS_SRC_GITHUB:
             break;
         }

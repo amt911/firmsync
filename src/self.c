@@ -289,7 +289,7 @@ static bool update_cia(fs_app *app, fs_net_progress progress, void *ctx)
 #endif
     if (!fs_chunk_close(sink.w, ok) && ok) {
         ok = false;
-        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card.", "no se pudo terminar de escribir el CIA en la tarjeta SD."));
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card. Is it full or locked?", "no se pudo terminar de escribir el CIA en la tarjeta SD. ¿Está llena o bloqueada?"));
     }
     if (!ok) {
         return failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), err);
