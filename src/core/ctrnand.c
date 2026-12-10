@@ -201,6 +201,42 @@ bool fs_cn_sync_button(fs_cn_cmp cmp)
     return cmp == FS_CN_DIFFERS || cmp == FS_CN_MISSING || cmp == FS_CN_UNREADABLE;
 }
 
+bool fs_cn_any_button(const fs_cn_state *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (s[i].checked && fs_cn_sync_button(s[i].cmp)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool fs_cn_explain(fs_lang lang, const fs_cn_state *s, size_t n, bool only_refused, char *out, size_t cap)
+{
+    bool refused = false;
+    size_t len = 0;
+    if (cap == 0) {
+        return false;
+    }
+    out[0] = '\0';
+    for (size_t i = 0; i < n; i++) {
+        const fs_cn_state *f = &s[i];
+        bool is_refused = f->dec.action == FS_CN_REFUSED;
+        if (!f->checked || (only_refused && !(is_refused && fs_cn_sync_button(f->cmp)))) {
+            continue;
+        }
+        refused = refused || is_refused;
+        if (len + 1 >= cap) {
+            continue; /* full: the flag still counts the files that did not fit */
+        }
+        const char *why = f->dec.action == FS_CN_NOOP ? FS_TR(lang, "already the same as the SD", "ya es igual que la SD")
+                                                      : fs_cn_reason_message(f->dec.reason, f->comp, lang);
+        size_t w = (size_t)snprintf(out + len, cap - len, "%snand:%s: %s", len > 0 ? " " : "", f->dest, why);
+        len += w < cap - len ? w : cap - len - 1;
+    }
+    return refused;
+}
+
 fs_cn_recheck_result fs_cn_recheck(const fs_cn_input *planned, const fs_cn_input *now, bool forced)
 {
     fs_cn_decision dp = fs_cn_decide(planned);
