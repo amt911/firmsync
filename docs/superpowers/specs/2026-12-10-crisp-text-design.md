@@ -65,7 +65,7 @@ the fonts are not sold on their own.
 ## Cost
 
 Every BCFNT from mkbcfnt is one 1024x1024 sheet, about 513 KB whatever the size or the glyph count (measured with 95, 194 and
-322 glyphs), so twelve files add about 6 MB to the `.3dsx` and the `.cia` (the `.3dsx` was 386 KB before). romfs is not
+322 glyphs), so twelve files take the `.3dsx` from 386 KB to 7.7 MB and the `.cia` to 7.3 MB (measured, clean container builds). romfs is not
 compressed. If that matters, drop Bold sizes that are not used (8 px, and 10 px if its Bold is never drawn) or compress the
 files and inflate at load; not done.
 
