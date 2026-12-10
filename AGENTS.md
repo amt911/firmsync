@@ -404,7 +404,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Unattended mode** (user, 2026-12-09 night: "pasa a modo desatendido, puedes hacer push, pr y merge
     a main, como hasta ahora"): push, PR and merge for the apps follow-ups. Limits: no force push, no direct
     push to `main`, no release.
-  - **`v0.1.0` published by the agent** (user, 2026-12-10: "Publica tú la primera release"); later releases stay the user's call.
+  - **Agent releases, user-asked** (2026-12-10): `v0.1.0` ("Publica tú la primera release"), `v0.2.0` ("genera versión"). Else user.
   - **Explicit go for the CTRNAND milestones** (user, 2026-12-10: "Te doy el visto bueno"; "Y quiero que esté en la nand"):
     covers 6 and 7; only 6 writes Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
