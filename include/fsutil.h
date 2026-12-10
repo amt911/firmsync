@@ -79,6 +79,7 @@ typedef struct {
     bool delete_first;    /* AM_DeleteTitle on the SD first: only after the user's second confirmation */
     fs_lang lang;
     bool self_update;     /* the CIA is FirmSync's own update: only its own title ID passes, and delete_first is refused */
+    const uint8_t *expected_sha256; /* NULL = none; else the source's SHA-256 of the whole file, checked on the bytes streamed to AM */
 } fs_cia_install_req;
 
 typedef struct {
@@ -91,7 +92,7 @@ typedef struct {
 
 /* validate (again: no caller can skip it) -> HOME and sleep off -> amInit -> [AM_DeleteTitle] ->
  * AM_InitializeExternalTitleDatabase -> AM_StartCiaInstall on MEDIATYPE_SD -> 256 KiB chunks through FSFILE_Write
- * (Result and byte count checked; the streamed bytes are hashed against the TMD and their head parsed again, and
+ * (Result and byte count checked; the streamed bytes are hashed against the TMD, against `expected_sha256` when set, and their head parsed again, and
  * AM_CancelCIAInstall runs before Finish when they differ from what was validated) -> AM_FinishCiaInstall; AM_CancelCIAInstall on any failure after the start.
  * Never NAND media, never a firmware install, never a ticket deletion. */
 bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, char *err, size_t errlen);

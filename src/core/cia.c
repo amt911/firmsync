@@ -403,3 +403,8 @@ const char *fs_cia_am_message(uint32_t r, fs_lang lang)
     }
     return NULL;
 }
+
+bool fs_cia_whole_digest_ok(const uint8_t *expected, const uint8_t got[32])
+{
+    return expected == NULL || memcmp(expected, got, 32) == 0;
+}

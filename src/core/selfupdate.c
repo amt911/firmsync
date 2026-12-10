@@ -276,3 +276,40 @@ void fs_self_plan_make(fs_self_plan *p, const char *repo, bool have_title, uint6
     }
     p->enabled = true;
 }
+
+fs_self_line_kind fs_self_status_line(bool attempted, bool checked, const char *error, bool enabled, const char *off, const fs_self_check *check,
+                                      fs_lang lang, char *out, size_t cap)
+{
+    if (cap == 0) {
+        return FS_SELF_LINE_NONE;
+    }
+    out[0] = '\0';
+    if (attempted && !checked) {
+        snprintf(out, cap, FS_TR(lang, "FirmSync: could not check (%s).", "FirmSync: no se pudo comprobar (%s)."),
+                 error != NULL && error[0] != '\0' ? error : FS_TR(lang, "unknown error", "error desconocido"));
+        return FS_SELF_LINE_ERROR;
+    }
+    if (!checked || check == NULL) {
+        return FS_SELF_LINE_NONE;
+    }
+    switch (check->state) {
+    case FS_SELF_REFUSED:
+        snprintf(out, cap, FS_TR(lang, "FirmSync %s was not offered: %s.", "No se ofrece FirmSync %s: %s."), check->release.tag, fs_self_why_message(check->why, lang));
+        return FS_SELF_LINE_ERROR;
+    case FS_SELF_PUBLISHING:
+        snprintf(out, cap, FS_TR(lang, "FirmSync %s is being published; try again in a few minutes.", "FirmSync %s se está publicando; inténtalo de nuevo en unos minutos."), check->release.tag);
+        return FS_SELF_LINE_NEUTRAL;
+    case FS_SELF_AVAILABLE:
+        if (enabled) {
+            return FS_SELF_LINE_NONE; /* counted as an update */
+        }
+        snprintf(out, cap, FS_TR(lang, "FirmSync %s is available, but self-update is off: %s.", "FirmSync %s está disponible, pero la autoactualización está desactivada: %s."), check->release.tag,
+                 off != NULL ? off : "");
+        return FS_SELF_LINE_NEUTRAL;
+    case FS_SELF_UP_TO_DATE:
+    case FS_SELF_DEV:
+    case FS_SELF_NO_RELEASE:
+    default:
+        return FS_SELF_LINE_NONE;
+    }
+}

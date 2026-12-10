@@ -932,7 +932,8 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
     fs_app_rt *rt = &app->apps[i];
     char err[260] = "";
     *recorded = true;
-    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false}; /* an app is never a self-update */
+    /* an app is never a self-update; the whole-file digest is checked when its source published one */
+    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false, rt->latest.has_digest ? rt->latest.asset_sha256 : NULL};
     fs_cia_install_result res;
     bool ok = fs_cia_install(&req, &res, err, sizeof(err));
     if (!ok && res.needs_reinstall && !reinstall) {

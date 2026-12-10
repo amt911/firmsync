@@ -82,6 +82,18 @@ fs_self_verify_result fs_self_verify_digest(uint64_t len, const uint8_t sha256[F
 fs_self_verify_result fs_self_verify_buffer(const uint8_t *data, size_t len, const fs_release_t *rel);
 const char *fs_self_verify_message(fs_self_verify_result r, fs_lang lang);
 
+/* What the self part adds to the final status of a check, when nothing else speaks. `attempted`: a request was made;
+ * `checked`: it was answered (`error` says why not). ERROR counts as a failed check, so "up to date" never follows
+ * it; NEUTRAL is information (a release still being published, an update that cannot run here); NONE says nothing. */
+typedef enum {
+    FS_SELF_LINE_NONE = 0,
+    FS_SELF_LINE_ERROR,
+    FS_SELF_LINE_NEUTRAL,
+} fs_self_line_kind;
+
+fs_self_line_kind fs_self_status_line(bool attempted, bool checked, const char *error, bool enabled, const char *off, const fs_self_check *check,
+                                      fs_lang lang, char *out, size_t cap);
+
 /* The most bytes a download of this release may deliver: its listed size, and never above the generic cap. */
 size_t fs_self_download_cap(const fs_release_t *rel);
 

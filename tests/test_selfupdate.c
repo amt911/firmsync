@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/apps.h"
 #include "core/hash.h"
 #include "core/selfupdate.h"
 
@@ -244,6 +245,43 @@ static void test_verify(void)
     CHECK_EQ_INT(fs_self_download_cap(&c3), 64u * 1024 * 1024);
 }
 
+static void test_status_line(void)
+{
+    char out[240];
+    fs_self_check c;
+    const char *a = asset("FirmSync.3dsx", "9", Q(DIG), DL);
+    /* a failed check is an error that names itself: never "up to date" */
+    memset(&c, 0, sizeof(c));
+    CHECK_EQ_INT(fs_self_status_line(true, false, "rate limited until 12:00", true, "", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_ERROR);
+    CHECK_EQ_STR(out, "FirmSync: could not check (rate limited until 12:00).");
+    CHECK_EQ_INT(fs_self_status_line(true, false, "sin red", true, "", &c, FS_LANG_ES, out, sizeof(out)), FS_SELF_LINE_ERROR);
+    CHECK_EQ_STR(out, "FirmSync: no se pudo comprobar (sin red).");
+    CHECK_EQ_INT(fs_self_status_line(true, false, "", true, "", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_ERROR);
+    CHECK(strstr(out, "could not check") != NULL);
+    /* not asked at all (bad repository, GitHub already limited): nothing to say here */
+    CHECK_EQ_INT(fs_self_status_line(false, false, "", false, "off", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_NONE);
+    CHECK_EQ_STR(out, "");
+    /* checked: refused is an error, publishing is neutral, up to date and available say nothing */
+    c = run("0.1.0", false, release("v0.2.0", "\"prerelease\":true,", a));
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", true, "", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_ERROR);
+    CHECK(strstr(out, "v0.2.0") != NULL && strstr(out, "prerelease") != NULL);
+    c = run("0.1.0", false, release("v0.2.0", "", "[]"));
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", true, "", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_NEUTRAL);
+    CHECK_EQ_STR(out, "FirmSync v0.2.0 is being published; try again in a few minutes.");
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", true, "", &c, FS_LANG_ES, out, sizeof(out)), FS_SELF_LINE_NEUTRAL);
+    CHECK_EQ_STR(out, "FirmSync v0.2.0 se está publicando; inténtalo de nuevo en unos minutos.");
+    c = run("0.2.0", false, release("v0.2.0", "", a));
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", true, "", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_NONE);
+    c = run("0.1.0", false, release("v0.2.0", "", a));
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", true, "", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_NONE); /* counted as an update */
+    /* available but self-update is off here: say so, with the reason */
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", false, "it runs from boot.3dsx", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_NEUTRAL);
+    CHECK_EQ_STR(out, "FirmSync v0.2.0 is available, but self-update is off: it runs from boot.3dsx.");
+    c = run("0.0.0-dev", false, release("v0.2.0", "", a));
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", true, "", &c, FS_LANG_EN, out, sizeof(out)), FS_SELF_LINE_NONE);
+    CHECK_EQ_INT(fs_self_status_line(true, true, "", true, "", NULL, FS_LANG_EN, out, 0), FS_SELF_LINE_NONE);
+}
+
 static void test_argv0_and_mode(void)
 {
     char n[FS_PATH_MAX];
@@ -326,6 +364,17 @@ static void test_plan(void)
     CHECK(!p.enabled);
     fs_self_plan_make(&p, REPO, false, 0, 0xF5D17, "sdmc:/3ds/firmsync/FirmSync.3dsx", cfg, FS_LANG_EN);
     CHECK(p.enabled);
+    /* an apps.ini entry equal to argv[0]: the apps list still refuses to install over it, and self-update still accepts its own path */
+    {
+        const char *self_path = "sdmc:/3ds/FirmSync.3dsx";
+        char norm[FS_PATH_MAX];
+        CHECK(fs_self_normalize_argv0("SDMC:/3ds/FirmSync.3dsx", norm, sizeof(norm)));
+        CHECK(fs_app_is_running_binary(self_path, norm));
+        CHECK(fs_app_is_running_binary("SDMC:/3DS/FIRMSYNC.3DSX", norm));
+        fs_self_plan_make(&p, REPO, false, 0, 0xF5D17, "SDMC:/3ds/FirmSync.3dsx", cfg, FS_LANG_EN);
+        CHECK(p.enabled);
+        CHECK_EQ_STR(p.dest, self_path);
+    }
     /* the Spanish reason differs */
     fs_self_plan_make(&p, REPO, false, 0, 0xF5D17, "", cfg, FS_LANG_ES);
     char es[260];
@@ -460,6 +509,18 @@ static void test_own_title(void)
     CHECK_EQ_INT(fs_cia_title_check(0x000400000F5D1700ull, me, true), FS_CIA_ALLOWED);
     CHECK_EQ_INT(fs_cia_title_check(0x000400000BCFFF00ull, me, true), FS_CIA_NOT_OWN);
     /* a self-update is never delete-first; an app's reinstall still can be */
+    {
+        uint8_t a[32], b[32];
+        memset(a, 7, 32);
+        memcpy(b, a, 32);
+        CHECK(fs_cia_whole_digest_ok(NULL, a)); /* the source gave none: nothing to compare */
+        CHECK(fs_cia_whole_digest_ok(b, a));
+        b[31] ^= 1;
+        CHECK(!fs_cia_whole_digest_ok(b, a));
+        b[31] ^= 1;
+        b[0] ^= 0x80;
+        CHECK(!fs_cia_whole_digest_ok(b, a));
+    }
     CHECK(!fs_cia_install_mode_ok(true, true));
     CHECK(fs_cia_install_mode_ok(true, false));
     CHECK(fs_cia_install_mode_ok(false, true));
@@ -477,6 +538,7 @@ int main(void)
     test_publishing();
     test_download_url();
     test_verify();
+    test_status_line();
     test_argv0_and_mode();
     test_plan();
     test_none_and_dev();

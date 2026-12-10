@@ -521,6 +521,8 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
      * from the same chunks, so a file changed since the validation cannot get past. */
     fs_cia_verifier ver;
     fs_cia_verifier_init(&ver, &info);
+    fs_sha256_ctx whole; /* the whole file as AM receives it, against the source's SHA-256 when there is one */
+    fs_sha256_init(&whole);
     uint64_t content_end = info.content_off + info.content_size;
     for (uint64_t off = 0; off < info.total;) {
         size_t want = info.total - off < CIA_READ_CHUNK ? (size_t)(info.total - off) : CIA_READ_CHUNK;
@@ -528,6 +530,7 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
             snprintf(err, errlen, FS_TR(req->lang, "Could not read %s.", "No se pudo leer %s."), req->path);
             goto out;
         }
+        fs_sha256_update(&whole, buf, want);
         if (off < info.content_off) {
             size_t n = info.content_off - off < want ? (size_t)(info.content_off - off) : want;
             memcpy(head + off, buf, n);
@@ -569,6 +572,13 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
         r = fs_cia_verifier_finish(&ver, NULL);
         if (r != FS_CIA_OK) {
             snprintf(err, errlen, FS_TR(req->lang, "%s Install cancelled.", "%s Instalación cancelada."), fs_cia_result_message(r, req->lang));
+            goto out;
+        }
+        uint8_t got[FS_SHA256_SIZE];
+        fs_sha256_final(&whole, got);
+        if (!fs_cia_whole_digest_ok(req->expected_sha256, got)) {
+            snprintf(err, errlen, "%s", FS_TR(req->lang, "The SHA-256 of the CIA streamed to the installer does not match the published one: install cancelled.",
+                                              "El SHA-256 del CIA enviado al instalador no coincide con el publicado: instalación cancelada."));
             goto out;
         }
     }
