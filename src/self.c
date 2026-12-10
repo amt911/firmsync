@@ -81,7 +81,8 @@ static char *fetch_release(fs_app *app, bool *none, char *err, size_t errlen)
     char url[400], neterr[200] = "";
     snprintf(url, sizeof(url), "https://api.github.com/repos/%s/releases/latest", app->self.repo);
     fs_net_response resp;
-    if (!fs_net_get(url, "application/vnd.github+json", false, SELF_API_MAX, NULL, NULL, &resp, app->lang, neterr, sizeof(neterr))) {
+    if (!fs_net_get(url, "application/vnd.github+json", false, SELF_API_MAX, app->check_active ? app->check_net : NULL,
+                    app->check_active ? app->check_ctx : NULL, &resp, app->lang, neterr, sizeof(neterr))) {
         snprintf(err, errlen, "%s", neterr);
         return NULL;
     }
