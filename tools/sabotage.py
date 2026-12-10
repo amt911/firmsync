@@ -58,7 +58,7 @@ ROWS = [
     ("zip-prev-user", "a file the user changed is never replaced", "src/core/extras.c",
      "            case FS_GM9_WRITE_NEW:\n                it->action = FS_EXTRA_NEW;", "            case FS_GM9_WRITE_NEW:\n                it->action = FS_EXTRA_REPLACE;", "test-zip_plan_policy"),
     ("title-owner", "a CIA whose title ID another section installed is refused", "src/core/apps.c",
-     "if (j != app && pat != NULL && fs_github_repo_equal(rec->repo, cfg->apps[j].repo) && fs_glob_match(pat, rec->asset)) {", "if (j != app && pat != NULL && fs_github_repo_equal(rec->repo, cfg->apps[j].repo) && fs_glob_match(pat, rec->asset) && false) {", "test-zip_status"),
+     "            if (j != app) {\n                return (int)j;", "            if (j != app && false) {\n                return (int)j;", "test-zip_status"),
     ("pick-no-silent", "no screen to ask on: the app is skipped, never chosen for", "src/core/apps.c",
      "    return can_ask ? FS_PICK_ASK : FS_PICK_SKIP;", "    return can_ask ? FS_PICK_ASK : FS_PICK_ASK;", "test-zip_status"),
     ("pick-many-only", "only several matching files ask for a choice", "src/core/apps.c",

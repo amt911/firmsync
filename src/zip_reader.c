@@ -88,7 +88,7 @@ bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, fs_lan
 struct fs_zip_cursor {
     const uint8_t *zip;
     size_t len;
-    struct archive *a; /* NULL = not open (or dropped after a failed read) */
+    struct archive *a; /* NULL = none yet, or dropped after a failed read */
     size_t next;       /* index of the next entry header to read */
     uint8_t *block;
 };
