@@ -228,9 +228,9 @@ static bool read_zip_files(const cJSON *arr, fs_state_t *st, fs_lang lang, char 
         if (!cJSON_IsObject(entry)) {
             return fail(err, errlen, FS_TR(lang, "zip_files: an entry is not an object", "zip_files: una entrada no es un objeto"));
         }
-        const char *app = NULL, *path = NULL, *tag = NULL;
+        const char *app = NULL, *path = NULL, *tag = NULL, *updated = "";
         uint8_t sha[FS_SHA256_SIZE];
-        bool seen_app = false, seen_path = false, seen_tag = false, seen_hash = false;
+        bool seen_app = false, seen_path = false, seen_tag = false, seen_hash = false, seen_updated = false;
         for (const cJSON *item = entry->child; item != NULL; item = item->next) {
             const char *key = item->string;
             const char *v = cJSON_IsString(item) ? item->valuestring : NULL;
@@ -243,6 +243,12 @@ static bool read_zip_files(const cJSON *arr, fs_state_t *st, fs_lang lang, char 
             } else if (strcmp(key, "tag") == 0 && !seen_tag) {
                 seen_tag = true;
                 tag = v;
+            } else if (strcmp(key, "updated") == 0 && !seen_updated) {
+                seen_updated = true;
+                if (v == NULL) {
+                    return fail(err, errlen, FS_TR(lang, "zip_files: updated is not a text", "zip_files: updated no es un texto"));
+                }
+                updated = v;
             } else if (strcmp(key, "sha256") == 0 && !seen_hash) {
                 seen_hash = true;
                 if (v == NULL || !fs_sha256_from_hex(v, sha)) {
@@ -258,7 +264,7 @@ static bool read_zip_files(const cJSON *arr, fs_state_t *st, fs_lang lang, char 
         if (path != NULL && fs_state_find_zip_file(st, path) != NULL) {
             return fail(err, errlen, FS_TR(lang, "zip_files: %s appears twice", "zip_files: %s aparece dos veces"), path);
         }
-        if (!fs_state_set_zip_file(st, app != NULL ? app : "", path != NULL ? path : "", sha, tag != NULL ? tag : NULL)) {
+        if (!fs_state_set_zip_file(st, app != NULL ? app : "", path != NULL ? path : "", sha, tag, updated)) {
             return fail(err, errlen, FS_TR(lang, "zip_files: invalid app, path or tag", "zip_files: app, ruta o tag no válidos"));
         }
     }
@@ -476,7 +482,8 @@ char *fs_state_serialize(const fs_state_t *st)
         if (ok) {
             cJSON_AddItemToArray(zips, entry);
             ok = cJSON_AddStringToObject(entry, "app", r->app) != NULL && cJSON_AddStringToObject(entry, "path", r->path) != NULL &&
-                 cJSON_AddStringToObject(entry, "sha256", hex) != NULL && cJSON_AddStringToObject(entry, "tag", r->tag) != NULL;
+                 cJSON_AddStringToObject(entry, "sha256", hex) != NULL && cJSON_AddStringToObject(entry, "tag", r->tag) != NULL &&
+                 (r->updated[0] == '\0' || cJSON_AddStringToObject(entry, "updated", r->updated) != NULL);
         }
     }
 
@@ -696,10 +703,14 @@ const fs_zip_file_record_t *fs_state_find_zip_file(const fs_state_t *st, const c
     return NULL;
 }
 
-bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag)
+bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag,
+                           const char *updated)
 {
+    if (updated == NULL) {
+        updated = "";
+    }
     if (app == NULL || path == NULL || tag == NULL || app[0] == '\0' || strlen(app) >= FS_APP_NAME_MAX ||
-        strlen(tag) >= FS_STATE_TAG_MAX || fs_path_check_sd(path) != FS_PATH_OK) {
+        strlen(tag) >= FS_STATE_TAG_MAX || strlen(updated) >= FS_UPDATED_MAX || fs_path_check_sd(path) != FS_PATH_OK) {
         return false;
     }
     fs_zip_file_record_t *r = (fs_zip_file_record_t *)fs_state_find_zip_file(st, path);
@@ -714,6 +725,7 @@ bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, co
     strcpy(r->path, path); /* fits: the path check bounds it to FS_PATH_MAX - 1 */
     memcpy(r->sha256, sha256, FS_SHA256_SIZE);
     strcpy(r->tag, tag);
+    strcpy(r->updated, updated);
     return true;
 }
 

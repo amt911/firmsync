@@ -9,14 +9,16 @@
 static const uint8_t H1[FS_SHA256_SIZE] = {0x11, 0x22};
 static const uint8_t H2[FS_SHA256_SIZE] = {0x33, 0x44};
 
+#define HX "\"1122000000000000000000000000000000000000000000000000000000000000\""
+
 static void test_set_find_and_replace(void)
 {
     static fs_state_t st;
     fs_state_init(&st);
     CHECK_EQ_INT(st.nzip, 0);
     CHECK(fs_state_find_zip_file(&st, "sdmc:/3ds/nimbus/update/a.ips") == NULL);
-    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/a.ips", H1, "2.2.0"));
-    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/b.ips", H2, "2.2.0"));
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/a.ips", H1, "2.2.0", NULL));
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/b.ips", H2, "2.2.0", NULL));
     CHECK_EQ_INT(st.nzip, 2);
     const fs_zip_file_record_t *r = fs_state_find_zip_file(&st, "sdmc:/3DS/Nimbus/update/A.IPS"); /* FAT: no case */
     CHECK(r != NULL);
@@ -26,7 +28,7 @@ static void test_set_find_and_replace(void)
         CHECK_EQ_MEM(r->sha256, H1, FS_SHA256_SIZE);
     }
     /* the same file again replaces its record, whoever wrote it */
-    CHECK(fs_state_set_zip_file(&st, "Other", "sdmc:/3ds/nimbus/update/a.ips", H2, "9"));
+    CHECK(fs_state_set_zip_file(&st, "Other", "sdmc:/3ds/nimbus/update/a.ips", H2, "9", NULL));
     CHECK_EQ_INT(st.nzip, 2);
     CHECK_EQ_STR(fs_state_find_zip_file(&st, "sdmc:/3ds/nimbus/update/a.ips")->app, "Other");
     CHECK_EQ_INT(fs_state_zip_count(&st, "nimbus"), 1); /* app names ignore case, as in apps.ini */
@@ -34,16 +36,32 @@ static void test_set_find_and_replace(void)
     CHECK_EQ_INT(fs_state_zip_count(&st, "Nope"), 0);
 }
 
+static void test_updated(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    CHECK(fs_state_set_zip_file(&st, "N", "sdmc:/3ds/x", H1, "2.2.0", "2026-11-08T13:42:24Z"));
+    CHECK_EQ_STR(st.zip[0].updated, "2026-11-08T13:42:24Z");
+    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/3ds/y", H1, "2.2.0", "0123456789012345678901234567890123456789"));
+    char *json = fs_state_serialize(&st);
+    CHECK(strstr(json, "updated") != NULL);
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_STR(back.zip[0].updated, "2026-11-08T13:42:24Z");
+    free(json);
+    CHECK(!fs_state_parse("{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v\",\"updated\":5}]}", FS_LANG_EN, &back, err, sizeof(err)));
+}
+
 static void test_invalid_values_are_refused(void)
 {
     static fs_state_t st;
     fs_state_init(&st);
-    CHECK(!fs_state_set_zip_file(&st, "N", "3ds/x", H1, "v1"));            /* not an SD path */
-    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/../x", H1, "v1"));
-    CHECK(!fs_state_set_zip_file(&st, "", "sdmc:/x", H1, "v1"));           /* no app */
-    CHECK(!fs_state_set_zip_file(&st, "0123456789012345678901234", "sdmc:/x", H1, "v1")); /* 25 chars: the name does not fit */
-    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/x", H1, "0123456789012345678901234567890123"));
-    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/x", H1, NULL));
+    CHECK(!fs_state_set_zip_file(&st, "N", "3ds/x", H1, "v1", NULL));            /* not an SD path */
+    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/../x", H1, "v1", NULL));
+    CHECK(!fs_state_set_zip_file(&st, "", "sdmc:/x", H1, "v1", NULL));           /* no app */
+    CHECK(!fs_state_set_zip_file(&st, "0123456789012345678901234", "sdmc:/x", H1, "v1", NULL)); /* 25 chars: the name does not fit */
+    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/x", H1, "0123456789012345678901234567890123", NULL));
+    CHECK(!fs_state_set_zip_file(&st, "N", "sdmc:/x", H1, NULL, NULL));
     CHECK_EQ_INT(st.nzip, 0);
 }
 
@@ -54,12 +72,12 @@ static void test_cap_and_fits(void)
     char path[64];
     for (int i = 0; i < FS_STATE_MAX_ZIPFILES; i++) {
         snprintf(path, sizeof(path), "sdmc:/3ds/a/f%03d", i);
-        CHECK(fs_state_set_zip_file(&st, "A", path, H1, "v1"));
+        CHECK(fs_state_set_zip_file(&st, "A", path, H1, "v1", NULL));
     }
     CHECK_EQ_INT(st.nzip, FS_STATE_MAX_ZIPFILES);
-    CHECK(!fs_state_set_zip_file(&st, "A", "sdmc:/3ds/a/one-more", H1, "v1")); /* a clear failure, nothing changed */
+    CHECK(!fs_state_set_zip_file(&st, "A", "sdmc:/3ds/a/one-more", H1, "v1", NULL)); /* a clear failure, nothing changed */
     CHECK_EQ_INT(st.nzip, FS_STATE_MAX_ZIPFILES);
-    CHECK(fs_state_set_zip_file(&st, "A", "sdmc:/3ds/a/f000", H2, "v2"));      /* replacing needs no room */
+    CHECK(fs_state_set_zip_file(&st, "A", "sdmc:/3ds/a/f000", H2, "v2", NULL));      /* replacing needs no room */
     /* fits: files that already have a record need no room */
     const char *old[] = {"sdmc:/3ds/a/f001", "sdmc:/3ds/a/f002"};
     const char *mixed[] = {"sdmc:/3ds/a/f001", "sdmc:/3ds/a/new"};
@@ -81,8 +99,8 @@ static void test_json_round_trip_and_old_files(void)
     CHECK_EQ_INT(back.nzip, 0);
     free(json);
 
-    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/a.ips", H1, "2.2.0"));
-    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/nimbus.3gx", H2, "2.2.0"));
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/a.ips", H1, "2.2.0", NULL));
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/update/nimbus.3gx", H2, "2.2.0", NULL));
     json = fs_state_serialize(&st);
     CHECK(strstr(json, "\"zip_files\"") != NULL);
     CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
@@ -94,7 +112,6 @@ static void test_json_round_trip_and_old_files(void)
     free(json);
 }
 
-#define HX "\"1122000000000000000000000000000000000000000000000000000000000000\""
 #define ONE(extra) "{\"schema\":1,\"zip_files\":[{\"app\":\"N\",\"path\":\"sdmc:/x\",\"sha256\":" HX ",\"tag\":\"v1\"" extra "}]}"
 
 static void test_json_rejections(void)
@@ -149,9 +166,9 @@ static void test_prune(void)
     static fs_config_t cfg;
     fs_state_init(&st);
     fs_config_defaults(&cfg);
-    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/a", H1, "1"));
-    CHECK(fs_state_set_zip_file(&st, "Gone", "sdmc:/3ds/b", H1, "1"));
-    CHECK(fs_state_set_zip_file(&st, "Plain", "sdmc:/3ds/c", H1, "1"));
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/a", H1, "1", NULL));
+    CHECK(fs_state_set_zip_file(&st, "Gone", "sdmc:/3ds/b", H1, "1", NULL));
+    CHECK(fs_state_set_zip_file(&st, "Plain", "sdmc:/3ds/c", H1, "1", NULL));
     cfg.napps = 2;
     snprintf(cfg.apps[0].name, sizeof(cfg.apps[0].name), "nimbus"); /* ignores case */
     cfg.apps[0].format = FS_APP_FMT_ZIP;
@@ -207,6 +224,7 @@ static void test_cia_asset(void)
 int main(void)
 {
     test_set_find_and_replace();
+    test_updated();
     test_invalid_values_are_refused();
     test_cap_and_fits();
     test_json_round_trip_and_old_files();

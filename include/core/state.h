@@ -56,6 +56,7 @@ typedef struct {
     char path[FS_PATH_MAX]; /* sdmc:/... */
     uint8_t sha256[FS_SHA256_SIZE];
     char tag[FS_STATE_TAG_MAX];
+    char updated[FS_UPDATED_MAX]; /* Universal-DB apps: the entry's `updated` when written, "" for the rest */
 } fs_zip_file_record_t;
 
 typedef struct {
@@ -128,9 +129,10 @@ bool fs_state_set_cia_asset(fs_state_t *st, uint64_t title_id, const char *asset
 /* ---- zip apps: the files they wrote ---- */
 /* The record of the file at `path` (compared without case, as FAT does), or NULL. */
 const fs_zip_file_record_t *fs_state_find_zip_file(const fs_state_t *st, const char *path);
-/* Records that app `app` knows the file `path` has this hash at release `tag`, replacing the record of the same file. False,
+/* Records that app `app` knows the file `path` has this hash at release `tag` (and `updated`, NULL or "" for none), replacing the record of the same file. False,
  * `st` unchanged, for an invalid value or when FS_STATE_MAX_ZIPFILES others are recorded already. */
-bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag);
+bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag,
+                           const char *updated);
 /* How many records `app` (compared without case) has. */
 size_t fs_state_zip_count(const fs_state_t *st, const char *app);
 /* Would recording these `n` paths fit? A path that has a record already needs no room. */
