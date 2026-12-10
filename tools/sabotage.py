@@ -102,6 +102,7 @@ ROWS = [
     ("hint-tmp", "a stranded swap names the .tmp too", "src/core/ctrnand_text.c", "the verified new one nand:%s.tmp. With GodMode9 rename 1:%s.bak (or 1:%s.tmp) to 1:%s.", "the verified new one is kept. With GodMode9 rename 1:%s.bak (or 1:%s.bak) to 1:%s.", "test-ctrnand_text"),
     ("txt-nobackup-line", "no .bak is promised when CTRNAND has no file", "src/core/ctrnand_text.c", "    } else if (!c->ctr_present) {", "    } else if (false) {", "test-ctrnand_text"),
     ("txt-dry-detail", "a dry run's note (a folder to create) is shown", "src/core/ctrnand_text.c", "if (r[i].outcome == FS_CN_O_DRY_OK && r[i].detail != NULL", "if (false && r[i].detail != NULL", "test-ctrnand_text"),
+    ("txt-dry-line", "the confirmation says it is a dry run", "src/core/ctrnand_text.c", "    if (c->dry_run) {", "    if (false) {", "test-ctrnand_text"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

@@ -48,6 +48,7 @@ for n in $NAMES; do
   D) seed D true en;;
   R) seed R false es;;
   E) seed E false en;;
+  F) seed F true es;;
   *) echo "unknown scenario $n" >&2; exit 1;;
   esac
   rc=0; "$HERE/run.sh" --3dsx "$THREEDSX" --seed "$OUT/seed-$n" --steps "$HERE/ctrnand/$n.txt" --out "$OUT/out-$n" --timeout 240 || rc=$?

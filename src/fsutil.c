@@ -1317,7 +1317,7 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
             snprintf(err, errlen, FS_TR(lang, "the temporary file nand:%s could not be deleted: delete it with GodMode9", "no se pudo borrar el archivo temporal nand:%s: bórralo con GodMode9"), tmp);
             goto out;
         }
-        fs_log(FS_TR(lang, "dry-run CTRNAND %s: temporary file written, verified and deleted", "dry-run CTRNAND %s: archivo temporal escrito, verificado y borrado"), req->dest);
+        fs_log(FS_TR(lang, "dry-run CTRNAND %s: temporary file written, verified and deleted; no backup, no rename", "dry-run CTRNAND %s: archivo temporal escrito, verificado y borrado; sin copia ni renombrado"), req->dest);
         outcome = FS_CN_O_DRY_OK;
         goto out;
     }

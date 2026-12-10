@@ -55,11 +55,16 @@ static void test_confirm(void)
     c.dry_run = true;
     n = fs_cn_build_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK(any_line_has(lines, n, "Dry run"));
-    CHECK(any_line_has(lines, n, "temporary file"));
-    CHECK(any_line_has(lines, n, "no backup, no rename"));
+    CHECK(any_line_has(lines, n, "only a temp file, then deleted"));
+    for (int i = 0; i < n; i++) {
+        CHECK(strlen(lines[i]) <= 46); /* every line stays at the normal font size on the 3DS screen */
+    }
     CHECK(!any_line_has(lines, n, ".bak kept"));
     CHECK(any_line_has(lines, n, "CTRNAND"));
     n = fs_cn_build_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    for (int i = 0; i < n; i++) {
+        CHECK(strlen(lines[i]) <= 52); /* ES: a few accents count as two bytes */
+    }
     CHECK(any_line_has(lines, n, "Simulacro"));
     CHECK(any_line_has(lines, n, "temporal"));
 
