@@ -185,3 +185,39 @@ const char *fs_zipapp_result_message(fs_zipapp_result r, fs_lang lang)
     }
     return "";
 }
+
+void fs_budget_init(fs_byte_budget *b, uint64_t expected, uint64_t cap)
+{
+    b->expected = expected;
+    b->limit = expected < cap ? expected : cap;
+    b->total = 0;
+    b->over = false;
+}
+
+bool fs_budget_take(fs_byte_budget *b, size_t n)
+{
+    if ((uint64_t)n > b->limit - b->total) { /* b->total <= b->limit always, so this cannot wrap */
+        b->over = true;
+        return false;
+    }
+    b->total += n;
+    return true;
+}
+
+bool fs_budget_complete(const fs_byte_budget *b)
+{
+    return !b->over && b->total == b->expected;
+}
+
+bool fs_zipapp_dest_taken(const fs_state_t *st, const char *app, const char *dest, const char **owner)
+{
+    if (st == NULL) {
+        return false;
+    }
+    const fs_zip_file_record_t *r = fs_state_find_zip_file(st, dest);
+    if (r == NULL || same_name(r->app, app)) {
+        return false;
+    }
+    *owner = r->app;
+    return true;
+}

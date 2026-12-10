@@ -6,10 +6,12 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "core/extras.h"
 #include "core/i18n.h"
 #include "core/release_plan.h"
+#include "core/state.h"
 
 /* The CIA of a zip is unpacked into tmp/ on the SD and installed from there: at most this many bytes. */
 #define FS_ZIPAPP_MAX_CIA (16u * 1024u * 1024u)
@@ -38,6 +40,22 @@ typedef struct {
  * `detail` names the entry. The limits are those of the extras (64 files, 4 MiB each, 16 MiB together; the CIA is not
  * counted) because the files go through the same plan. */
 fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n, fs_zipapp_list *out);
+
+/* The bytes of one entry as they are inflated: the header's size is only a claim. `expected` is that claim, `cap` the most the
+ * caller accepts for it (FS_ZIPAPP_MAX_CIA, FS_EXTRAS_MAX_FILE_BYTES); take() every block as it comes out, and stop and fail
+ * on the first false: no more than min(expected, cap) bytes are ever accepted. complete() is true when exactly `expected` came. */
+typedef struct {
+    uint64_t expected, limit, total;
+    bool over; /* a block was refused */
+} fs_byte_budget;
+void fs_budget_init(fs_byte_budget *b, uint64_t expected, uint64_t cap);
+bool fs_budget_take(fs_byte_budget *b, size_t n);
+bool fs_budget_complete(const fs_byte_budget *b);
+
+/* Is `dest` ("sdmc:/...", compared without case) recorded in state.json as written by another section than `app`? Then
+ * the install is refused at plan time (no silent last-one-wins); *owner is that section's name. zip_files is keyed by path:
+ * a path has one owner. */
+bool fs_zipapp_dest_taken(const fs_state_t *st, const char *app, const char *dest, const char **owner);
 
 const char *fs_zipapp_result_message(fs_zipapp_result r, fs_lang lang);
 

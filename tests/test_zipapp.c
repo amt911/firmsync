@@ -172,6 +172,63 @@ static void test_messages(void)
     CHECK(strstr(fs_zipapp_result_message(FS_ZIPAPP_MANY_CIAS, FS_LANG_EN), "one .cia") != NULL);
 }
 
+/* ---- the bytes really inflated, whatever the header said ---- */
+
+static void test_byte_budget(void)
+{
+    fs_byte_budget b;
+    /* the header says 10 bytes: exactly 10 arrive */
+    fs_budget_init(&b, 10, 100);
+    CHECK(fs_budget_take(&b, 4));
+    CHECK(fs_budget_take(&b, 6));
+    CHECK(fs_budget_complete(&b));
+    /* the header lies (10) and 11 bytes come out: refused at the 11th */
+    fs_budget_init(&b, 10, 100);
+    CHECK(fs_budget_take(&b, 10));
+    CHECK(!fs_budget_take(&b, 1));
+    CHECK(!fs_budget_complete(&b));
+    /* fewer than the header said: not complete */
+    fs_budget_init(&b, 10, 100);
+    CHECK(fs_budget_take(&b, 9));
+    CHECK(!fs_budget_complete(&b));
+    /* the cap is under the header's size (a header that claims a lot): the cap wins */
+    fs_budget_init(&b, 1000, 16);
+    CHECK(fs_budget_take(&b, 16));
+    CHECK(!fs_budget_take(&b, 1));
+    /* one big block over the limit is refused whole, the count does not move */
+    fs_budget_init(&b, 50, 50);
+    CHECK(!fs_budget_take(&b, 51));
+    CHECK(fs_budget_take(&b, 50));
+    /* no overflow on a huge block */
+    fs_budget_init(&b, UINT64_MAX, UINT64_MAX);
+    CHECK(fs_budget_take(&b, 1));
+    CHECK(fs_budget_take(&b, SIZE_MAX / 2)); /* a huge block does not wrap the count */
+    b.total = UINT64_MAX - 1;
+    b.over = false;
+    CHECK(!fs_budget_take(&b, 2));
+    fs_budget_init(&b, 0, 0);
+    CHECK(fs_budget_complete(&b)); /* an empty entry */
+    CHECK(!fs_budget_take(&b, 1));
+}
+
+/* ---- a destination another section already wrote ---- */
+
+static void test_dest_owner(void)
+{
+    static fs_state_t st;
+    uint8_t sha[FS_SHA256_SIZE] = {1};
+    fs_state_init(&st);
+    CHECK(fs_state_set_zip_file(&st, "Nimbus", "sdmc:/3ds/nimbus/a.bin", sha, "v1", ""));
+    const char *owner = NULL;
+    CHECK(!fs_zipapp_dest_taken(&st, "Nimbus", "sdmc:/3ds/nimbus/a.bin", &owner)); /* its own record */
+    CHECK(!fs_zipapp_dest_taken(&st, "nimbus", "sdmc:/3ds/nimbus/a.bin", &owner)); /* names ignore case */
+    CHECK(fs_zipapp_dest_taken(&st, "Other", "sdmc:/3ds/nimbus/a.bin", &owner));
+    CHECK_EQ_STR(owner, "Nimbus");
+    CHECK(fs_zipapp_dest_taken(&st, "Other", "sdmc:/3DS/NIMBUS/A.BIN", &owner)); /* FAT: no case */
+    CHECK(!fs_zipapp_dest_taken(&st, "Other", "sdmc:/3ds/nimbus/b.bin", &owner)); /* no record */
+    CHECK(!fs_zipapp_dest_taken(NULL, "Other", "sdmc:/3ds/nimbus/a.bin", &owner));
+}
+
 int main(void)
 {
     test_nimbus_cia_zip();
@@ -184,5 +241,7 @@ int main(void)
     test_limits();
     test_empty_and_dirs_only();
     test_messages();
+    test_byte_budget();
+    test_dest_owner();
     return CHECK_DONE();
 }
