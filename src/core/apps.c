@@ -99,6 +99,59 @@ fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t 
     return s;
 }
 
+fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed *in, const fs_release_t *latest,
+                               const char **installed_tag)
+{
+    const char *tag = "";
+    fs_app_status s;
+    if (in->cia != NULL) {
+        s = fs_cia_status_of(app, in->cia, latest, in->am, &tag);
+    } else if (in->nfiles == 0) {
+        s = FS_APP_NOT_INSTALLED;
+    } else if (!in->files_intact) {
+        s = FS_APP_UNKNOWN_VERSION; /* a file FirmSync wrote has changed since */
+    } else {
+        tag = in->files_tag != NULL ? in->files_tag : "";
+        s = release_vs_record(app, tag, in->files_updated != NULL ? in->files_updated : "", latest, false);
+    }
+    if (installed_tag != NULL) {
+        *installed_tag = tag;
+    }
+    return s;
+}
+
+int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id)
+{
+    if (st == NULL || app >= cfg->napps) {
+        return -1;
+    }
+    const fs_cia_record_t *rec = fs_state_find_cia(st, title_id);
+    if (rec == NULL || rec->asset[0] == '\0') {
+        return -1;
+    }
+    for (size_t j = 0; j < cfg->napps; j++) {
+        const char *pat = fs_app_pinned_pattern(&cfg->apps[j]);
+        if (j != app && pat != NULL && fs_github_repo_equal(rec->repo, cfg->apps[j].repo) && fs_glob_match(pat, rec->asset)) {
+            return (int)j;
+        }
+    }
+    return -1;
+}
+
+fs_pick_action fs_pick_decide(fs_github_result r, bool can_ask)
+{
+    if (r != FS_GH_MANY_ASSETS) {
+        return FS_PICK_NONE;
+    }
+    return can_ask ? FS_PICK_ASK : FS_PICK_SKIP;
+}
+
+const char *fs_pick_needed_message(fs_lang lang)
+{
+    return FS_TR(lang, "Choose a file first: the release has several (press X on the app).",
+                 "Elige un archivo primero: la versión trae varios (pulsa X en la app).");
+}
+
 fs_app_status fs_app_combine_status(fs_part_status dsx, fs_part_status cia)
 {
     if (!dsx.present && !cia.present) {
