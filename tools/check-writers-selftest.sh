@@ -54,6 +54,18 @@ expect_fail "FSUSER_GetArchiveResource outside fsutil.c" "FSUSER_ outside src/fs
 fresh; plant src/ui.c 'static void t(void){ FSUSER_OpenDirectory(0, 0, 0); }'
 expect_fail "FSUSER_OpenDirectory outside fsutil.c" "FSUSER_ outside src/fsutil.c"
 
+# log.c may append to log.txt and read both logs, nothing else
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_OLD_PATH, "r");
+    (void)f; }'
+expect_pass "log.c reads log.old.txt"
+for mode in w a wb r+ ; do
+    fresh; plant src/log.c "static void t(void){ FILE *f = fopen(FS_LOG_OLD_PATH, \"$mode\"); (void)f; }"
+    expect_fail "log.c opens log.old.txt with \"$mode\"" "not allowed in log.c"
+done
+fresh; plant src/log.c 'static void t(void){ FILE *f = fopen(FS_LOG_PATH, "w"); (void)f; }'
+expect_fail "log.c truncates log.txt" "not allowed in log.c"
+
 fresh; plant src/fsutil.c 'static void t(FS_ArchiveID id){ FS_Archive a; FSUSER_OpenArchive(&a, id, fsMakePath(PATH_EMPTY, "")); }'
 expect_fail "archive id in a variable" "FSUSER_OpenArchive not in the form"
 fresh; plant src/fsutil.c 'static void t(void){ FS_Archive a; FSUSER_OpenArchive(&a,
