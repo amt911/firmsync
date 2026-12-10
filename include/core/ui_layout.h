@@ -48,6 +48,11 @@ fs_ui_rect fs_ui_browser_chip_rect(void);
  * fs_ui_poll tries this before fs_ui_pick_action when the Apps page is shown. */
 fs_ui_action fs_ui_pick_apps_extra(bool busy, uint32_t keys_down, bool touched, int touch_x, int touch_y);
 
+/* Firmware page: the "Update FirmSync" chip (same place as the Apps page's Universal-DB chip). Touchable only while shown
+ * (`chip_shown`) and not `busy`: a touch on it -> SELF_UPDATE, else NONE. fs_ui_poll tries this on the Firmware page. */
+fs_ui_rect fs_ui_self_chip_rect(void);
+fs_ui_action fs_ui_pick_self(bool busy, bool chip_shown, bool touched, int touch_x, int touch_y);
+
 /* Apps page: rows visible at once on the top screen, selection and scrolling. */
 #define FS_UI_APPS_VISIBLE 5
 /* selected + delta, clamped to 0..napps-1 (no wrap); 0 when there are no apps. */

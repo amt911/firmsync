@@ -54,6 +54,20 @@ fs_ui_rect fs_ui_browser_chip_rect(void)
     return r;
 }
 
+fs_ui_rect fs_ui_self_chip_rect(void)
+{
+    return fs_ui_browser_chip_rect();
+}
+
+fs_ui_action fs_ui_pick_self(bool busy, bool chip_shown, bool touched, int touch_x, int touch_y)
+{
+    if (busy || !chip_shown)
+        return FS_UI_ACT_NONE;
+    if (touched && fs_ui_rect_contains(fs_ui_self_chip_rect(), touch_x, touch_y))
+        return FS_UI_ACT_SELF_UPDATE;
+    return FS_UI_ACT_NONE;
+}
+
 fs_ui_action fs_ui_pick_apps_extra(bool busy, uint32_t keys_down, bool touched, int touch_x, int touch_y)
 {
     if (busy)
