@@ -35,6 +35,27 @@ bool fs_appslist_add(const fs_config_t *cfg, const char *apps_text, size_t len, 
 bool fs_appslist_remove(const fs_config_t *cfg, const char *apps_text, size_t len, const char *name, fs_lang lang, char *out,
                         size_t cap, size_t *outlen, fs_config_error_t *err);
 
+/* The files of a release the user marked in the "several files" picker. */
+typedef enum { FS_CHOICE_3DSX = 0, FS_CHOICE_CIA, FS_CHOICE_ZIP } fs_choice_kind;
+typedef struct {
+    fs_choice_kind kind;
+    char name[FS_ASSET_NAME_MAX]; /* the exact release file, e.g. "ftpd-classic.cia" */
+} fs_pick_mark;
+
+/* Applies the marks to the section called `section` ("several files": the release has more than one for its pattern):
+ *  - the first file marked of each kind sets that key of the section (asset, cia_asset or zip_asset) to its exact name,
+ *    replacing the value in place or adding the line after the section's last key;
+ *  - every other file marked becomes a section of its own, appended at the end: named after the file without its
+ *    extension (made unique, ignoring case), with the same `repo` and `format` and its exact name; a .3dsx and a .cia of
+ *    one name share a section (format = both).
+ * Names are plain release file names with the extension of their kind; two marks of one name, no mark, or a section
+ * `cfg` does not know are refused. The result is parsed with fs_config_parse_apps before it is returned (nothing is
+ * returned that would not load). Same buffer rules as fs_appslist_add; FS_APPSLIST_PICK_ROOM bytes per mark are enough. */
+#define FS_APPSLIST_PICK_ROOM 400
+#define FS_APPSLIST_PICK_MAX 48 /* marks per call: 3 kinds of FS_CHOICES_MAX */
+bool fs_appslist_apply_picks(const fs_config_t *cfg, const char *apps_text, size_t len, const char *section, const fs_pick_mark *marks,
+                             size_t n, fs_lang lang, char *out, size_t cap, size_t *outlen, fs_config_error_t *err);
+
 /* How many bytes an add can grow the file by (for the caller's buffer). */
 #define FS_APPSLIST_ADD_MAX 640
 

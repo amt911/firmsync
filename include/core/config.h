@@ -17,7 +17,9 @@
  * release and keeps it up to date (docs/superpowers/specs/2026-12-09-extra-apps-design.md). */
 /* Which files of a release an app installs: the .3dsx (SD, as before), the .cia (the system installer, AM) or
  * every format the release has. Default FS_APP_FMT_BOTH ("ambos", design § 2). */
-typedef enum { FS_APP_FMT_BOTH = 0, FS_APP_FMT_3DSX, FS_APP_FMT_CIA } fs_app_format;
+/* FS_APP_FMT_ZIP: the release ships a .zip (docs/superpowers/specs/2026-12-10-zip-apps-design.md): its .cia is installed
+ * through AM and every other file is mirrored onto the SD; no .3dsx path. */
+typedef enum { FS_APP_FMT_BOTH = 0, FS_APP_FMT_3DSX, FS_APP_FMT_CIA, FS_APP_FMT_ZIP } fs_app_format;
 
 typedef struct {
     char name[FS_APP_NAME_MAX];     /* the section name; shown on screen */
@@ -28,6 +30,7 @@ typedef struct {
     char path[FS_PATH_MAX];         /* sdmc:/....3dsx; default sdmc:/3ds/<name>.3dsx; unused when format is cia */
     fs_app_format format;
     char cia_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .cia; default "*.cia" */
+    char zip_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .zip; default "*.zip"; only with format = zip */
 } fs_app_entry_t;
 
 typedef struct {
@@ -88,6 +91,10 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
  * child is allowed (the HBL layout, sdmc:/3ds/firmsync/FirmSync.3dsx); tmp/, extras/ and the rest never. The one writer
  * of the running binary is the self-update; the apps list never passes this check (fs_app_is_running_binary blocks it). */
 bool fs_config_check_self_destination(const fs_config_t *cfg, const char *path, fs_lang lang, fs_config_error_t *err);
+
+/* The CIA-or-zip file pattern a section installs through AM or a zip: zip_asset for format zip, cia_asset for cia and
+ * both, NULL for a .3dsx-only section. Two sections on one repo must each pin an exact one (no '*') and differ. */
+const char *fs_app_pinned_pattern(const fs_app_entry_t *a);
 
 bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_t *cfg, fs_config_error_t *err);
 
