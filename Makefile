@@ -92,7 +92,6 @@ endef
 fs_repo_owner	:=	$(word 1,$(subst /, ,$(SELF_REPO)))
 fs_repo_name	:=	$(word 2,$(subst /, ,$(SELF_REPO)))
 fs_repo_bad	:=	$(strip \
-	$(if $(SELF_REPO),,empty) \
 	$(call fs_strip_chars,$(SELF_REPO),$(fs_lower) $(fs_upper) $(fs_digits) . - _ /) \
 	$(if $(filter-out 2,$(words $(subst /, ,$(SELF_REPO)))),count) \
 	$(findstring //,$(SELF_REPO)) $(findstring ..,$(SELF_REPO)) $(filter /% %/,$(SELF_REPO)) \

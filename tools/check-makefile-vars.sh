@@ -49,7 +49,7 @@ bad 3 'VERSION=a b'
 for r in amt911/firmsync a/b.c_d-e My-Org/Repo.js; do
     expect "$(probe SELF_REPO="$r" | cut -d'|' -f1-3)|" SELF_REPO="$r"
 done
-for r in a..b/c "a/b'c" "o'/x" "a b/c" a/b/c /a/b a/ a// a//b a/.. a/. ../a own_er/x 'a/b"c' 'a/b;c' '' x; do
+for r in a..b/c a/b..c a/..b a/b.. "a/b'c" "o'/x" "a b/c" a/b/c /a/b a/ a// a//b a/.. a/. ../a own_er/x 'a/b"c' 'a/b;c' '' x; do
     bad 4 SELF_REPO="$r"
 done
 exit "$fail"
