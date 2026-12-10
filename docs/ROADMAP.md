@@ -14,7 +14,7 @@ Milestones from the spec ([`superpowers/specs/2026-12-09-firmsync-design.md`](su
 | 4d | Apps as CIA too (`format = 3dsx \| cia \| both`), applications only | done (#9) | user OK 2026-12-09 for AM to write the ticket to NAND `ticket.db`; design § 2; steps in `docs/TESTING.md` § Apps — CIA; real-console test by the user pending |
 | 4e | Per-app extra files from `sdmc:/3ds/firmsync/extras/<app>/` | done (#10) | user request 2026-12-09; design § 3; steps in `docs/TESTING.md` § Apps — extras; real-console test by the user pending |
 | 4f | Universal-DB browser: search from the app, add to `apps.ini`, remove, install everything missing | done (#11) | user approval 2026-12-09 ("Me parece bien"); design § 1 in `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`; steps in `docs/TESTING.md` § Apps — Universal-DB browser; real-console test by the user pending |
-| 4g | FirmSync updates itself: checks its own release with the same A press, replaces its `.3dsx` (safe write, `.bak`) or installs its CIA over itself (AM, own title only) | done (#12) | user approval 2026-12-09 ("que se actualice la propia app"); design § 2 in `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`; steps in `docs/TESTING.md` § Autoactualización; the real-console test needs two releases (`v0.1.0` is the first) |
+| 4g | FirmSync updates itself: checks its own release with the same A press, replaces its `.3dsx` (safe write, `.bak`) or installs its CIA over itself (AM, own title only) | done (#12) | user approval 2026-12-09 ("que se actualice la propia app"); design § 2 in `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`; steps in `docs/TESTING.md` § Autoactualización; real-console test: `v0.1.0` to `v0.2.0` |
 | 5 | Install Luma on the SD through the safe-write function | done (#14) | `X` downloads and installs (`boot.3dsx`, `cacert.pem`, `boot.firm` last) after one confirmation, a second one for older / same version / unparsed tag, refusal for a non-Luma SD `boot.firm`; ready marker in `tmp/`; `.bak` rotation planned by `core/writeplan`; `log.txt` rotation; no CTRNAND write |
 | 6 | Sync Luma **and the GodMode9 payload** to CTRNAND | done (#15; untested on hardware) | user's explicit go for NAND writes 2026-12-10; read-only compare on every check, `Y` copies after a confirmation per file (two if forced), `.tmp` -> verify -> `.bak` rotation (`core/writeplan`) -> rename; whitelist `/boot.firm` and `/rw/luma/*.firm`; steps in `docs/TESTING.md` § Hito 6; **the real-console test is the user's** |
 | 7 | GodMode9: SD payload + `gm9/` folder policy | done (#16) | `L` downloads and installs: `gm9/` files by the spec's table (copy / overwrite when untouched / `<file>.new` + conflict / skip), never a delete, payload last; marker lists the whole release; `state.json` keeps the release hashes; SD only (the CTRNAND copy is 6) |
@@ -23,7 +23,8 @@ Milestones from the spec ([`superpowers/specs/2026-12-09-firmsync-design.md`](su
 
 ## Waiting on the user
 
-- **First release `v0.1.0`** (published by the agent at the user's request, 2026-12-10): its real-console test, starting
-  with `dry_run`, is the user's (`docs/TESTING.md`). Nothing has run on hardware yet; Azahar covered UI and file flow.
-- **Self-update end to end** needs a second release (for example `v0.1.1`) to update `v0.1.0` to (`docs/TESTING.md` § Autoactualización).
-- **Milestone 6** (NAND writes) is built; its first run on a console is the user's, read-only first (`docs/TESTING.md` § Hito 6). Milestone 7 waits for the user's explicit go.
+- **Releases `v0.1.0` and `v0.2.0`** (published by the agent at the user's request, 2026-12-10; `v0.2.0` carries milestones 5–8):
+  their real-console test, starting with `dry_run`, is the user's (`docs/TESTING.md`). Nothing has run on hardware yet; Azahar
+  covered UI and file flow.
+- **Self-update end to end:** update `v0.1.0` to `v0.2.0` on the console (`docs/TESTING.md` § Autoactualización).
+- **Milestone 6** (NAND writes) is built; its first run on a console is the user's, read-only first (`docs/TESTING.md` § Hito 6).
