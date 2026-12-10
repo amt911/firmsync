@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -32,6 +33,79 @@ static void row_is(const char *s, int i, const char *expect, int cont)
     snprintf(b, sizeof(b), "%.*s", len, s + R[i].off);
     CHECK_EQ_STR(b, expect);
     CHECK_EQ_INT(R[i].cont, cont);
+}
+
+/* Counting fake (6 px per character): how often the UI would measure. */
+static int calls;
+static float px6_count(void *ctx, const char *s, size_t len)
+{
+    calls++;
+    return px6(ctx, s, len);
+}
+
+static float px0(void *ctx, const char *s, size_t len)
+{
+    (void)ctx;
+    (void)s;
+    (void)len;
+    return 0.0f;
+}
+
+static float pxnan(void *ctx, const char *s, size_t len)
+{
+    (void)ctx;
+    (void)s;
+    (void)len;
+    return NAN;
+}
+
+/* Each line is wrapped (measured) once, not once to count and again to emit (review, 2026-12-10: up to 3 passes, a visible
+ * stall on an old 3DS). The measure calls of the whole list equal the sum over its lines wrapped one by one. */
+static void test_measured_once(void)
+{
+    /* a one-character line costs exactly one measure (binary search over 1 character): 4 lines, 4 measures */
+    fs_wrap_cfg c = {60, 12, px6_count, NULL};
+    const char *x[] = {"a", "b", "c", "d"};
+    calls = 0;
+    CHECK_EQ_INT(fs_wrap_lines(x, 4, &c, R), 4);
+    CHECK_EQ_INT(calls, 4);
+    /* over the total cap: the kept lines plus the one that did not fit, each once */
+    static char one[300][2];
+    const char *m[300];
+    for (int i = 0; i < 300; i++) {
+        one[i][0] = 'x';
+        one[i][1] = '\0';
+        m[i] = one[i];
+    }
+    calls = 0;
+    CHECK_EQ_INT(fs_wrap_lines(m, 300, &c, R), FS_WRAP_MAX_ROWS);
+    CHECK_EQ_INT(calls, FS_WRAP_MAX_ROWS); /* 256 lines looked at (255 kept + the marker's room), one measure each */
+}
+
+/* Degenerate measures still end: zero width takes the whole line; NaN never "fits", so one character per row up to the cap. */
+static void test_odd_measures(void)
+{
+    const char *l[] = {"aaaa bbbb cccc dddd eeee ffff gggg hhhh"}; /* 39 characters */
+    fs_wrap_cfg z = {60, 12, px0, NULL};
+    CHECK_EQ_INT(fs_wrap_lines(l, 1, &z, R), 1);
+    row_is(l[0], 0, "aaaa bbbb cccc dddd eeee ffff gggg hhhh", 0);
+    fs_wrap_cfg n = {60, 12, pxnan, NULL};
+    CHECK_EQ_INT(fs_wrap_lines(l, 1, &n, R), FS_WRAP_LINE_ROWS);
+    row_is(l[0], 0, "a", 0);
+    row_is(l[0], 1, "a", 1);
+    CHECK_EQ_INT(R[FS_WRAP_LINE_ROWS - 1].kind, FS_WRAP_CUT_REST);
+}
+
+/* The row ends exactly on a space (s[e] == ' '), and leading spaces of a first row are kept as written. */
+static void test_space_at_edge(void)
+{
+    const char *l[] = {"aaaaaaaaaa bbb"}; /* 10 characters = 60 px, then the space */
+    CHECK_EQ_INT(wrap(l, 1, 60, 12), 2);
+    row_is(l[0], 0, "aaaaaaaaaa", 0);
+    row_is(l[0], 1, "bbb", 1);
+    const char *s[] = {"   abc"};
+    CHECK_EQ_INT(wrap(s, 1, 60, 12), 1);
+    row_is(s[0], 0, "   abc", 0);
 }
 
 static void test_short_and_exact(void)
@@ -204,5 +278,8 @@ int main(void)
     test_line_cap();
     test_total_cap();
     test_window();
+    test_measured_once();
+    test_odd_measures();
+    test_space_at_edge();
     return CHECK_DONE();
 }

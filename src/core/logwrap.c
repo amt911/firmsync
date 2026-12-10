@@ -85,31 +85,36 @@ static int wrap_one(const fs_wrap_cfg *cfg, const char *s, int line, fs_wrap_row
 
 int fs_wrap_lines(const char *const *lines, int n, const fs_wrap_cfg *cfg, fs_wrap_row *rows)
 {
-    int total = 0, used = 0, from;
+    fs_wrap_row tmp[FS_WRAP_LINE_ROWS];
+    int used = 0, from, start = FS_WRAP_MAX_ROWS;
 
     if (lines == NULL || cfg == NULL || cfg->measure == NULL || rows == NULL || n <= 0)
         return 0;
-    /* Newest lines first, as many whole lines as fit; one row is kept for the "older cut" marker
-     * when some do not. */
-    for (int pass = 0; pass < 2; pass++) {
-        int budget = pass == 0 ? FS_WRAP_MAX_ROWS : FS_WRAP_MAX_ROWS - 1;
-        used = 0;
-        from = n;
-        while (from > 0 && n - from < FS_WRAP_MAX_ROWS) {
-            int c = wrap_one(cfg, lines[from - 1], from - 1, NULL);
-            if (used + c > budget)
-                break;
-            used += c;
-            from--;
-        }
-        if (from == 0)
+    /* Newest lines first, each wrapped (measured) once, its rows stacked from the end of `rows`; the first line
+     * that does not fit stops it. */
+    for (from = n; from > 0 && n - from < FS_WRAP_MAX_ROWS; from--) {
+        int c = wrap_one(cfg, lines[from - 1], from - 1, tmp);
+        if (used + c > FS_WRAP_MAX_ROWS)
             break;
+        start -= c;
+        memcpy(rows + start, tmp, (size_t)c * sizeof(*tmp));
+        used += c;
     }
-    if (from > 0)
-        rows[total++] = (fs_wrap_row){FS_WRAP_CUT_OLDER, -1, 0, 0, false};
-    for (int i = from; i < n; i++)
-        total += wrap_one(cfg, lines[i], i, rows + total);
-    return total;
+    int lead = 0;
+    if (from > 0) {
+        /* Older lines are left out: one row for the marker, dropping the oldest kept lines whole until it fits. */
+        while (used > FS_WRAP_MAX_ROWS - 1) {
+            int line = rows[start].line;
+            while (used > 0 && rows[start].line == line) {
+                start++;
+                used--;
+            }
+        }
+        rows[0] = (fs_wrap_row){FS_WRAP_CUT_OLDER, -1, 0, 0, false};
+        lead = 1;
+    }
+    memmove(rows + lead, rows + start, (size_t)used * sizeof(*rows));
+    return lead + used;
 }
 
 bool fs_wrap_window_lines(const fs_wrap_row *rows, int nrows, int first, int visible, int *lo, int *hi)
