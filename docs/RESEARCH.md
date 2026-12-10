@@ -492,10 +492,12 @@ la que implementa el PR de fuentes.
   `FSFILE_Write(h, &n, offset, buf, size, FS_WRITE_FLUSH)` por trozos → `AM_FinishCiaInstall(h)`;
   `AM_CancelCIAInstall(h)` si falla. **Base de datos de títulos de la SD** (2026-12-10, probado en consola por el
   usuario): `AM_InitializeExternalTitleDatabase(false)` *crea* `title.db` e `import.db` (3dbrew, *AMPXI:InitializeTitleDatabase*)
-  y, si ya existen, falla con `0xC8A0802D` (nivel *status*, resumen *invalid state*, módulo AM); FBI no la llama nunca y
-  solo hace `AM_QueryAvailableExternalTitleDatabase` (que recarga las bases, *AMPXI:ReloadDBS*) antes de instalar
-  (`source/fbi/action/installcias.c`); Universal-Updater la llama al arrancar e ignora el resultado (`source/init.cpp:136`).
-  FirmSync consulta primero y solo la crea si falta. También existen
+  y, si ya existen, falla con `0xC8A0802D` (nivel *status*, resumen *invalid state*, módulo AM). FBI no la llama nunca:
+  instala sobre la base que ya existe y solo llama a `AM_QueryAvailableExternalTitleDatabase(NULL)` tras borrar un título de
+  la SD, sin mirar el resultado (`source/fbi/action/installcias.c:132-143`); según 3dbrew esa consulta es *AMPXI:ReloadDBS*,
+  que recarga `title.db` e `import.db` en memoria y devuelve si están disponibles. Universal-Updater la crea al arrancar e
+  ignora el resultado (`source/init.cpp:136`). FirmSync consulta primero y solo la crea si AM dice que no está disponible
+  (sin verificar: qué responde AM si falta solo uno de los dos ficheros). También existen
   `AM_GetTitleInfo`, `AM_DeleteTitle`, `AM_GetCiaFileInfo`, `AM_StartCiaInstallOverwrite` (nadie lo usa;
   comportamiento sin verificar).
 - **A2. FBI y Universal-Updater** instalan cualquier title ID, borran el título anterior antes (FBI

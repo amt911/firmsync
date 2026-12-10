@@ -632,10 +632,10 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
             goto out;
         }
     }
-    /* The SD title database (title.db + import.db) exists on any console that has installed an SD title, and creating it
-     * again without overwrite fails there (0xC8A0802D, seen on a console; Azahar accepts it). So: ask AM whether it is
-     * available (this also reloads it, as FBI does before each install) and create it only when it is not. Never with
-     * overwrite = true: that would recreate the database and drop every installed SD title. */
+    /* The SD title database (title.db + import.db) normally exists, and creating it again without overwrite fails
+     * (0xC8A0802D on the user's console; Azahar accepts it). FBI never creates it. So: ask AM whether it is available
+     * (3dbrew: AM:QueryAvailableTitleDatabase wraps AMPXI:ReloadDBS, which also reloads it) and create it only when it
+     * is not. Never with overwrite = true: that would recreate the database and drop every installed SD title. */
     bool db_available = false;
     rc = AM_QueryAvailableExternalTitleDatabase(&db_available);
     if (R_FAILED(rc)) {
@@ -645,8 +645,8 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
     }
     if (!db_available) {
         rc = AM_InitializeExternalTitleDatabase(false);
-        fs_log(FS_TR(req->lang, "CIA %s: the SD title database was missing; created: 0x%08lX", "CIA %s: faltaba la base de datos de títulos de la SD; creada: 0x%08lX"), hex,
-               (unsigned long)rc);
+        fs_log(FS_TR(req->lang, "CIA %s: the SD title database was missing; creating it returned 0x%08lX", "CIA %s: faltaba la base de datos de títulos de la SD; crearla devolvió 0x%08lX"),
+               hex, (unsigned long)rc);
         if (R_FAILED(rc)) {
             am_fail(req, res, err, errlen, "AM_InitializeExternalTitleDatabase", rc);
             res->needs_reinstall = false;

@@ -314,6 +314,6 @@ defines: such a build is never copied to a console, never packaged (`make cia` r
 
 On the user's console every CIA install (FirmSync's self-update included) stopped at
 `AM_InitializeExternalTitleDatabase(false)` with `0xC8A0802D`: that call *creates* the SD `title.db`/`import.db` and fails when
-they exist, which is the normal case. Azahar returns success, so the emulator smoke never saw it. Nothing was written (the call
-comes before `AM_StartCiaInstall`). `fs_cia_install` now asks `AM_QueryAvailableExternalTitleDatabase` first, as FBI does, and
-creates the database only when AM says it is missing; never with overwrite. Sources in `docs/RESEARCH.md` § A1.
+they exist, which is the normal case (FBI never calls it). Azahar returns success, so the emulator smoke never saw it. Nothing
+was written (the call comes before `AM_StartCiaInstall`). `fs_cia_install` now asks `AM_QueryAvailableExternalTitleDatabase`
+first and creates the database only when AM says it is not available; never with overwrite. Sources in `docs/RESEARCH.md` § A1.
