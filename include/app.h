@@ -129,6 +129,7 @@ typedef struct {
     bool message_is_error;
     bool state_ok;         /* state.json absent or parsed; false = unreadable: never written */
     fs_state_t state;      /* state.json: what FirmSync installed (empty when missing or broken) */
+    bool cia_heads_dirty;  /* a check read a new .cia header: saved to state.json once, at the end of the check */
     char apps_error[FS_MSG_MAX];  /* why apps.ini was not loaded, "" = loaded or absent */
     fs_udb_t *udb;         /* Universal-DB's data file, downloaded and parsed once per check (NULL between checks) */
     int udb_state;         /* 0 not asked this check, 1 downloaded, 2 failed: udb_error says why */

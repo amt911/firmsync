@@ -24,6 +24,7 @@
 #define UDB_MAX (6u * 1024u * 1024u) /* data/full.json: 2.3 MB raw today */
 
 static void say(fs_app *app, bool error, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static bool save_state(fs_app *app, char *err, size_t errlen);
 
 static void say(fs_app *app, bool error, const char *fmt, ...)
 {
@@ -433,6 +434,81 @@ static void refresh_app_file(fs_app *app, int i)
     free(data);
 }
 
+/* The head of a release's .cia: its first bytes, up to the end of the TMD, are enough for the title ID and version (an app
+ * installed by FBI or Universal-Updater has no record of FirmSync's, and Universal-DB's `unique_ids` give no version). */
+#define CIA_HEAD_FETCH_MAX (64u * 1024u)
+
+typedef struct {
+    uint8_t *buf;
+    size_t len;
+    uint64_t total; /* Content-Length, as curl reports it: the file length when the source gives no size */
+} cia_head_sink;
+
+static bool cia_head_chunk(void *ctx, const uint8_t *data, size_t n)
+{
+    cia_head_sink *s = ctx;
+    size_t take = n < CIA_HEAD_FETCH_MAX - s->len ? n : CIA_HEAD_FETCH_MAX - s->len;
+    memcpy(s->buf + s->len, data, take);
+    s->len += take;
+    return s->len < CIA_HEAD_FETCH_MAX; /* enough: stop the download here */
+}
+
+static bool cia_head_progress(void *ctx, uint64_t done, uint64_t total)
+{
+    (void)done;
+    cia_head_sink *s = ctx;
+    if (total > s->total) {
+        s->total = total;
+    }
+    return true;
+}
+
+/* What the head of `lc`'s .cia says: from state.json when this release was read before, else fetched (64 KiB at most, never
+ * written to the SD) and cached. Not known when it cannot be fetched or parsed: the status then stays "Version unknown". */
+static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_release_t *lc)
+{
+    fs_cia_head h = {false, 0, 0};
+    const fs_cia_head_record_t *c = fs_state_find_cia_head(&app->state, e->repo, lc->asset_name, lc->tag, lc->updated);
+    if (c != NULL) {
+        h.known = true;
+        h.title_id = c->title_id;
+        h.title_version = c->title_version;
+        return h;
+    }
+    cia_head_sink s = {malloc(CIA_HEAD_FETCH_MAX), 0, 0};
+    if (s.buf == NULL) {
+        fs_log(FS_TR(app->lang, "%s: no memory to read the .cia header", "%s: sin memoria para leer la cabecera del .cia"), e->name);
+        return h;
+    }
+    char err[FS_MSG_MAX];
+    size_t got = 0;
+    bool done = fs_net_download(lc->asset_url, fs_asset_size_cap(lc->asset_name), cia_head_progress, &s, cia_head_chunk, &s, &got, app->lang, err,
+                                sizeof(err));
+    uint64_t file_len = fs_cia_head_file_len(lc->has_size, lc->asset_size, s.total, done, s.len);
+    if (!done && s.len < CIA_HEAD_FETCH_MAX) {
+        fs_log(FS_TR(app->lang, "%s: could not read the .cia header: %s", "%s: no se pudo leer la cabecera del .cia: %s"), e->name, err);
+    } else if (file_len == 0) {
+        fs_log(FS_TR(app->lang, "%s: the size of the .cia of %s is not known, so its header cannot be checked", "%s: no se sabe el tamaño del .cia de %s, así que su cabecera no se puede comprobar"),
+               e->name, lc->tag);
+    } else if (!fs_cia_head_from_bytes(s.buf, s.len, file_len, &h)) {
+        fs_log(FS_TR(app->lang, "%s: the .cia header of %s does not say its title (not a valid CIA head)", "%s: la cabecera del .cia de %s no dice su título (no es una cabecera de CIA válida)"),
+               e->name, lc->tag);
+    } else {
+        char hex[17];
+        fs_cia_title_hex(h.title_id, hex);
+        fs_log(FS_TR(app->lang, "%s: the .cia of %s is title %s, version %u", "%s: el .cia de %s es el título %s, versión %u"), e->name, lc->tag, hex,
+               (unsigned)h.title_version);
+        if (app->state_ok) {
+            fs_state_prune_cia_heads(&app->state, &app->cfg);
+            if (fs_state_set_cia_head(&app->state, e->repo, lc->asset_name, lc->tag, lc->updated, h.title_id, h.title_version)) {
+                app->cia_heads_dirty = true;
+            }
+        }
+    }
+    free(s.buf);
+    return h;
+}
+
 static fetch_result check_app(fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
@@ -487,12 +563,21 @@ static fetch_result check_app(fs_app *app, int i)
     }
     if (hasc) {
         const fs_cia_record_t *rec = fs_state_find_cia_by_repo(&app->state, e->repo);
-        uint64_t id = fs_cia_status_title(rec, &lc);
+        uint64_t id = fs_cia_status_title(rec, &lc, NULL);
         fs_am_title am = {false, false, 0};
         if (id != 0) {
             am = fs_am_query_title(id);
         }
-        pc.status = fs_cia_status_of(e, rec, &lc, &am, &tagc);
+        fs_cia_head head = {false, 0, 0};
+        if (fs_cia_head_wanted(rec, &am)) {
+            head = cia_head_of(app, e, &lc);
+            uint64_t hid = fs_cia_status_title(rec, &lc, &head);
+            if (hid != id && hid != 0) { /* no record: the head's ID is the one to ask AM about */
+                id = hid;
+                am = fs_am_query_title(id);
+            }
+        }
+        pc.status = fs_cia_status_of(e, rec, &lc, &head, &am, &tagc);
     }
     rt->part3 = p3;
     rt->part_cia = pc;
@@ -549,6 +634,14 @@ void fs_app_check(fs_app *app)
         }
     }
     free_udb(app);
+    if (app->cia_heads_dirty && !app->cfg.dry_run) {
+        /* the .cia headers read in this check, so the next one does not fetch them again (a dry run keeps them in memory) */
+        char serr[FS_MSG_MAX];
+        if (!save_state(app, serr, sizeof(serr))) {
+            fs_log(FS_TR(app->lang, "The .cia headers read were not saved to state.json: %s", "Las cabeceras de .cia leídas no se guardaron en state.json: %s"), serr);
+        }
+        app->cia_heads_dirty = false;
+    }
     app->self.attempted = false;
     app->self.checked = false;
     if (!limited[FS_SRC_GITHUB]) {
