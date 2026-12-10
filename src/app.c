@@ -146,6 +146,10 @@ void fs_app_init(fs_app *app)
     *gm9 = (fs_comp){.name = "GodMode9", .kind = FS_COMPONENT_GM9, .repo = "d0k3/GodMode9",
                      .pattern = "GodMode9-*.zip"};
     fs_make_parents(FS_APP_DIR "/x");
+    bool rotated = fs_log_rotate();
+    if (rotated) {
+        fs_log("log rotated: the previous log is log.old.txt");
+    }
     fs_log("FirmSync v%s", FIRMSYNC_VERSION);
     load_config(app);
     app->luma_running = fs_luma_running_version(&app->running);

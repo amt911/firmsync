@@ -10,7 +10,9 @@
 
 #include "core/content.h"
 #include "core/firm.h"
+#include "core/logrot.h"
 #include "core/paths.h"
+#include "core/writeplan.h"
 #include "log.h"
 
 bool fs_file_exists(const char *path)
@@ -159,7 +161,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8], old_bak[FS_PATH_MAX + 12];
     char new_hex[FS_SHA256_HEX_SIZE], old_hex[FS_SHA256_HEX_SIZE] = "-";
     uint8_t digest[FS_SHA256_SIZE];
-    bool ok = false, backed_up = false, keep_tmp = false;
+    bool ok = false, keep_tmp = false;
 
     /* 1. Validate before touching anything. */
     fs_path_result pr = fs_path_check_sd(req->path);
@@ -229,40 +231,56 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
         goto out_remove_tmp;
     }
 
-    /* 5. Keep one backup of what was there. */
-    if (fs_file_exists(req->path)) {
+    /* 5-6. Keep one backup, put the new file in place: the steps and their order come from core/writeplan.c (tested);
+     * a failure runs the planned undo, and the old backup is dropped only after the new file is in place. */
+    bool target_exists = fs_file_exists(req->path);
+    if (target_exists) {
         uint8_t od[FS_SHA256_SIZE];
         if (hash_file(req->path, od, NULL)) { /* streamed: an old file of any size costs no memory */
             fs_sha256_to_hex(od, old_hex);
         }
-        /* Only one .bak per file, but the previous one goes only once the new backup exists. */
-        bool had_bak = fs_file_exists(bak);
-        if (had_bak) {
-            remove(old_bak); /* a leftover from an interrupted run */
-            if (rename(bak, old_bak) != 0) {
-                snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
-                goto out_remove_tmp;
-            }
+    }
+    fs_ws_step commit[FS_WS_MAX], undo[FS_WS_MAX];
+    size_t ncommit = fs_writeplan_commit(target_exists, target_exists && fs_file_exists(bak), commit);
+    for (size_t i = 0; i < ncommit; i++) {
+        bool step_ok = true;
+        switch (commit[i]) {
+        case FS_WS_DROP_STALE_OLD:
+        case FS_WS_DROP_OLD:
+            remove(old_bak); /* cleanup: never fatal */
+            break;
+        case FS_WS_BAK_TO_OLD:
+            step_ok = rename(bak, old_bak) == 0;
+            break;
+        case FS_WS_PATH_TO_BAK:
+            step_ok = rename(req->path, bak) == 0;
+            break;
+        case FS_WS_TMP_TO_PATH:
+            step_ok = rename(tmp, req->path) == 0;
+            break;
+        default:
+            break;
         }
-        if (rename(req->path, bak) != 0) {
+        if (step_ok) {
+            continue;
+        }
+        if (commit[i] == FS_WS_TMP_TO_PATH) {
+            snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place.", "No se pudo colocar %s."), req->path);
+        } else {
             snprintf(err, errlen, FS_TR(req->lang, "Could not keep the backup %s.", "No se pudo guardar la copia de seguridad %s."), bak);
-            if (had_bak && rename(old_bak, bak) != 0) {
+        }
+        size_t nundo = fs_writeplan_undo(commit, i, undo);
+        for (size_t u = 0; u < nundo; u++) {
+            bool undone = undo[u] == FS_WS_UNDO_PATH_TO_BAK ? rename(bak, req->path) == 0 : rename(old_bak, bak) == 0;
+            if (undone) {
+                continue;
+            }
+            if (undo[u] == FS_WS_UNDO_PATH_TO_BAK) {
+                keep_tmp = true; /* nothing is at req->path now: the verified new file stays as .tmp */
+                fs_log(FS_TR(req->lang, "ERROR: %s could not be restored from %s", "ERROR: %s no se pudo restaurar desde %s"), req->path, bak);
+            } else {
                 fs_log(FS_TR(req->lang, "ERROR: the previous backup stays as %s", "ERROR: la copia anterior queda como %s"), old_bak);
             }
-            goto out_remove_tmp;
-        }
-        if (had_bak) {
-            remove(old_bak);
-        }
-        backed_up = true;
-    }
-
-    /* 6. Put the new file in place; on failure bring the backup back. */
-    if (rename(tmp, req->path) != 0) {
-        snprintf(err, errlen, FS_TR(req->lang, "Could not put %s in place.", "No se pudo colocar %s."), req->path);
-        if (backed_up && rename(bak, req->path) != 0) {
-            keep_tmp = true; /* nothing is at req->path now: the verified new file stays as .tmp */
-            fs_log(FS_TR(req->lang, "ERROR: %s could not be restored from %s", "ERROR: %s no se pudo restaurar desde %s"), req->path, bak);
         }
         goto out_remove_tmp;
     }
@@ -347,6 +365,16 @@ bool fs_chunk_close(fs_chunk_writer *w, bool keep)
 bool fs_remove_tmp_file(const char *path)
 {
     return in_tmp_dir(path) && remove(path) == 0;
+}
+
+bool fs_log_rotate(void)
+{
+    struct stat st;
+    if (stat(FS_LOG_PATH, &st) != 0 || !fs_logrot_needed((int64_t)st.st_size, FS_LOG_CAP_BYTES)) {
+        return false;
+    }
+    remove(FS_LOG_OLD_PATH); /* one generation only */
+    return rename(FS_LOG_PATH, FS_LOG_OLD_PATH) == 0;
 }
 
 /* ===== CIA: validate from the file ======================================================================= */

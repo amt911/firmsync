@@ -62,6 +62,11 @@ bool fs_chunk_close(fs_chunk_writer *w, bool keep);
 /* Removes a file inside FS_TMP_DIR (a downloaded CIA after its install); false for any other path. */
 bool fs_remove_tmp_file(const char *path);
 
+/* log.txt at the cap (core/logrot.h) becomes log.old.txt, replacing the previous one; true when it rotated. Called once
+ * at start, before the first line is logged. */
+#define FS_LOG_OLD_PATH "sdmc:/3ds/firmsync/log.old.txt"
+bool fs_log_rotate(void);
+
 /* ---- CIA installs through AM (the system installer): the only code that calls it ---- */
 
 /* Is the title installed on the SD, and which version? queried=false when AM cannot be reached. */
