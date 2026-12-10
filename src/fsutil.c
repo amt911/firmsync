@@ -207,8 +207,9 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     fs_path_result pr = fs_path_check_sd(req->path);
     if (pr != FS_PATH_OK) {
         snprintf(err, errlen, "%s%s",
-                 req->path[0] == '/' ? FS_TR(req->lang, "CTRNAND is not written yet (milestone 6). ", "CTRNAND todavía no se escribe (hito 6). ") : "",
+                 req->path[0] == '/' ? FS_TR(req->lang, "A CTRNAND path cannot be written as an SD file. ", "Una ruta de CTRNAND no se puede escribir como archivo de la SD. ") : "",
                  fs_path_result_message(pr, req->lang));
+        fs_log(FS_TR(req->lang, "NOT WRITTEN %s: %s", "NO ESCRITO %s: %s"), req->path, err); /* nothing was touched */
         return false;
     }
     snprintf(tmp, sizeof(tmp), "%s.tmp", req->path);
@@ -217,9 +218,11 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     if (fs_path_check_sd(tmp) != FS_PATH_OK || fs_path_check_sd(bak) != FS_PATH_OK ||
         fs_path_check_sd(old_bak) != FS_PATH_OK) {
         snprintf(err, errlen, "%s", fs_path_result_message(FS_PATH_TOO_LONG, req->lang));
+        fs_log(FS_TR(req->lang, "NOT WRITTEN %s: %s", "NO ESCRITO %s: %s"), req->path, err); /* nothing was touched */
         return false;
     }
     if (!content_ok(req->kind, req->data, req->len, req->lang, err, errlen)) {
+        fs_log(FS_TR(req->lang, "NOT WRITTEN %s: %s", "NO ESCRITO %s: %s"), req->path, err); /* nothing was touched */
         return false;
     }
     fs_sha256(req->data, req->len, digest);
@@ -227,6 +230,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     if (req->expected != NULL && memcmp(digest, req->expected, FS_SHA256_SIZE) != 0) {
         snprintf(err, errlen, "%s",
                  FS_TR(req->lang, "The SHA-256 does not match the expected one: corrupt file.", "El SHA-256 no coincide con el esperado: archivo corrupto."));
+        fs_log(FS_TR(req->lang, "NOT WRITTEN %s: %s", "NO ESCRITO %s: %s"), req->path, err); /* nothing was touched */
         return false;
     }
     /* Parent folders are created even under dry_run: a dry run does everything but the final rename (it writes and verifies
@@ -237,6 +241,7 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
         if (io_failed != NULL) {
             *io_failed = true;
         }
+        fs_log(FS_TR(req->lang, "NOT WRITTEN %s: %s", "NO ESCRITO %s: %s"), req->path, err); /* nothing was touched */
         return false;
     }
 
