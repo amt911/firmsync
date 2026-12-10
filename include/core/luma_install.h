@@ -5,6 +5,7 @@
 #ifndef FIRMSYNC_CORE_LUMA_INSTALL_H
 #define FIRMSYNC_CORE_LUMA_INSTALL_H
 
+#include "core/config.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -102,6 +103,10 @@ typedef struct {
 } fs_luma_plan;
 
 void fs_luma_plan_build(const fs_luma_input *in, fs_luma_plan *out);
+
+/* The part of the input that comes from config.ini: for each file, `wanted` (boot.firm always) and `dest` (sdmc:/...). The app
+ * calls this and the test of "a custom path reaches the plan" calls the same function. */
+void fs_luma_input_from_config(fs_luma_input *in, const fs_config_t *cfg);
 
 /* Number of steps that will write something. */
 size_t fs_luma_plan_writes(const fs_luma_plan *p);

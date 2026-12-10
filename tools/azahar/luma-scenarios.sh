@@ -14,14 +14,14 @@
 #   Q  English, a config.ini error longer than the message line: it is shown in full, wrapped, on the log screen at start-up
 #   Q2 Spanish, the same
 #   R  English, log.txt over the cap at start: it rotates, and the log page (SELECT) still shows the old lines first
-#   P  English, custom paths (a renamed payload start_Luma.firm, folders that do not exist): the files land there and nowhere else
+#   P  English, custom paths (a renamed Luma boot.firm (start_Luma.firm), folders that do not exist): the files land there and nowhere else
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 THREEDSX=""; ZIP=""; REL=""; OUT=""
 while [ $# -gt 0 ]; do case "$1" in
   --3dsx) THREEDSX="$2"; shift 2;; --zip) ZIP="$2"; shift 2;; --release) REL="$2"; shift 2;; --out) OUT="$2"; shift 2;; *) break;; esac; done
 [ -f "$THREEDSX" ] && [ -f "$ZIP" ] && [ -f "$REL" ] && [ -n "$OUT" ] || { sed -n 2,6p "$0" >&2; exit 1; }
-NAMES="${*:-A B C1 C2 D E P Q Q2}"
+NAMES="${*:-A B C1 C2 D E P Q Q2 R}"
 OUT="$(realpath -m "$OUT")"; mkdir -p "$OUT"
 seed() {  # name dry_run language
   local d="$OUT/seed-$1"; rm -rf "$d"; mkdir -p "$d/3ds/firmsync/fake-luma"

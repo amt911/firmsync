@@ -695,7 +695,11 @@ static void test_configured_ctrnand_paths(void)
         CHECK_EQ_STR(c.gm9.ctrnand_payload_path, names[i]);
         fs_cn_input in = base();
         in.comp = FS_CN_GM9;
-        snprintf(in.dest, sizeof(in.dest), "%s", c.gm9.ctrnand_payload_path);
+        fs_cn_config_paths cp = fs_cn_paths_from_config(&c, FS_CN_GM9); /* what src/app_ctrnand.c reads */
+        CHECK_EQ_STR(cp.dest, names[i]);
+        CHECK_EQ_STR(cp.sd_src, "sdmc:/luma/payloads/GodMode9.firm");
+        CHECK(cp.sync_enabled);
+        snprintf(in.dest, sizeof(in.dest), "%s", cp.dest);
         in.ctr.read = FS_CN_READ_ABSENT;
         CHECK_EQ_INT(fs_cn_decide(&in).action, FS_CN_OFFER);
         char sib[FS_PATH_MAX], dir[FS_PATH_MAX];
@@ -724,9 +728,16 @@ static void test_configured_ctrnand_paths(void)
         CHECK(!fs_config_parse(text, strlen(text), FS_LANG_EN, &c, &e));
         CHECK(fs_cn_dest_check(FS_CN_GM9, bad_gm9[i]) != FS_PATH_OK);
     }
-    /* Luma's file can only be /boot.firm, whatever the config says */
+    /* the Luma side: SD source and CTRNAND destination come from their own keys */
     fs_config_t c;
     fs_config_error_t e;
+    const char *custom = "[luma]\nsd_path = sdmc:/backup/Luma.firm\nctrnand_sync = false\n";
+    CHECK(fs_config_parse(custom, strlen(custom), FS_LANG_EN, &c, &e));
+    fs_cn_config_paths lp = fs_cn_paths_from_config(&c, FS_CN_LUMA);
+    CHECK_EQ_STR(lp.sd_src, "sdmc:/backup/Luma.firm");
+    CHECK_EQ_STR(lp.dest, "/boot.firm");
+    CHECK(!lp.sync_enabled);
+    /* Luma's file can only be /boot.firm, whatever the config says */
     const char *moved = "[luma]\nctrnand_path = /rw/luma/boot.firm\n";
     CHECK(!fs_config_parse(moved, strlen(moved), FS_LANG_EN, &c, &e));
     CHECK(strstr(e.message, "/boot.firm") != NULL);

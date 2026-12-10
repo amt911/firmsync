@@ -877,22 +877,18 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
     }
 
     /* The files of tmp/ (capped reads) and what the SD has at each destination. */
-    const struct { const char *dest; bool wanted; size_t cap; } where[FS_LUMA_NFILES] = {
-        [FS_LUMA_FILE_3DSX] = {app->cfg.luma.boot3dsx_path, app->cfg.luma.update_boot3dsx, FS_ARCHIVE_MAX_FILE},
-        [FS_LUMA_FILE_CACERT] = {app->cfg.luma.cacert_path, app->cfg.luma.update_cacert, 1024 * 1024},
-        [FS_LUMA_FILE_FIRM] = {app->cfg.luma.sd_path, true, FS_FIRM_MAX_SIZE},
-    };
+    fs_luma_input_from_config(&in, &app->cfg); /* wanted and dest of every file, from config.ini */
+    const size_t cap[FS_LUMA_NFILES] = {
+        [FS_LUMA_FILE_3DSX] = FS_ARCHIVE_MAX_FILE, [FS_LUMA_FILE_CACERT] = 1024 * 1024, [FS_LUMA_FILE_FIRM] = FS_FIRM_MAX_SIZE};
     for (int f = 0; f < FS_LUMA_NFILES; f++) {
         fs_luma_file_in *fi = &in.files[f];
-        fi->wanted = where[f].wanted;
-        snprintf(fi->dest, sizeof(fi->dest), "%s", where[f].dest);
         if (!fi->wanted) {
             continue;
         }
         char src[FS_PATH_MAX];
         if (snprintf(src, sizeof(src), "%s/%s", dir, fs_luma_file_rel((fs_luma_file)f)) < (int)sizeof(src) &&
             fs_file_exists(src)) {
-            if (!fs_read_file(src, where[f].cap, &job->data[f], &job->len[f])) {
+            if (!fs_read_file(src, cap[f], &job->data[f], &job->len[f])) {
                 job->data[f] = NULL; /* too big or unreadable: the plan says "missing" */
             }
         }

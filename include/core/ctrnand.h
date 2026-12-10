@@ -4,6 +4,7 @@
 #ifndef FIRMSYNC_CORE_CTRNAND_H
 #define FIRMSYNC_CORE_CTRNAND_H
 
+#include "core/config.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -90,6 +91,15 @@ typedef struct {
 typedef enum { FS_CN_SAME = 0, FS_CN_DIFFERS, FS_CN_MISSING, FS_CN_UNREADABLE, FS_CN_NO_SD } fs_cn_cmp;
 /* What the card shows: CTRNAND same as the SD / differs / missing / could not read; NO_SD when there is no SD file. */
 fs_cn_cmp fs_cn_compare(const fs_cn_input *in);
+
+/* What config.ini says about one component's CTRNAND sync: the SD file it copies from, the CTRNAND path it writes, and whether it
+ * is switched on. src/app_ctrnand.c reads its paths through this, and so does the test of "a custom path reaches the plan". */
+typedef struct {
+    const char *sd_src;
+    const char *dest;
+    bool sync_enabled;
+} fs_cn_config_paths;
+fs_cn_config_paths fs_cn_paths_from_config(const fs_config_t *cfg, fs_cn_comp comp);
 const char *fs_cn_cmp_label(fs_cn_cmp c, fs_lang lang);
 
 /* ---- the decision ---- */

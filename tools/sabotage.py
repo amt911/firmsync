@@ -109,6 +109,9 @@ ROWS = [
     ("io-no-stale", "a reason without a system call prints no errno", "src/core/ioreason.c", 'snprintf(out, outlen, "%s", FS_TR(lang, "short read", "lectura incompleta"));', 'snprintf(out, outlen, "errno %d", f->err);', "test-ioreason"),
     ("audit-order", "a swapped %s/%d pair between EN and ES is flagged", "src/zip_reader.c", "entrada %zu (libarchive %d: %s)", "entrada %zu (libarchive %s: %d)", "audit-strings"),
     ("audit-pct", "a lost %% between EN and ES is flagged", "src/main.c", "batería %d %% por debajo del mínimo %d %%", "batería %d %% por debajo del mínimo %d %", "audit-strings"),
+    ("map-dest", "the config's boot.3dsx path is what the plan input gets", "src/core/luma_install.c", "[FS_LUMA_FILE_3DSX] = {cfg->luma.boot3dsx_path,", "[FS_LUMA_FILE_3DSX] = {cfg->luma.cacert_path,", "test-luma_install"),
+    ("logtail-wanted", "the old log is read only for the lines the current one left free", "src/core/logrot.c", "? max - n_cur : 0;", "? max : 0;", "test-logrot"),
+    ("cn-map-dest", "the Luma CTRNAND destination comes from the config, not a constant", "src/core/ctrnand.c", "cfg->luma.sd_path, cfg->luma.ctrnand_path,", "cfg->luma.sd_path, cfg->luma.sd_path,", "test-ctrnand"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

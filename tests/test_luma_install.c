@@ -584,8 +584,8 @@ static void test_messages(void)
     CHECK_EQ_STR(fs_luma_file_rel(FS_LUMA_FILE_CACERT), "config/ssl/cacert.pem");
 }
 
-/* Configurable paths, end to end: a custom config.ini value reaches the destination the plan writes (the app copies
- * cfg.luma.* into fs_luma_input.files[].dest, src/app.c fs_app_luma_prepare), and what must be refused still is. */
+/* Configurable paths, end to end: a custom config.ini value reaches the destination the plan writes, through
+ * fs_luma_input_from_config (the function src/app.c fs_app_luma_prepare calls), and what must be refused still is. */
 static fs_config_t cfg_of(const char *text)
 {
     fs_config_t c;
@@ -594,14 +594,11 @@ static fs_config_t cfg_of(const char *text)
     return c;
 }
 
+/* what app.c does: the same function fills wanted and dest from the config */
 static fs_luma_input input_from(const fs_config_t *c)
 {
     fs_luma_input in = base();
-    snprintf(in.files[FS_LUMA_FILE_FIRM].dest, FS_PATH_MAX, "%s", c->luma.sd_path);
-    snprintf(in.files[FS_LUMA_FILE_3DSX].dest, FS_PATH_MAX, "%s", c->luma.boot3dsx_path);
-    snprintf(in.files[FS_LUMA_FILE_CACERT].dest, FS_PATH_MAX, "%s", c->luma.cacert_path);
-    in.files[FS_LUMA_FILE_3DSX].wanted = c->luma.update_boot3dsx;
-    in.files[FS_LUMA_FILE_CACERT].wanted = c->luma.update_cacert;
+    fs_luma_input_from_config(&in, c);
     return in;
 }
 
