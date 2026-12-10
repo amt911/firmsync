@@ -347,3 +347,17 @@ first and creates the database only when AM says it is not available; never with
   key after the first release is `cia_heads` (v0.2.4; `cias` was already in v0.1.0). Going back to an older version is the user's choice (self-update
   only installs newer ones); deleting `sdmc:/3ds/firmsync/state.json` then starts the records again. Each such key is written
   only when it has entries, so files that never needed it stay readable by old versions.
+
+## Strings with "?" drew in the system font: mkbcfnt's alternate glyph is the "?" (fix/font-fallback, 2026-12-11)
+
+- `layout()` in `src/ui.c` uses a bundled font only when every character has a glyph, judged as "the glyph lookup did not return
+  the font's `alterCharIndex`". In every baked font `alterCharIndex` is 31, and glyph 31 **is the real `?`** (CMAP: U+003F -> 31;
+  mkbcfnt makes the alternate glyph the one of "?", not index 0 / the space as first assumed). So `?` always looked "missing"
+  and every string containing one fell back to the wide, letter-spaced system font (with the fake-bold double pass): "Write to
+  the SD card?", "Add Checkpoint?", every `¿...?` of the ES texts, "Install anyway?", "Is Wi-Fi on?" ... No other code point of
+  `build/font-chars.txt` was affected (checked for all 12 fonts).
+- Fix: `fs_ui_glyph_present()` (`src/core/ui_font.c`, host-tested, sabotage rows `font-qmark` and `font-missing`) counts `?` and
+  space as present; a character that was never baked (Japanese) still gets the alternate index and still falls back.
+  `tools/check-fonts.py` (run by the font rules of the Makefile, self-test in `make test`) reads each baked BCFNT and fails the build
+  when the alternate glyph is not `?`, when a code point of the list below U+0180 is not baked, or when U+3042 is.
+- Lesson: "index == alternate" means "missing" only if the alternate glyph is not a character you also draw.

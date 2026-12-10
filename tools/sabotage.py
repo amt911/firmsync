@@ -277,6 +277,11 @@ ROWS = [
     ("re-now", "the decision is recomputed at write time", "src/core/ctrnand.c", "    fs_cn_decision dn = fs_cn_decide(now);\n    if (dn.action == FS_CN_OFFER) {", "    fs_cn_decision dn = dp;\n    if (dn.action == FS_CN_OFFER) {", "test-ctrnand"),
     # --- state ---
     ("state-whitelist", "state records only whitelisted CTRNAND paths", "src/core/state.c", "if (fs_path_check_ctrnand(path) != FS_PATH_OK) {\n        return false;\n    }\n    for (size_t i = 0; i < c->nfiles; i++) {", "for (size_t i = 0; i < c->nfiles; i++) {", "test-state"),
+    # --- bundled UI font (src/core/ui_font.c) ---
+    ("font-qmark", "'?' counts as a glyph the font has (mkbcfnt's alternate glyph is the '?' one)", "src/core/ui_font.c",
+     "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),
+    ("font-missing", "a character the font lacks (the alternate glyph) still counts as missing", "src/core/ui_font.c",
+     "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || cp == '?' || index != alter || index == alter;", "test-ui_font"),
 ]
 
 

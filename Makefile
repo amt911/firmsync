@@ -275,15 +275,16 @@ $(FONT_CHARS): FORCE | $(BUILD)
 $(FONT_DIR):
 	@mkdir -p $@
 
-# A font is made only from its own TTF and the glyph list; a failed or empty conversion leaves no file behind.
+# A font is made only from its own TTF and the glyph list; a failed or empty conversion, or one that tools/check-fonts.py
+# refuses (a character of the list not baked, the alternate glyph not '?'), leaves no file behind.
 $(FONT_DIR)/regular-%.bcfnt: lib/noto-sans/NotoSans-Regular.ttf $(FONT_CHARS) | $(FONT_DIR)
 	@echo regular-$*.bcfnt
 	@mkbcfnt -s "$$(awk 'BEGIN{printf "%g", $* * 0.75}')" -w $(FONT_CHARS) -o $@ $< >$@.log 2>&1 \
-		&& grep -q 'Generated font with [1-9]' $@.log && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+		&& grep -q 'Generated font with [1-9]' $@.log && python3 -I -B tools/check-fonts.py $(FONT_CHARS) $@ && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
 $(FONT_DIR)/bold-%.bcfnt: lib/noto-sans/NotoSans-Bold.ttf $(FONT_CHARS) | $(FONT_DIR)
 	@echo bold-$*.bcfnt
 	@mkbcfnt -s "$$(awk 'BEGIN{printf "%g", $* * 0.75}')" -w $(FONT_CHARS) -o $@ $< >$@.log 2>&1 \
-		&& grep -q 'Generated font with [1-9]' $@.log && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+		&& grep -q 'Generated font with [1-9]' $@.log && python3 -I -B tools/check-fonts.py $(FONT_CHARS) $@ && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
 
 # The font licence travels inside the app, next to the fonts.
 $(FONT_OFL): lib/noto-sans/OFL.txt

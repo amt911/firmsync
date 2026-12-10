@@ -118,11 +118,11 @@ static float width_cb(void *ctx, const char *s)
     return measure(c->ui, c->f.font, s, c->f.scale);
 }
 
-/* A glyph the bundled font has. mkbcfnt gives a missing character the alternate glyph (index 0, the space), which is
- * only right for the space itself. */
+/* A glyph the bundled font has. mkbcfnt gives a missing character the alternate glyph (the one of '?', index 31), so '?' itself
+ * comes back as the alternate index too: fs_ui_glyph_present() knows. */
 static bool glyph_cb(void *font, uint32_t cp)
 {
-    return cp == ' ' || C2D_FontGlyphIndexFromCodePoint((C2D_Font)font, cp) != C2D_FontGetInfo((C2D_Font)font)->alterCharIndex;
+    return fs_ui_glyph_present(cp, C2D_FontGlyphIndexFromCodePoint((C2D_Font)font, cp), C2D_FontGetInfo((C2D_Font)font)->alterCharIndex);
 }
 
 static C2D_Font font_at(fs_ui *ui, int bold, int slot);
