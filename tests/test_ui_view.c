@@ -557,8 +557,11 @@ static void test_app_selection_and_scroll(void)
     CHECK_EQ_INT(m.app_scroll, 0);
     CHECK_EQ_INT(m.napps, 0);
     /* more apps than the model holds: clamped */
-    v = apps_view(FS_LANG_EN, 40);
-    CHECK_EQ_INT(build(&v).napps, 16);
+    v = apps_view(FS_LANG_EN, FS_UI_MAX_APPS);
+    CHECK_EQ_INT(build(&v).napps, FS_UI_MAX_APPS);
+    CHECK_EQ_INT(FS_UI_MAX_APPS, 64);
+    v.napps = FS_UI_MAX_APPS + 30;
+    CHECK_EQ_INT(build(&v).napps, FS_UI_MAX_APPS);
     v.napps = -5;
     CHECK_EQ_INT(build(&v).napps, 0);
 }
@@ -843,6 +846,141 @@ static void test_app_source_label(void)
     CHECK_EQ_INT(strlen(m.apps[0].source), sizeof(m.apps[0].source) - 1);
 }
 
+static void test_browser_buttons(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    v.page = 1;
+    fs_ui_model m = build(&v);
+    CHECK(!m.action_enabled[FS_UI_ACT_SYNC_CTRNAND]); /* Y: off while the switch is off */
+    CHECK(!m.action_enabled[FS_UI_ACT_UPDATE_GM9]);   /* L: nothing missing */
+    CHECK(!m.browser_on);
+    v.browser_on = true;
+    v.nmissing = 2;
+    m = build(&v);
+    CHECK(m.action_enabled[FS_UI_ACT_SYNC_CTRNAND]);
+    CHECK(m.action_enabled[FS_UI_ACT_UPDATE_GM9]);
+    CHECK(m.browser_on);
+    CHECK_EQ_INT(m.nmissing, 2);
+    v.busy = true;
+    m = build(&v);
+    CHECK(!m.action_enabled[FS_UI_ACT_SYNC_CTRNAND]);
+    CHECK(!m.action_enabled[FS_UI_ACT_UPDATE_GM9]);
+    v.busy = false;
+    v.can_check = false; /* no network: no search */
+    m = build(&v);
+    CHECK(!m.action_enabled[FS_UI_ACT_SYNC_CTRNAND]);
+    v.can_check = true;
+    v.page = 0; /* the firmware page keeps its own rules: Y stays off, L follows GodMode9 */
+    m = build(&v);
+    CHECK(!m.action_enabled[FS_UI_ACT_SYNC_CTRNAND]);
+    CHECK(!m.action_enabled[FS_UI_ACT_UPDATE_GM9]);
+    v.nmissing = -5;
+    v.page = 1;
+    m = build(&v);
+    CHECK_EQ_INT(m.nmissing, 0);
+}
+
+static fs_ui_udb_entry anemone(void)
+{
+    fs_ui_udb_entry e = {.title = "Anemone3DS", .author = "Anemone3DS Team", .version = "v2.2.2", .has_3dsx = true, .has_cia = true,
+                         .size_3dsx = 1024u * 1024u * 3 / 2, .size_cia = 800 * 1024, .description = "Theme manager for the 3DS, with BGM and shuffle."};
+    return e;
+}
+
+static void test_udb_row(void)
+{
+    fs_ui_udb_entry e = anemone();
+    fs_ui_app_row r;
+    fs_ui_build_udb_row(FS_LANG_EN, &e, &r);
+    CHECK_EQ_STR(r.name, "Anemone3DS");
+    CHECK_EQ_STR(r.versions, "Anemone3DS Team  ·  v2.2.2");
+    CHECK_EQ_STR(r.source, "3DSX+CIA");
+    CHECK_EQ_STR(r.status_text, "");
+    CHECK_EQ_INT(r.status, FS_UI_UNKNOWN);
+    e.listed = true;
+    e.has_3dsx = false;
+    fs_ui_build_udb_row(FS_LANG_ES, &e, &r);
+    CHECK_EQ_STR(r.status_text, "En tu lista");
+    CHECK_EQ_INT(r.status, FS_UI_UP_TO_DATE);
+    CHECK_EQ_STR(r.source, "CIA");
+    e.has_3dsx = true;
+    e.has_cia = false;
+    e.author = NULL;
+    e.version = "";
+    fs_ui_build_udb_row(FS_LANG_EN, &e, &r);
+    CHECK_EQ_STR(r.source, "3DSX");
+    CHECK_EQ_STR(r.versions, "—");
+}
+
+static void test_udb_entry_confirm(void)
+{
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    fs_ui_udb_entry e = anemone();
+    int n = fs_ui_build_udb_entry_confirm(FS_LANG_EN, &e, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "Add Anemone3DS?");
+    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_STR(lines[0], "By Anemone3DS Team   Version v2.2.2");
+    CHECK_EQ_STR(lines[1], ".3dsx 1.5 MiB, .cia 800 KiB");
+    CHECK_EQ_STR(lines[2], "Theme manager for the 3DS, with BGM and shuffle.");
+    CHECK_EQ_STR(lines[3], "Yes adds it to apps.ini, then asks to install.");
+    n = fs_ui_build_udb_entry_confirm(FS_LANG_ES, &e, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "¿Añadir Anemone3DS?");
+    CHECK_EQ_STR(lines[0], "De Anemone3DS Team   Versión v2.2.2");
+    CHECK_EQ_STR(lines[n - 1], "Sí lo añade a apps.ini y luego pide instalarlo.");
+
+    /* a long description wraps on a space into two lines, the second one ending in an ellipsis when cut */
+    e.description = "Aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz";
+    n = fs_ui_build_udb_entry_confirm(FS_LANG_EN, &e, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 5);
+    CHECK_EQ_STR(lines[2], "Aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj");
+    CHECK(strlen(lines[3]) <= 50 + 3 && strstr(lines[3], "…") != NULL);
+    CHECK(strncmp(lines[3], "kkkk llll", 9) == 0);
+
+    /* no description, ambiguous formats, already listed */
+    e.description = NULL;
+    e.ambiguous = true;
+    e.listed = true;
+    n = fs_ui_build_udb_entry_confirm(FS_LANG_EN, &e, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "Anemone3DS (in your list)");
+    CHECK_EQ_INT(n, 3);
+    CHECK(strstr(lines[2], "apps.ini") != NULL);
+
+    /* a multi-byte description is never cut inside a character */
+    e = anemone();
+    e.description = "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé";
+    n = fs_ui_build_udb_entry_confirm(FS_LANG_EN, &e, title, sizeof(title), lines);
+    for (int i = 0; i < n; i++)
+        for (const char *p = lines[i]; *p != '\0'; p++)
+            CHECK(((unsigned char)*p & 0xC0) != 0x80 || (p > lines[i] && ((unsigned char)p[-1] & 0x80) != 0));
+}
+
+static void test_remove_and_install_all_confirm(void)
+{
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    int n = fs_ui_build_remove_confirm(FS_LANG_EN, "Anemone3DS", title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "Remove Anemone3DS from the list?");
+    CHECK_EQ_INT(n, 3);
+    CHECK_EQ_STR(lines[0], "The app stays installed on the SD card.");
+    n = fs_ui_build_remove_confirm(FS_LANG_ES, "X", title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "¿Quitar X de la lista?");
+    CHECK_EQ_STR(lines[0], "La app sigue instalada en la tarjeta SD.");
+
+    const char *names[8] = {"A", "B", "C", "D", "E", "F", "G", "H"};
+    n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, 1, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "Install 1 missing app?");
+    CHECK_EQ_INT(n, 2);
+    CHECK_EQ_STR(lines[0], "A");
+    n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, 5, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "Install 5 missing apps?");
+    CHECK_EQ_INT(n, 6);
+    CHECK_EQ_STR(lines[4], "E");
+    n = fs_ui_build_install_all_confirm(FS_LANG_ES, names, 8, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "¿Instalar 8 apps que faltan?");
+    CHECK_EQ_INT(n, 6);
+    CHECK_EQ_STR(lines[3], "D");
+    CHECK_EQ_STR(lines[4], "... y 4 más");
+}
+
 int main(void)
 {
     test_pills_english();
@@ -868,5 +1006,9 @@ int main(void)
     test_reinstall_confirm();
     test_app_format_label();
     test_app_source_label();
+    test_browser_buttons();
+    test_udb_row();
+    test_udb_entry_confirm();
+    test_remove_and_install_all_confirm();
     return CHECK_DONE();
 }

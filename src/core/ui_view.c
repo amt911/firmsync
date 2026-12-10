@@ -324,6 +324,127 @@ const char *fs_ui_source_format_label(const char *source, bool cia, bool dsx, ch
     return buf;
 }
 
+/* ---- Universal-DB browser -------------------------------------------------------------------- */
+
+static void formats_text(const fs_ui_udb_entry *e, char *buf, size_t n)
+{
+    char a[40] = "", b[40] = "";
+    if (e->has_3dsx) {
+        size_text(e->size_3dsx, a, sizeof(a));
+    }
+    if (e->has_cia) {
+        size_text(e->size_cia, b, sizeof(b));
+    }
+    if (e->has_3dsx && e->has_cia)
+        snprintf(buf, n, ".3dsx %s, .cia %s", a, b);
+    else if (e->has_3dsx)
+        snprintf(buf, n, ".3dsx %s", a);
+    else
+        snprintf(buf, n, ".cia %s", b);
+}
+
+void fs_ui_build_udb_row(fs_lang lang, const fs_ui_udb_entry *e, fs_ui_app_row *row)
+{
+    memset(row, 0, sizeof(*row));
+    PUT(row->name, e->title);
+    PUTF(row->versions, "%s%s%s", has(e->author) ? e->author : DASH, has(e->version) ? "  ·  " : "", has(e->version) ? e->version : "");
+    PUT(row->source, e->has_3dsx && e->has_cia ? "3DSX+CIA" : e->has_cia ? "CIA" : "3DSX");
+    row->status = e->listed ? FS_UI_UP_TO_DATE : FS_UI_UNKNOWN;
+    PUT(row->status_text, e->listed ? FS_TR(lang, "In your list", "En tu lista") : "");
+}
+
+/* Longest prefix of s that fits `max` bytes, cut at a space when it can be, never inside a UTF-8 sequence. */
+static size_t wrap_len(const char *s, size_t max)
+{
+    size_t len = strlen(s);
+    if (len <= max)
+        return len;
+    size_t cut = max;
+    while (cut > 0 && ((unsigned char)s[cut] & 0xC0) == 0x80)
+        cut--;
+    for (size_t i = cut; i > max / 2; i--) {
+        if (s[i] == ' ')
+            return i;
+    }
+    return cut;
+}
+
+int fs_ui_build_udb_entry_confirm(fs_lang lang, const fs_ui_udb_entry *e, char *title, size_t tcap,
+                                  char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512], f[96];
+    int k = 0;
+    snprintf(tmp, sizeof(tmp), e->listed ? FS_TR(lang, "%s (in your list)", "%s (ya en tu lista)") : FS_TR(lang, "Add %s?", "¿Añadir %s?"),
+             has(e->title) ? e->title : "");
+    fs_ui_sanitize(tmp, title, tcap);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "By %s   Version %s", "De %s   Versión %s"), has(e->author) ? e->author : DASH,
+             has(e->version) ? e->version : DASH);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    formats_text(e, f, sizeof(f));
+    fs_ui_sanitize(f, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (e->ambiguous) {
+        fs_ui_sanitize(FS_TR(lang, "Several files per format: pick one by hand in apps.ini.", "Varios archivos por formato: elige uno a mano en apps.ini."),
+                       lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (has(e->description)) {
+        char d[200];
+        fs_ui_sanitize(e->description, d, sizeof(d));
+        const char *p = d;
+        for (int row = 0; row < 2 && *p != '\0'; row++) {
+            size_t n = wrap_len(p, 50);
+            char one[FS_UI_CONFIRM_LINE_MAX];
+            bool more = row == 1 && p[n] != '\0';
+            snprintf(one, sizeof(one), "%.*s%s", (int)n, p, more ? "…" : "");
+            fs_ui_sanitize(one, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+            p += n;
+            while (*p == ' ')
+                p++;
+        }
+    }
+    if (!e->listed) {
+        fs_ui_sanitize(FS_TR(lang, "Yes adds it to apps.ini, then asks to install.", "Sí lo añade a apps.ini y luego pide instalarlo."),
+                       lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    return k;
+}
+
+int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size_t tcap,
+                               char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Remove %s from the list?", "¿Quitar %s de la lista?"), name != NULL ? name : "");
+    fs_ui_sanitize(tmp, title, tcap);
+    fs_ui_sanitize(FS_TR(lang, "The app stays installed on the SD card.", "La app sigue instalada en la tarjeta SD."), lines[0],
+                   FS_UI_CONFIRM_LINE_MAX);
+    fs_ui_sanitize(FS_TR(lang, "Only its section in apps.ini is removed.", "Solo se quita su sección de apps.ini."), lines[1],
+                   FS_UI_CONFIRM_LINE_MAX);
+    fs_ui_sanitize(FS_TR(lang, "FirmSync stops checking it for updates.", "FirmSync deja de comprobar sus actualizaciones."), lines[2],
+                   FS_UI_CONFIRM_LINE_MAX);
+    return 3;
+}
+
+int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, size_t n, char *title, size_t tcap,
+                                    char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512];
+    int k = 0;
+    snprintf(tmp, sizeof(tmp),
+             n == 1 ? FS_TR(lang, "Install %u missing app?", "¿Instalar %u app que falta?")
+                    : FS_TR(lang, "Install %u missing apps?", "¿Instalar %u apps que faltan?"),
+             (unsigned)n);
+    fs_ui_sanitize(tmp, title, tcap);
+    size_t shown = n > 5 ? 4 : n; /* five lines for names: with more than five, four names and an "and N more" line */
+    for (size_t i = 0; i < shown; i++)
+        fs_ui_sanitize(names[i], lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (n > shown) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "... and %u more", "... y %u más"), (unsigned)(n - shown));
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    fs_ui_sanitize(FS_TR(lang, "One after another; each one gets its own result.", "Una tras otra; cada una tiene su propio resultado."),
+                   lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    return k;
+}
+
 void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
 {
     memset(m, 0, sizeof(*m));
@@ -352,6 +473,13 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
     fill_app_rows(m, v); /* the rows are always filled; on the Apps page X is the install button */
     if (m->page == 0)
         m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = !v->busy && v->comps[0].enabled && v->comps[0].status == FS_UV_UPDATE;
+
+    m->browser_on = v->browser_on;
+    m->nmissing = v->nmissing < 0 ? 0 : v->nmissing;
+    if (m->page == 1 && !v->busy) {
+        m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = v->browser_on && v->can_check; /* Y: Search */
+        m->action_enabled[FS_UI_ACT_UPDATE_GM9] = m->nmissing > 0;                   /* L: install everything missing */
+    }
 
     fill_footer(m->footer, sizeof(m->footer), v);
     PUT(m->message, v->message);

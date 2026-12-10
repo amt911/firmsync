@@ -42,6 +42,12 @@ fs_ui_rect fs_ui_confirm_button_rect(bool yes);
 /* Page tabs on the bottom screen (0 = Firmware, 1 = Apps); empty rectangle for other indexes. */
 fs_ui_rect fs_ui_tab_rect(int index);
 
+/* Apps page: the Universal-DB on/off chip (right of the tabs; replaces the page hint). */
+fs_ui_rect fs_ui_browser_chip_rect(void);
+/* Apps page only, not while `busy`: B -> REMOVE, a touch on the chip -> TOGGLE_BROWSER, else NONE.
+ * fs_ui_poll tries this before fs_ui_pick_action when the Apps page is shown. */
+fs_ui_action fs_ui_pick_apps_extra(bool busy, uint32_t keys_down, bool touched, int touch_x, int touch_y);
+
 /* Apps page: rows visible at once on the top screen, selection and scrolling. */
 #define FS_UI_APPS_VISIBLE 5
 /* selected + delta, clamped to 0..napps-1 (no wrap); 0 when there are no apps. */

@@ -48,6 +48,23 @@ fs_ui_rect fs_ui_tab_rect(int index)
     return r;
 }
 
+fs_ui_rect fs_ui_browser_chip_rect(void)
+{
+    fs_ui_rect r = {222, 4, 96, 24};
+    return r;
+}
+
+fs_ui_action fs_ui_pick_apps_extra(bool busy, uint32_t keys_down, bool touched, int touch_x, int touch_y)
+{
+    if (busy)
+        return FS_UI_ACT_NONE;
+    if (keys_down & FS_UI_KEY_B)
+        return FS_UI_ACT_REMOVE;
+    if (touched && fs_ui_rect_contains(fs_ui_browser_chip_rect(), touch_x, touch_y))
+        return FS_UI_ACT_TOGGLE_BROWSER;
+    return FS_UI_ACT_NONE;
+}
+
 int fs_ui_select_move(int selected, int napps, int delta)
 {
     if (napps <= 0)

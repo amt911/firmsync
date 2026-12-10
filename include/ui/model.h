@@ -46,9 +46,11 @@ typedef enum {
     FS_UI_ACT_PAGE_APPS,         /* 104: D-pad right, or a tap on the "Apps" tab */
     FS_UI_ACT_SELECT_UP,         /* 105: D-pad up (the app moves the selection on the Apps page) */
     FS_UI_ACT_SELECT_DOWN,       /* 106 */
+    FS_UI_ACT_TOGGLE_BROWSER,    /* 107: the Universal-DB chip on the Apps page */
+    FS_UI_ACT_REMOVE,            /* 108: B on the Apps page, "Remove from list" */
 } fs_ui_action;
 
-#define FS_UI_MAX_APPS 16
+#define FS_UI_MAX_APPS 64 /* = FS_APPS_MAX */
 
 /* One row of the Apps page (top screen). */
 typedef struct {
@@ -81,6 +83,8 @@ typedef struct {
     char apps_notice[2][100]; /* empty state / apps.ini error, "" = none; shown when napps == 0 */
     char install_line1[24];  /* label of the X button on the Apps page: "Install" / "Update" */
     char install_line2[28];  /*   and the selected app's name */
+    bool browser_on;         /* [apps] universal_db_browser: Y searches Universal-DB on the Apps page */
+    int nmissing;            /* apps "Install everything missing" would install (L on the Apps page) */
 } fs_ui_model;
 
 #endif

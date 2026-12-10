@@ -485,6 +485,24 @@ static void test_apps_scroll(void)
     CHECK_EQ_INT(fs_ui_apps_scroll(0, -2, 3), 0);
 }
 
+static void test_apps_extra(void)
+{
+    fs_ui_rect c = fs_ui_browser_chip_rect();
+    CHECK(c.w > 0 && c.h > 0 && c.x + c.w <= FS_UI_BOTTOM_W && c.y + c.h <= FS_UI_BOTTOM_H);
+    CHECK(!overlap(c, fs_ui_tab_rect(0)) && !overlap(c, fs_ui_tab_rect(1)));
+    CHECK(!overlap(c, fs_ui_action_rect(0)) && !overlap(c, fs_ui_action_rect(1)));
+    int cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(false, FS_UI_KEY_B, false, 0, 0), FS_UI_ACT_REMOVE);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(true, FS_UI_KEY_B, false, 0, 0), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(false, 0, true, cx, cy), FS_UI_ACT_TOGGLE_BROWSER);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(true, 0, true, cx, cy), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(false, 0, true, c.x, c.y), FS_UI_ACT_TOGGLE_BROWSER);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(false, 0, true, c.x - 1, cy), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(false, 0, true, c.x + c.w, cy), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(false, 0, false, cx, cy), FS_UI_ACT_NONE);
+    CHECK_EQ_INT(fs_ui_pick_apps_extra(false, FS_UI_KEY_A, false, 0, 0), FS_UI_ACT_NONE);
+}
+
 int main(void)
 {
     test_grid_inside_screen_and_disjoint();
@@ -516,5 +534,6 @@ int main(void)
     test_page_keys_and_tabs();
     test_select_move();
     test_apps_scroll();
+    test_apps_extra();
     return CHECK_DONE();
 }
