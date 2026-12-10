@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "core/msgfmt.h"
@@ -13,6 +14,7 @@
 #include "core/marker.h"
 #include "core/ui_view_gm9.h"
 #include "core/ratelimit.h"
+#include "core/zipapp.h"
 #include "fsutil.h"
 #include "log.h"
 #include "luma.h"
@@ -187,10 +189,20 @@ void fs_app_init(fs_app *app)
 }
 
 static void free_udb(fs_app *app);
+static void zip_job_free(fs_app *app);
+static bool read_apps_text(fs_app *app, size_t extra, uint8_t **text, size_t *len);
+static bool save_apps(fs_app *app, const char *out, size_t n);
+static void reset_runtime(fs_app *app);
+static void apply_self(fs_app *app, size_t i);
 
 void fs_app_exit(fs_app *app)
 {
     free_udb(app);
+    free(app->pick);
+    app->pick = NULL;
+    if (app->zjob != NULL) {
+        zip_job_free(app);
+    }
     if (app->net_ready) {
         fs_net_exit();
     }
@@ -313,21 +325,53 @@ static fs_github_result parse_one(const fs_app *app, const fs_source_t *src, con
                 : fs_github_parse_release(body, pattern, out);
 }
 
-/* The one request of a check, for Luma, GodMode9 and every app. GitHub: `list` asks for the last five
- * releases (prereleases, apps), otherwise only /releases/latest. The answer is read for up to two asset patterns
- * (the .3dsx and the .cia of an app): gr[0] / gr[1] say what each found, in out / cia_out. FETCH_OK means the
- * site answered, not that the patterns were found. On failure `err` says why. */
-static fetch_result fetch_releases(fs_app *app, const char *name, const fs_source_t *src, const char *pattern,
-                                   const char *cia_pattern, bool list, fs_release_t *out, fs_release_t *cia_out,
-                                   fs_github_result gr[2], char *err, size_t errlen)
+/* What one check asks of a release: up to three asset patterns (the .3dsx, the .cia and the .zip of an app; NULL = not
+ * asked) and where each answer goes. */
+typedef struct {
+    const char *pattern[3];
+    fs_release_t *out[3];
+    fs_github_result gr[3];
+} fetch_want;
+
+/* The answer's body for every pattern asked. `pick` (may be NULL) also gets the files of each pattern that matched several. */
+static void parse_all(const fs_app *app, const fs_source_t *src, const char *body, bool list, fetch_want *w, fs_pick_set *pick)
 {
-    gr[0] = gr[1] = FS_GH_NO_ASSET;
+    for (int k = 0; k < 3; k++) {
+        w->gr[k] = parse_one(app, src, body, list, w->pattern[k], w->out[k]);
+        if (w->gr[k] == FS_GH_MANY_ASSETS && pick != NULL) {
+            fs_asset_choices c;
+            memset(&c, 0, sizeof(c));
+            if (fs_release_list_matches(body, src, list, app->cfg.include_prereleases, w->pattern[k], &c) == FS_GH_OK) {
+                fs_pick_set_add(pick, (fs_choice_kind)k, &c);
+            }
+        }
+    }
+}
+
+/* The one request of a check, for Luma, GodMode9 and every app. GitHub: `list` asks for the last five
+ * releases (prereleases, apps), otherwise only /releases/latest. The answer is read for up to three asset patterns
+ * (the .3dsx, the .cia and the .zip of an app): w->gr[] says what each found, w->out[] has the release. FETCH_OK means the
+ * site answered, not that the patterns were found. On failure `err` says why. */
+static fetch_result fetch_releases(fs_app *app, const char *name, const fs_source_t *src, bool list, fetch_want *w, fs_pick_set *pick,
+                                   char *err, size_t errlen)
+{
+    for (int k = 0; k < 3; k++) {
+        w->gr[k] = FS_GH_NO_ASSET;
+    }
     if (src->kind == FS_SRC_UDB) {
         if (!fetch_udb(app, src, name, NULL, NULL, err, errlen)) {
             return FETCH_FAIL;
         }
-        gr[0] = pattern != NULL ? fs_udb_lookup(app->udb, src, pattern, out) : FS_GH_NO_ASSET;
-        gr[1] = cia_pattern != NULL ? fs_udb_lookup(app->udb, src, cia_pattern, cia_out) : FS_GH_NO_ASSET;
+        for (int k = 0; k < 3; k++) {
+            w->gr[k] = w->pattern[k] != NULL ? fs_udb_lookup(app->udb, src, w->pattern[k], w->out[k]) : FS_GH_NO_ASSET;
+            if (w->gr[k] == FS_GH_MANY_ASSETS && pick != NULL) {
+                fs_asset_choices c;
+                memset(&c, 0, sizeof(c));
+                if (fs_udb_list_matches(app->udb, src, w->pattern[k], &c) == FS_GH_OK) {
+                    fs_pick_set_add(pick, (fs_choice_kind)k, &c);
+                }
+            }
+        }
         return FETCH_OK;
     }
     char url[300], neterr[200] = "";
@@ -344,7 +388,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
             snprintf(err, errlen, "%s", "fake release.json missing");
             return FETCH_FAIL;
         }
-        gr[0] = parse_one(app, src, (const char *)resp.body, list, pattern, out);
+        parse_all(app, src, (const char *)resp.body, list, w, NULL);
         fs_net_free(&resp);
         return FETCH_OK;
     }
@@ -367,9 +411,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         fs_net_free(&resp);
         return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
     }
-    const char *body = (const char *)resp.body;
-    gr[0] = parse_one(app, src, body, list, pattern, out);
-    gr[1] = parse_one(app, src, body, list, cia_pattern, cia_out);
+    parse_all(app, src, (const char *)resp.body, list, w, pick);
     fs_net_free(&resp);
     return FETCH_OK;
 }
@@ -378,14 +420,13 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
 static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_t *src, const char *pattern, bool list,
                                  fs_release_t *out, char *err, size_t errlen)
 {
-    fs_github_result gr[2];
-    fs_release_t unused;
-    fetch_result r = fetch_releases(app, name, src, pattern, NULL, list, out, &unused, gr, err, errlen);
+    fetch_want w = {{pattern, NULL, NULL}, {out, NULL, NULL}, {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}};
+    fetch_result r = fetch_releases(app, name, src, list, &w, NULL, err, errlen);
     if (r != FETCH_OK) {
         return r;
     }
-    if (gr[0] != FS_GH_OK) {
-        snprintf(err, errlen, "%s", fs_source_result_message(gr[0], src->kind, app->lang));
+    if (w.gr[0] != FS_GH_OK) {
+        snprintf(err, errlen, "%s", fs_source_result_message(w.gr[0], src->kind, app->lang));
         log_check_error(app, name, err);
         return FETCH_FAIL;
     }
@@ -422,6 +463,10 @@ static void refresh_app_file(fs_app *app, int i)
     size_t len = 0;
     memset(rt->sha256, 0, sizeof(rt->sha256));
     rt->installed_tag[0] = '\0';
+    if (e->format == FS_APP_FMT_ZIP) {
+        rt->present = false; /* a zip app has no file of its own to read */
+        return;
+    }
     rt->present = fs_file_exists(e->path);
     if (rt->present && fs_read_file(e->path, FS_ASSET_MAX_SIZE, &data, &len)) {
         fs_sha256(data, len, rt->sha256);
@@ -433,6 +478,31 @@ static void refresh_app_file(fs_app *app, int i)
     free(data);
 }
 
+/* A zip app's files as state.json knows them: how many, whether every one still has the hash FirmSync recorded, and the
+ * release they came from (strings into app->state). */
+static void zip_files_info(const fs_app *app, const fs_app_entry_t *e, fs_zip_installed *in)
+{
+    in->nfiles = 0;
+    in->files_intact = true;
+    in->files_tag = "";
+    in->files_updated = "";
+    for (size_t k = 0; k < app->state.nzip; k++) {
+        const fs_zip_file_record_t *r = &app->state.zip[k];
+        if (strcasecmp(r->app, e->name) != 0) {
+            continue;
+        }
+        if (in->nfiles == 0) {
+            in->files_tag = r->tag;
+            in->files_updated = r->updated;
+        }
+        in->nfiles++;
+        fs_extras_disk_info d;
+        if (!fs_extras_disk_state(r->path, true, &d, NULL) || !d.exists || d.is_dir || memcmp(d.sha256, r->sha256, FS_SHA256_SIZE) != 0) {
+            in->files_intact = false;
+        }
+    }
+}
+
 static fetch_result check_app(fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
@@ -442,16 +512,57 @@ static fetch_result check_app(fs_app *app, int i)
     }
     rt->checked = false;
     rt->failed = true;
-    rt->has_3dsx = rt->has_cia = false;
-    bool want3 = e->format != FS_APP_FMT_CIA, wantc = e->format != FS_APP_FMT_3DSX;
-    fs_github_result g[2];
-    fs_release_t l3, lc;
+    rt->has_3dsx = rt->has_cia = rt->has_zip = rt->needs_pick = false;
+    bool want3 = e->format == FS_APP_FMT_3DSX || e->format == FS_APP_FMT_BOTH, wantc = e->format == FS_APP_FMT_CIA || e->format == FS_APP_FMT_BOTH,
+         wantz = e->format == FS_APP_FMT_ZIP;
+    fs_release_t l3, lc, lz;
     memset(&l3, 0, sizeof(l3));
     memset(&lc, 0, sizeof(lc));
-    fetch_result r = fetch_releases(app, e->name, &e->source, want3 ? e->asset : NULL, wantc ? e->cia_asset : NULL, true, &l3, &lc, g,
-                                    rt->error, sizeof(rt->error));
+    memset(&lz, 0, sizeof(lz));
+    fetch_want w = {{want3 ? e->asset : NULL, wantc ? e->cia_asset : NULL, wantz ? e->zip_asset : NULL},
+                    {&l3, &lc, &lz},
+                    {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}};
+    fetch_result r = fetch_releases(app, e->name, &e->source, true, &w, NULL, rt->error, sizeof(rt->error));
     if (r != FETCH_OK) {
         return r;
+    }
+    const fs_github_result *g = w.gr;
+    /* Several files for a pattern: never pick one. The app waits for the user (or an exact name in apps.ini). */
+    for (int k = 0; k < 3; k++) {
+        if (w.pattern[k] != NULL && fs_pick_decide(g[k], true) == FS_PICK_ASK) {
+            rt->needs_pick = true;
+        }
+    }
+    if (rt->needs_pick) {
+        snprintf(rt->error, sizeof(rt->error), "%s", fs_pick_needed_message(app->lang));
+        fs_log(FS_TR(app->lang, "%s: the release has several matching files; choose one (X on the app) or name it in apps.ini", "%s: la versión tiene varios archivos que coinciden; elige uno (X sobre la app) o ponlo en apps.ini"), e->name);
+        return FETCH_FAIL;
+    }
+    if (wantz) {
+        if (g[2] != FS_GH_OK) {
+            snprintf(rt->error, sizeof(rt->error), "%s", fs_source_result_message(g[2], e->source.kind, app->lang));
+            log_check_error(app, e->name, rt->error);
+            return FETCH_FAIL;
+        }
+        rt->has_zip = true;
+        rt->latest = rt->latest_cia = lz; /* a zip's CIA is recorded as that release (install_cia reads latest_cia) */
+        rt->present = false;
+        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset);
+        uint64_t id = fs_cia_status_title(rec, &lz);
+        fs_am_title am = {false, false, 0};
+        if (id != 0) {
+            am = fs_am_query_title(id);
+        }
+        fs_zip_installed in = {rec, &am, 0, true, "", ""};
+        zip_files_info(app, e, &in);
+        const char *tagz = "";
+        rt->status = fs_zip_status_of(e, &in, &lz, &tagz);
+        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", tagz);
+        rt->checked = true;
+        rt->failed = false;
+        rt->error[0] = '\0';
+        fs_log(FS_TR(app->lang, "%s: latest %s, %s (.zip)", "%s: última %s, %s (.zip)"), e->name, rt->latest.tag, fs_app_status_message(rt->status, app->lang));
+        return FETCH_OK;
     }
     bool has3 = want3 && g[0] == FS_GH_OK, hasc = wantc && g[1] == FS_GH_OK;
     if (e->format == FS_APP_FMT_BOTH && has3 != hasc) {
@@ -486,7 +597,7 @@ static fetch_result check_app(fs_app *app, int i)
         p3.status = fs_app_status_of(e, rt->present, rt->sha256, &app->state, &l3, &tag3);
     }
     if (hasc) {
-        const fs_cia_record_t *rec = fs_state_find_cia_by_repo(&app->state, e->repo);
+        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->cia_asset);
         uint64_t id = fs_cia_status_title(rec, &lc);
         fs_am_title am = {false, false, 0};
         if (id != 0) {
@@ -568,7 +679,7 @@ void fs_app_check(fs_app *app)
         }
         answered = answered || rt->checked;
         updates += rt->checked && (rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
-        errors += rt->failed && !rt->blocked;
+        errors += rt->failed && !rt->blocked && !rt->needs_pick; /* waiting for a choice is not an error */
     }
     if (app->self.checked) {
         answered = true;
@@ -1429,7 +1540,8 @@ void fs_app_notice(fs_app *app, bool error, const char *msg)
     say(app, error, "%s", msg);
 }
 
-void fs_app_cia_discard(fs_app *app, int i)
+/* The downloaded CIA in tmp and what belongs to it, but not a prepared zip (its files still wait for the CIA's result). */
+static void cia_drop_file(fs_app *app, int i)
 {
     fs_app_rt *rt = &app->apps[i];
     if (rt->cia_path[0] != '\0') {
@@ -1441,6 +1553,29 @@ void fs_app_cia_discard(fs_app *app, int i)
     rt->extras_fresh = false; /* declined or finished: nothing of this install may reach a later one */
     rt->cia_kept = false;
     rt->cia_kept_tag[0] = '\0';
+}
+
+void fs_app_cia_discard(fs_app *app, int i)
+{
+    cia_drop_file(app, i);
+    if (app->zjob != NULL && app->zjob_app == i) {
+        zip_job_free(app);
+    }
+}
+
+/* Is the CIA's title ID installed by another section of apps.ini, from another file? Then AM would replace that app. */
+static bool title_owner_refused(fs_app *app, int i, uint64_t title_id, char *msg, size_t n)
+{
+    int owner = fs_apps_title_owner(&app->cfg, &app->state, (size_t)i, title_id);
+    if (owner < 0) {
+        return false;
+    }
+    char hex[17];
+    fs_cia_title_hex(title_id, hex);
+    snprintf(msg, n, FS_TR(app->lang, "title %s is already installed by [%s] from another file of this release; installing this one would replace that app.",
+                           "el título %s ya lo instaló [%s] desde otro archivo de esta versión; instalar este reemplazaría esa app."),
+             hex, app->cfg.apps[owner].name);
+    return true;
 }
 
 bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
@@ -1492,6 +1627,9 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
     if (why == NULL && !fs_cia_validate_file(path, app->lang, &info, err, sizeof(err))) {
         why = err;
     }
+    if (why == NULL && title_owner_refused(app, i, info.title_id, err, sizeof(err))) {
+        why = err;
+    }
     if (why != NULL) {
         fs_remove_tmp_file(path);
         return app_fail(app, e, why);
@@ -1526,14 +1664,19 @@ bool fs_app_cia_needs_reinstall(const fs_app *app, int i)
 }
 
 /* The downloaded CIA through AM. `reinstall`: remove the installed copy first (after the second confirmation). */
-static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorded, char *note, size_t notelen)
+static part_result install_cia(fs_app *app, int i, bool reinstall, bool whole_file_digest, bool *recorded, char *note, size_t notelen)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
     char err[FS_MSG_MAX] = "";
     *recorded = true;
     /* an app is never a self-update; the whole-file digest is checked when its source published one */
-    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false, rt->latest.has_digest ? rt->latest.asset_sha256 : NULL};
+    if (title_owner_refused(app, i, rt->cia_title_id, err, sizeof(err))) { /* once more, right before AM */
+        cia_drop_file(app, i);
+        app_fail(app, e, err);
+        return PART_FAILED;
+    }
+    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false, whole_file_digest && rt->latest.has_digest ? rt->latest.asset_sha256 : NULL};
     fs_cia_install_result res;
     bool ok = fs_cia_install(&req, &res, err, sizeof(err));
     if (!ok && res.needs_reinstall && !reinstall) {
@@ -1556,7 +1699,7 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
         app_fail(app, e, msg);
         return PART_FAILED;
     }
-    fs_app_cia_discard(app, i);
+    cia_drop_file(app, i);
     if (!ok) {
         app_fail(app, e, err);
         return PART_FAILED;
@@ -1571,10 +1714,14 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
     if (!app->state_ok) {
         *recorded = false;
         save_state(app, err, sizeof(err));
-    } else if (!fs_state_set_cia(&app->state, res.title_id, res.title_version, e->repo, rt->latest_cia.tag, rt->latest_cia.updated)) {
+    } else if (!fs_state_set_cia_for(&app->state, res.title_id, res.title_version, e->repo, rt->latest_cia.tag, rt->latest_cia.updated,
+                                     fs_app_pinned_pattern(e))) {
         snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "no room for the record in state.json.", "no hay sitio para el registro en state.json."));
         *recorded = false;
     } else {
+        if (!fs_state_set_cia_asset(&app->state, res.title_id, rt->latest_cia.asset_name)) {
+            fs_log(FS_TR(app->lang, "%s: could not record which file the CIA came from", "%s: no se pudo anotar de qué archivo vino el CIA"), e->name);
+        }
         *recorded = save_state(app, err, sizeof(err));
     }
     if (*recorded) {
@@ -1704,6 +1851,512 @@ static void finish_install(fs_app *app, int i, bool any_failed, const char *note
     }
 }
 
+/* ===== zip apps (format = zip): docs/superpowers/specs/2026-12-10-zip-apps-design.md ================================== */
+
+/* A downloaded zip, listed and planned. Nothing of it is on the SD yet except the CIA in tmp/; the files are unpacked one
+ * at a time when they are written. */
+struct fs_zip_job {
+    fs_net_response resp; /* the zip itself, in memory (FS_ASSET_MAX_SIZE at most) */
+    fs_zipapp_list zl;
+    fs_extras_scan scan;
+    fs_extras_plan plan;
+    bool has_cia;
+    unsigned nidentical;
+    unsigned nrecord; /* items state.json will record */
+};
+
+static void zip_job_free(fs_app *app)
+{
+    if (app->zjob != NULL) {
+        fs_net_free(&app->zjob->resp);
+        free(app->zjob);
+    }
+    app->zjob = NULL;
+    app->zjob_app = -1;
+}
+
+bool fs_app_zip_offered(const fs_app *app, int i)
+{
+    return fs_app_install_offered(app, i) && app->apps[i].has_zip;
+}
+
+bool fs_app_zip_ready(const fs_app *app, int i)
+{
+    return app->zjob != NULL && app->zjob_app == i;
+}
+
+/* What FirmSync last wrote at `dest`, for the plan (only this section's own record counts). */
+static const uint8_t *zip_prev_hash(const char *dest, void *ctx)
+{
+    const fs_app *app = ctx;
+    const fs_zip_file_record_t *r = fs_state_find_zip_file(&app->state, dest);
+    return r != NULL && strcasecmp(r->app, app->cfg.apps[app->zjob_app].name) == 0 ? r->sha256 : NULL;
+}
+
+static const char *base_of(const char *path)
+{
+    const char *b = strrchr(path, '/');
+    return b != NULL ? b + 1 : path;
+}
+
+bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    app->fail_kind = FS_FAIL_NONE;
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    const fs_release_t *zr = &rt->latest;
+    char err[FS_MSG_MAX] = "";
+    fs_app_cia_discard(app, i);
+    zip_job_free(app);
+    if (e->format != FS_APP_FMT_ZIP || !rt->has_zip || !rt->checked) {
+        return app_fail(app, e, FS_TR(app->lang, "there is no zip to install.", "no hay ningún zip que instalar."));
+    }
+    if (!fs_source_download_url_ok(&e->source, zr->asset_url)) {
+        return app_fail(app, e, FS_TR(app->lang, "the download address is not allowed for this source.", "la dirección de descarga no está permitida para esta fuente."));
+    }
+    struct fs_zip_job *job = calloc(1, sizeof(*job));
+    if (job == NULL) {
+        return app_fail_k(app, e, FS_FAIL_MEMORY, FS_TR(app->lang, "out of memory.", "sin memoria."));
+    }
+    if (!fs_net_get(zr->asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &job->resp, app->lang, err, sizeof(err))) {
+        free(job);
+        return app_fail_k(app, e, FS_FAIL_NETWORK, err);
+    }
+    const char *why = NULL;
+    uint8_t digest[FS_SHA256_SIZE];
+    fs_sha256(job->resp.body, job->resp.len, digest);
+    if (job->resp.status != 200) {
+        snprintf(err, sizeof(err), FS_TR(app->lang, "the download answered HTTP %ld.", "la descarga respondió HTTP %ld."), job->resp.status);
+        why = err;
+    } else if (zr->has_size && job->resp.len != zr->asset_size) {
+        why = FS_TR(app->lang, "the downloaded size does not match the one the site states.", "el tamaño descargado no coincide con el que indica el sitio.");
+    } else if (zr->has_digest && memcmp(digest, zr->asset_sha256, FS_SHA256_SIZE) != 0) {
+        why = FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub.");
+    }
+    if (why != NULL) {
+        long status = job->resp.status;
+        fs_net_free(&job->resp);
+        free(job);
+        return app_fail_k(app, e, status == 403 || status == 429 ? FS_FAIL_RATE : FS_FAIL_APP, why);
+    }
+    app->zjob = job;
+    app->zjob_app = i;
+
+    /* The entry list: every name checked before a byte is unpacked. */
+    fs_zip_listing list;
+    if (!fs_zip_list(job->resp.body, job->resp.len, &list, app->lang, err, sizeof(err))) {
+        zip_job_free(app);
+        return app_fail(app, e, err);
+    }
+    fs_zipapp_result zres = fs_zipapp_list_build(list.entries, list.n, &job->zl);
+    if (zres != FS_ZIPAPP_OK) {
+        fs_log("%s: %s %s", e->name, fs_zipapp_result_message(zres, app->lang), job->zl.detail);
+        snprintf(err, sizeof(err), "%s", fs_zipapp_result_message(zres, app->lang));
+        fs_zip_free_listing(&list);
+        zip_job_free(app);
+        return app_fail(app, e, err);
+    }
+    job->has_cia = job->zl.cia_index >= 0;
+    /* The files: unpacked and hashed one at a time (never all in memory), so the plan can compare them with the SD. */
+    job->scan.n = job->zl.nfiles;
+    for (size_t k = 0; k < job->zl.nfiles && why == NULL; k++) {
+        const fs_archive_entry *en = &list.entries[job->zl.file_index[k]];
+        uint8_t *data = NULL;
+        if (!fs_zip_extract(job->resp.body, job->resp.len, job->zl.file_index[k], en->size, &data, app->lang, err, sizeof(err))) {
+            why = err;
+            break;
+        }
+        snprintf(job->scan.files[k].rel, sizeof(job->scan.files[k].rel), "%s", job->zl.rel[k]);
+        job->scan.files[k].size = en->size;
+        fs_sha256(data, en->size, job->scan.files[k].sha256);
+        free(data);
+    }
+    uint32_t cia_size = job->has_cia ? list.entries[job->zl.cia_index].size : 0;
+    fs_zip_free_listing(&list);
+    if (why != NULL) {
+        zip_job_free(app);
+        return app_fail(app, e, why);
+    }
+    fs_extras_result pr = fs_extras_plan_build_ex(&app->cfg, &app->state, rt->status == FS_APP_NOT_INSTALLED, &job->scan, fs_extras_disk_state, NULL,
+                                                  zip_prev_hash, app, app->lang, &job->plan);
+    if (pr != FS_EXTRAS_OK) {
+        fs_log("%s: %s", e->name, job->plan.detail);
+        snprintf(err, sizeof(err), "%s", job->plan.error);
+        zip_job_free(app);
+        return app_fail(app, e, err);
+    }
+    /* state.json must have room for what will be recorded. */
+    const char *paths[FS_EXTRAS_MAX_FILES];
+    size_t np = 0;
+    for (size_t k = 0; k < job->plan.n; k++) {
+        if (job->plan.items[k].action == FS_EXTRA_NEW) {
+            continue; /* the user's file stays where it is: not ours to record */
+        }
+        paths[np++] = job->plan.items[k].dest;
+    }
+    job->nrecord = (unsigned)np;
+    if (app->state_ok && !fs_state_zip_fits(&app->state, paths, np)) {
+        zip_job_free(app);
+        return app_fail(app, e, FS_TR(app->lang, "state.json cannot record that many zip files (limit 256 for all apps).", "state.json no puede anotar tantos archivos de zips (el límite es 256 entre todas las apps)."));
+    }
+    for (size_t k = 0; k < job->plan.n; k++) {
+        job->nidentical += job->plan.items[k].action == FS_EXTRA_SKIP;
+    }
+    /* The CIA: unpacked into tmp/ and validated like any other. */
+    if (job->has_cia) {
+        char path[FS_PATH_MAX];
+        snprintf(path, sizeof(path), FS_TMP_DIR "/app-zip-%d.cia", i);
+        uint8_t *cia = NULL;
+        if (!fs_zip_extract(job->resp.body, job->resp.len, (size_t)job->zl.cia_index, cia_size, &cia, app->lang, err, sizeof(err))) {
+            zip_job_free(app);
+            return app_fail(app, e, err);
+        }
+        fs_chunk_writer *w = fs_chunk_open(path, app->lang, err, sizeof(err));
+        bool ok = w != NULL && fs_chunk_write(w, cia, cia_size);
+        bool closed = w != NULL && fs_chunk_close(w, ok);
+        free(cia);
+        if (!ok || !closed) {
+            if (w == NULL) {
+                /* err has the reason */
+            } else {
+                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not write the CIA to the SD card. Is it full or locked?", "no se pudo escribir el CIA en la tarjeta SD. ¿Está llena o bloqueada?"));
+            }
+            zip_job_free(app);
+            return app_fail_k(app, e, FS_FAIL_SD, err);
+        }
+        fs_cia_info info;
+        if (!fs_cia_validate_file(path, app->lang, &info, err, sizeof(err)) || title_owner_refused(app, i, info.title_id, err, sizeof(err))) {
+            fs_remove_tmp_file(path);
+            zip_job_free(app);
+            return app_fail(app, e, err);
+        }
+        snprintf(rt->cia_path, sizeof(rt->cia_path), "%s", path);
+        rt->cia_ready = true;
+        rt->cia_title_id = info.title_id;
+        rt->cia_title_version = info.title_version;
+        rt->cia_size = cia_size;
+    }
+    char hex[17] = "-";
+    if (job->has_cia) {
+        fs_cia_title_hex(rt->cia_title_id, hex);
+    }
+    fs_log(FS_TR(app->lang, "%s %s: zip %s downloaded (%zu bytes), CIA %s title %s; files: %u new, %u replaced, %u as .new, %u identical; %s",
+                 "%s %s: zip %s descargado (%zu bytes), CIA %s título %s; archivos: %u nuevos, %u reemplazados, %u como .new, %u idénticos; %s"),
+           e->name, zr->tag, zr->asset_name, job->resp.len, job->has_cia ? "yes" : "no", hex, job->plan.writes, job->plan.replaced, job->plan.conflicts,
+           job->nidentical,
+           zr->has_digest ? FS_TR(app->lang, "SHA-256 from GitHub matches", "el SHA-256 de GitHub coincide")
+           : zr->has_size ? FS_TR(app->lang, "size matches the site's", "el tamaño coincide con el del sitio")
+                          : FS_TR(app->lang, "TLS only", "TLS solamente"));
+    return true;
+}
+
+bool fs_app_zip_confirm_fill(const fs_app *app, int i, fs_ui_zip_confirm *c)
+{
+    if (!fs_app_zip_ready(app, i)) {
+        return false;
+    }
+    const struct fs_zip_job *job = app->zjob;
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    const fs_app_rt *rt = &app->apps[i];
+    memset(c, 0, sizeof(*c));
+    c->update = rt->status != FS_APP_NOT_INSTALLED;
+    c->name = e->name;
+    c->tag = rt->latest.tag;
+    c->site = fs_source_label(e->source.kind);
+    c->integrity = rt->latest.has_digest ? FS_UI_INTEGRITY_SHA256 : rt->latest.has_size ? FS_UI_INTEGRITY_SIZE : FS_UI_INTEGRITY_TLS;
+    c->sha256 = rt->latest.asset_sha256;
+    c->has_cia = job->has_cia;
+    c->title_id = rt->cia_title_id;
+    c->title_version = rt->cia_title_version;
+    c->cia_size = rt->cia_size;
+    c->first_dest = "";
+    for (size_t k = 0; k < job->plan.n; k++) {
+        const fs_extra_item *it = &job->plan.items[k];
+        switch (it->action) {
+        case FS_EXTRA_WRITE:
+            c->nwrite++;
+            break;
+        case FS_EXTRA_REPLACE:
+            c->nreplace++;
+            break;
+        case FS_EXTRA_NEW:
+            c->nconflict++;
+            if (c->nconflict_names < 2) {
+                c->conflict_names[c->nconflict_names++] = base_of(it->dest);
+            }
+            break;
+        case FS_EXTRA_SKIP:
+            c->nidentical++;
+            break;
+        }
+        if (it->action != FS_EXTRA_SKIP && c->first_dest[0] == '\0') {
+            c->first_dest = it->dest;
+        }
+    }
+    return true;
+}
+
+/* The bytes of one planned file: its entry of the zip. */
+static bool zip_load(const fs_extra_item *it, uint8_t **data, size_t *len, fs_lang lang, char *err, size_t errlen, void *ctx)
+{
+    const struct fs_zip_job *job = ctx;
+    for (size_t k = 0; k < job->zl.nfiles; k++) {
+        if (strcmp(job->zl.rel[k], it->dest + 6) == 0) { /* dest is sdmc:/<rel> */
+            if (!fs_zip_extract(job->resp.body, job->resp.len, job->zl.file_index[k], (uint32_t)it->size, data, lang, err, errlen)) {
+                return false;
+            }
+            *len = (size_t)it->size;
+            return true;
+        }
+    }
+    snprintf(err, errlen, FS_TR(lang, "Zip: %s is not in the zip.", "Zip: %s no está en el zip."), it->dest);
+    return false;
+}
+
+/* What FirmSync can vouch for after the writes: every file that is on the SD with the planned hash is recorded (also the
+ * identical ones and, after a failure, the ones written before it), so a later update can replace it with a .bak. */
+static bool zip_record(fs_app *app, int i, const struct fs_zip_job *job, char *err, size_t errlen)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    const fs_app_rt *rt = &app->apps[i];
+    if (!app->state_ok) {
+        save_state(app, err, errlen); /* says why */
+        return false;
+    }
+    for (size_t k = 0; k < job->plan.n; k++) {
+        const fs_extra_item *it = &job->plan.items[k];
+        fs_extras_disk_info d;
+        if (it->action == FS_EXTRA_NEW || !fs_extras_disk_state(it->dest, true, &d, NULL) || !d.exists || d.is_dir ||
+            memcmp(d.sha256, it->sha256, FS_SHA256_SIZE) != 0) {
+            continue;
+        }
+        if (!fs_state_set_zip_file(&app->state, e->name, it->dest, it->sha256, rt->latest.tag, rt->latest.updated)) {
+            snprintf(err, errlen, "%s", FS_TR(app->lang, "no room for the records in state.json.", "no hay sitio para los registros en state.json."));
+            return false;
+        }
+    }
+    fs_state_prune_zip(&app->state, &app->cfg);
+    return save_state(app, err, errlen);
+}
+
+/* After the CIA (or alone, for a zip without one): the files through the extras' apply. Adds a line to `notes`; false when
+ * it failed. Sets *recorded to whether state.json took the records. */
+static bool zip_apply_files(fs_app *app, int i, bool *recorded, char *notes, size_t cap)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    const struct fs_zip_job *job = app->zjob;
+    size_t n = strlen(notes);
+    const char *sep = n > 0 ? "; " : "";
+    char err[FS_MSG_MAX];
+    *recorded = true;
+    if (job->plan.n == 0) {
+        return true;
+    }
+    fs_extras_apply_result r;
+    bool ok = fs_extras_apply_from(&app->cfg, &app->state, e->name, &job->plan, app->cfg.dry_run, app->lang, zip_load, (void *)job, &r, err, sizeof(err));
+    if (!app->cfg.dry_run) {
+        char rerr[FS_MSG_MAX] = "";
+        *recorded = zip_record(app, i, job, rerr, sizeof(rerr));
+        if (!*recorded && ok) {
+            snprintf(err, sizeof(err), "%s", rerr);
+        }
+    }
+    if (!ok) {
+        fs_log("%s: %s (%u of %u files copied before the error)", e->name, err, r.written + r.replaced + r.conflicts, r.planned);
+        snprintf(notes + n, cap - n,
+                 FS_TR(app->lang, "%s%u of %u files copied before the error: %s (see the log)", "%s%u de %u archivos copiados antes del error: %s (mira el log)"), sep,
+                 r.written + r.replaced + r.conflicts, r.planned, err);
+        return false;
+    }
+    if (app->cfg.dry_run) {
+        snprintf(notes + n, cap - n, FS_TR(app->lang, "%s%zu files checked, nothing written", "%s%zu archivos comprobados, no se escribió nada"), sep,
+                 fs_extras_to_write(&job->plan));
+        return true;
+    }
+    char part[200] = "";
+    size_t pn = 0;
+    const unsigned counts[4] = {r.written, r.replaced, r.conflicts, r.skipped};
+    const char *en[4] = {"written", "replaced", "kept as .new", "identical"}, *es[4] = {"escritos", "reemplazados", "guardados como .new", "idénticos"};
+    for (int k = 0; k < 4; k++) {
+        if (counts[k] > 0) {
+            pn += (size_t)snprintf(part + pn, sizeof(part) - pn, "%s%u %s", pn ? ", " : "", counts[k], FS_TR(app->lang, en[k], es[k]));
+        }
+    }
+    if (pn == 0) {
+        snprintf(part, sizeof(part), "%s", FS_TR(app->lang, "nothing to copy", "nada que copiar"));
+    }
+    snprintf(notes + n, cap - n, FS_TR(app->lang, "%sfiles: %s%s", "%sarchivos: %s%s"), sep, part, *recorded ? "" : FS_TR(app->lang, " (not recorded in state.json)", " (sin anotar en state.json)"));
+    return true;
+}
+
+static void zip_finish(fs_app *app, int i, bool failed, const char *notes)
+{
+    fs_app_rt *rt = &app->apps[i];
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    if (!app->cfg.dry_run && !failed) {
+        char newtag[FS_TAG_MAX];
+        snprintf(newtag, sizeof(newtag), "%s", rt->latest.tag);
+        rt->status = FS_APP_UP_TO_DATE;
+        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", newtag);
+    } else if (!app->cfg.dry_run) {
+        rt->status = FS_APP_UNKNOWN_VERSION;
+    }
+    if (app->cfg.dry_run) {
+        say(app, failed, FS_TR(app->lang, "Dry run: %s %s: %s.", "Simulacro: %s %s: %s."), e->name, rt->latest.tag, notes);
+    } else {
+        say(app, failed, FS_TR(app->lang, "%s %s: %s.", "%s %s: %s."), e->name, rt->latest.tag, notes);
+    }
+}
+
+static bool install_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    if (!fs_app_zip_ready(app, i) && !fs_app_prepare_zip(app, i, progress, ctx)) {
+        return false;
+    }
+    const struct fs_zip_job *job = app->zjob;
+    char notes[700] = "", note[200];
+    bool recorded = true, failed = false;
+    rt->extras_fresh = rt->status == FS_APP_NOT_INSTALLED;
+    if (job->has_cia) {
+        part_result r = install_cia(app, i, false, false, &recorded, note, sizeof(note));
+        if (r == PART_FAILED && rt->cia_needs_reinstall) {
+            snprintf(notes, sizeof(notes), "%s", note);
+            zip_finish(app, i, false, notes);
+            return true; /* main asks the second question; the zip stays for it */
+        }
+        if (r == PART_FAILED) {
+            fs_app_cia_discard(app, i); /* a kept CIA is not kept for a zip: the next try downloads it again */
+            return false;
+        }
+        snprintf(notes, sizeof(notes), "%s", note);
+        failed = !recorded;
+    }
+    bool files_recorded = true;
+    failed = !zip_apply_files(app, i, &files_recorded, notes, sizeof(notes)) || !files_recorded || failed;
+    rt->extras_fresh = false;
+    zip_finish(app, i, failed, notes);
+    (void)e;
+    fs_app_cia_discard(app, i); /* the job's job is done */
+    return true;
+}
+
+/* ===== the several-files picker ================================================================================== */
+
+bool fs_app_needs_pick(const fs_app *app, int i)
+{
+    return i >= 0 && (size_t)i < app->cfg.napps && app->apps[i].needs_pick;
+}
+
+void fs_app_pick_free(fs_app *app)
+{
+    free(app->pick);
+    app->pick = NULL;
+    app->pick_app = -1;
+}
+
+bool fs_app_pick_prepare(fs_app *app, int i)
+{
+    fs_app_pick_free(app);
+    if (i < 0 || (size_t)i >= app->cfg.napps || !app->cfg_ok || !app->net_ready) {
+        return false;
+    }
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_pick_set *set = calloc(1, sizeof(*set));
+    if (set == NULL) {
+        say(app, true, "%s", FS_TR(app->lang, "Out of memory.", "Sin memoria."));
+        return false;
+    }
+    bool want3 = e->format == FS_APP_FMT_3DSX || e->format == FS_APP_FMT_BOTH, wantc = e->format == FS_APP_FMT_CIA || e->format == FS_APP_FMT_BOTH,
+         wantz = e->format == FS_APP_FMT_ZIP;
+    fs_release_t l3, lc, lz;
+    fetch_want w = {{want3 ? e->asset : NULL, wantc ? e->cia_asset : NULL, wantz ? e->zip_asset : NULL},
+                    {&l3, &lc, &lz},
+                    {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}};
+    char err[FS_MSG_MAX] = "";
+    fetch_result r = fetch_releases(app, e->name, &e->source, true, &w, set, err, sizeof(err));
+    if (e->source.kind == FS_SRC_UDB) {
+        free_udb(app);
+    }
+    if (r != FETCH_OK) {
+        free(set);
+        say(app, true, "%s: %s", e->name, err);
+        return false;
+    }
+    if (set->n == 0) {
+        free(set);
+        say(app, true, "%s: %s", e->name, FS_TR(app->lang, "the release has no files to choose from any more. Check again.", "la versión ya no tiene archivos entre los que elegir. Comprueba de nuevo."));
+        return false;
+    }
+    app->pick = set;
+    app->pick_app = i;
+    return true;
+}
+
+bool fs_app_pick_apply(fs_app *app, int i, const fs_pick_mark *marks, size_t n)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps) {
+        return false;
+    }
+    uint8_t *text = NULL;
+    size_t len = 0, outlen = 0;
+    bool ok = false;
+    char name[FS_APP_NAME_MAX];
+    snprintf(name, sizeof(name), "%s", app->cfg.apps[i].name);
+    if (!read_apps_text(app, 0, &text, &len)) {
+        return false;
+    }
+    size_t cap = len + n * FS_APPSLIST_PICK_ROOM + 1024;
+    char *out = malloc(cap);
+    fs_config_error_t cerr = {0, ""};
+    if (out == NULL) {
+        say(app, true, "%s", FS_TR(app->lang, "Out of memory.", "Sin memoria."));
+    } else if (!fs_appslist_apply_picks(&app->cfg, (const char *)text, len, name, marks, n, app->lang, out, cap, &outlen, &cerr)) {
+        say(app, true, FS_TR(app->lang, "Not saved: %s", "No se guardó: %s"), cerr.message);
+    } else {
+        size_t old = app->cfg.napps;
+        fs_app_rt *keep = malloc(sizeof(app->apps)); /* the runtime states of the sections that stay (too big for the stack) */
+        if (keep != NULL) {
+            memcpy(keep, app->apps, sizeof(app->apps));
+        }
+        if (save_apps(app, out, outlen)) {
+            if (keep != NULL && app->apps_error[0] == '\0' && app->cfg.napps >= old) {
+                memset(app->apps, 0, sizeof(app->apps));
+                for (size_t k = 0; k < old; k++) {
+                    app->apps[k] = keep[k];
+                }
+                for (size_t k = old; k < app->cfg.napps; k++) {
+                    refresh_app_file(app, (int)k);
+                    apply_self(app, k);
+                }
+            } else {
+                reset_runtime(app);
+            }
+            ok = true;
+            fs_log(FS_TR(app->lang, "apps.ini: [%s] now names its file; %zu section(s) added", "apps.ini: [%s] ya nombra su archivo; %zu sección(es) añadida(s)"), name,
+                   app->cfg.napps > old ? app->cfg.napps - old : 0);
+        }
+        free(keep);
+    }
+    free(out);
+    free(text);
+    fs_app_pick_free(app);
+    if (ok) {
+        /* The section(s) of that repo are checked again, so the file is looked at before anything is installed. */
+        for (size_t k = 0; k < app->cfg.napps; k++) {
+            if (fs_github_repo_equal(app->cfg.apps[k].repo, app->cfg.apps[i].repo) && app->cfg.apps[k].enabled) {
+                check_app(app, (int)k);
+            }
+        }
+        free_udb(app);
+    }
+    return ok;
+}
+
 bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
 {
     if (i < 0 || (size_t)i >= app->cfg.napps) {
@@ -1714,6 +2367,9 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
     fs_app_rt *rt = &app->apps[i];
     if (!fs_app_install_offered(app, i)) {
         return app_fail(app, e, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
+    }
+    if (e->format == FS_APP_FMT_ZIP) {
+        return install_zip(app, i, progress, ctx);
     }
     bool do3 = fs_app_part_offered(rt->part3, rt->part_cia), doc = fs_app_part_offered(rt->part_cia, rt->part3);
     char notes[700] = "", note[200];
@@ -1736,7 +2392,7 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
         if (!rt->cia_ready && !fs_app_prepare_cia(app, i, progress, ctx)) {
             return false;
         }
-        part_result r = install_cia(app, i, false, &recorded, note, sizeof(note));
+        part_result r = install_cia(app, i, false, true, &recorded, note, sizeof(note));
         if (r == PART_FAILED && rt->cia_needs_reinstall) {
             n += (size_t)snprintf(notes + n, sizeof(notes) - n, "%s%s", n > 0 ? "; " : "", note);
             finish_install(app, i, false, notes);
@@ -1761,7 +2417,24 @@ bool fs_app_cia_reinstall(fs_app *app, int i)
     }
     bool recorded = true;
     char note[200], notes[700];
-    part_result r = install_cia(app, i, true, &recorded, note, sizeof(note));
+    if (app->cfg.apps[i].format == FS_APP_FMT_ZIP) {
+        if (!fs_app_zip_ready(app, i)) {
+            return false;
+        }
+        part_result zr = install_cia(app, i, true, false, &recorded, note, sizeof(note));
+        if (zr == PART_FAILED) {
+            fs_app_cia_discard(app, i);
+            return false;
+        }
+        bool files_recorded = true;
+        snprintf(notes, sizeof(notes), "%s", note);
+        bool files_ok = zip_apply_files(app, i, &files_recorded, notes, sizeof(notes));
+        app->apps[i].extras_fresh = false;
+        zip_finish(app, i, !files_ok || !files_recorded || !recorded, notes);
+        fs_app_cia_discard(app, i);
+        return true;
+    }
+    part_result r = install_cia(app, i, true, true, &recorded, note, sizeof(note));
     if (r == PART_FAILED) {
         return false;
     }
