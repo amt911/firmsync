@@ -1025,6 +1025,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
     s.page = FIRMSYNC_START_PAGE;
 #endif
     present(&s);
+    show_long_error(&s); /* a config.ini or apps.ini error from start-up */
 
 #ifdef FIRMSYNC_AUTORUN
     /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without

@@ -322,3 +322,15 @@ En el emulador (solo interfaz y flujo, nunca red real): `make CFLAGS_EXTRA=-DFIR
 archivo de `sdmc:/3ds/firmsync/fake-self/` (`release.json`, `FirmSync.3dsx` o `FirmSync.cia`) en vez de la red, usa
 `sdmc:/3ds/FirmSync.3dsx` como ruta propia, dibuja `TEST BUILD` y `make cia` lo rechaza. `-DFIRMSYNC_FAKE_SELF_RELEASE_AS_CIA` prueba la ruta CIA.
 
+
+## Hito 8 — rutas configurables y errores largos
+
+1. **Rutas propias.** En `config.ini` pon `sd_path = sdmc:/backup/start_Luma.firm`, `boot3dsx_path = sdmc:/launcher/boot.3dsx`
+   y `cacert_path = sdmc:/certs/ca.pem`, con `dry_run = true` primero. Pulsa A y X: la confirmación y el registro nombran
+   exactamente esas rutas. PASS: con `dry_run = false`, los tres archivos aparecen ahí (y `.bak` si ya existían) y **no** se
+   crea `boot.firm`, `boot.3dsx` ni `config/ssl/cacert.pem` en las rutas por defecto. (Azahar: `tools/azahar/luma-scenarios.sh`, escenario `P`.)
+2. **Error largo.** Rompe una línea de `config.ini` (por ejemplo `sd_path = sdmc:/boot.bin`) y abre la app. PASS: sale la pantalla de
+   registro con el mensaje entero, partido en líneas legibles (B vuelve), y la línea de estado sigue diciendo el error.
+   (Azahar: escenarios `Q` en inglés y `Q2` en español.)
+3. **Errores de escritura.** Los mensajes de escritura en la SD llevan `errno` y qué hacer (SD llena o bloqueada); cada rechazo
+   antes de escribir deja `NOT WRITTEN <ruta>: <motivo>` en `log.txt`.
