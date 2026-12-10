@@ -10,6 +10,7 @@
 
 #include "core/hash.h"
 #include "core/i18n.h"
+#include "core/luma_install.h"
 #include "ui/model.h"
 
 typedef enum {
@@ -189,5 +190,27 @@ typedef enum {
  * not shown). The text is cut to `cap`, never overrun. */
 void fs_ui_build_install_all_result(fs_lang lang, unsigned installed, unsigned total, const char *const *failed, unsigned nfailed,
                                     unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap);
+
+/* ---- Luma3DS on the SD (milestone 5) ---- */
+
+typedef struct {
+    const fs_luma_plan *plan; /* verdict OK */
+    bool have_sd;             /* the SD boot.firm is Luma and has this version */
+    fs_version_t sd;
+    bool have_running;
+    fs_version_t running;
+    bool dry_run;
+} fs_ui_luma_confirm;
+
+/* The one confirmation of "Download Luma3DS": versions (SD, running, new), then per file its destination and old -> new
+ * short SHA-256 (or "same, skipped"), a line when there is no boot.firm on the SD yet, and the dry-run line. Up to 6 lines;
+ * returns how many. */
+int fs_ui_build_luma_confirm(fs_lang lang, const fs_ui_luma_confirm *c, char *title, size_t tcap,
+                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* A question made of one title and a sentence, the sentence cut into lines at word boundaries (the second confirmations
+ * and the refusal of a boot.firm that is not Luma). Returns how many lines. */
+int fs_ui_build_sentence_confirm(const char *title_text, const char *sentence, char *title, size_t tcap,
+                                 char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
 #endif

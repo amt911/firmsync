@@ -601,3 +601,96 @@ int fs_ui_build_self_confirm(fs_lang lang, const char *running, const char *tag,
     }
     return k;
 }
+
+/* ---- Luma3DS on the SD ---- */
+
+static void short_hash(const uint8_t sha[FS_SHA256_SIZE], char out[9])
+{
+    snprintf(out, 9, "%02x%02x%02x%02x", sha[0], sha[1], sha[2], sha[3]);
+}
+
+static void version_or_none(fs_lang lang, bool have, const fs_version_t *v, char *out, size_t n)
+{
+    if (have) {
+        fs_version_format(v, out, n);
+    } else {
+        snprintf(out, n, "%s", FS_TR(lang, "none", "ninguna"));
+    }
+}
+
+int fs_ui_build_luma_confirm(fs_lang lang, const fs_ui_luma_confirm *c, char *title, size_t tcap,
+                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    const fs_luma_plan *p = c->plan;
+    char tmp[512], nv[24], sv[24], rv[24];
+    int k = 0;
+    version_or_none(lang, p->have_new, &p->new_version, nv, sizeof(nv));
+    snprintf(tmp, sizeof(tmp), p->not_luma_forced ? FS_TR(lang, "Replace the boot.firm with Luma3DS %s?", "¿Reemplazar el boot.firm por Luma3DS %s?")
+                                                   : FS_TR(lang, "Install Luma3DS %s on the SD?", "¿Instalar Luma3DS %s en la SD?"),
+             nv);
+    fs_ui_sanitize(tmp, title, tcap);
+    version_or_none(lang, c->have_sd, &c->sd, sv, sizeof(sv));
+    version_or_none(lang, c->have_running, &c->running, rv, sizeof(rv));
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "On the SD: %s. Running: %s. New: %s.", "En la SD: %s. En marcha: %s. Nueva: %s."), sv, rv, nv);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    for (size_t i = 0; i < p->n; i++) {
+        const fs_luma_step *s = &p->steps[i];
+        char nh[9], oh[9];
+        short_hash(s->new_sha256, nh);
+        if (!s->write) {
+            snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: same file (%s), skipped", "%s: el mismo archivo (%s), se omite"), s->dest, nh);
+        } else if (s->old_exists) {
+            short_hash(s->old_sha256, oh);
+            snprintf(tmp, sizeof(tmp), "%s: %s -> %s", s->dest, oh, nh);
+        } else {
+            snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: new -> %s", "%s: nuevo -> %s"), s->dest, nh);
+        }
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (p->not_luma_forced) {
+        fs_ui_sanitize(FS_TR(lang, "The boot.firm on the SD is NOT Luma3DS; its copy is kept as .bak", "El boot.firm de la SD NO es Luma3DS; su copia queda como .bak"), lines[k++],
+                       FS_UI_CONFIRM_LINE_MAX);
+    } else if (p->sd_firm_missing) {
+        fs_ui_sanitize(FS_TR(lang, "No boot.firm on the SD yet: this adds one (boot.firm last)", "Aún no hay boot.firm en la SD: esto añade uno (boot.firm el último)"), lines[k++],
+                       FS_UI_CONFIRM_LINE_MAX);
+    } else {
+        fs_ui_sanitize(FS_TR(lang, "Old files are kept as .bak; boot.firm is written last", "Los archivos viejos quedan como .bak; boot.firm se escribe el último"), lines[k++],
+                       FS_UI_CONFIRM_LINE_MAX);
+    }
+    if (c->dry_run) {
+        fs_ui_sanitize(FS_TR(lang, "Dry run: checked, nothing is written", "Simulacro: se comprueba, no se escribe nada"), lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    return k;
+}
+
+#define SENTENCE_WIDTH 56
+
+int fs_ui_build_sentence_confirm(const char *title_text, const char *sentence, char *title, size_t tcap,
+                                 char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    fs_ui_sanitize(title_text != NULL ? title_text : "", title, tcap);
+    const char *s = sentence != NULL ? sentence : "";
+    int k = 0;
+    while (*s != '\0' && k < FS_UI_CONFIRM_MAX_LINES) {
+        while (*s == ' ') {
+            s++;
+        }
+        size_t len = strlen(s), cut = len;
+        if (len > SENTENCE_WIDTH) {
+            cut = SENTENCE_WIDTH;
+            while (cut > 0 && s[cut] != ' ') {
+                cut--;
+            }
+            if (cut == 0) {
+                cut = SENTENCE_WIDTH;
+            }
+        }
+        char piece[FS_UI_CONFIRM_LINE_MAX + 1];
+        size_t n = cut < FS_UI_CONFIRM_LINE_MAX ? cut : FS_UI_CONFIRM_LINE_MAX - 1;
+        memcpy(piece, s, n);
+        piece[n] = '\0';
+        fs_ui_sanitize(piece, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+        s += cut;
+    }
+    return k;
+}
