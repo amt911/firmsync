@@ -34,9 +34,9 @@ following the spec's conflict policy. One confirmation (a second one for risky c
 
 ## Tasks
 
-- [ ] 1. Marker limit to 128 files; heap marker in `fs_app_download`; tests.
-- [ ] 2. `core/gm9_install.c`: plan from marker + payload + folder hashes + SD state + `state.json` hashes. Tests: each policy row through the plan, no previous state, removed-from-release is kept, never-delete, order, dev/ntrboot refused, `.sha`, FIRM validation, version rules, not-GM9 refusal, bad destinations, re-check helper, state recording (release hashes, partial).
-- [ ] 3. UI texts (core, EN/ES) and `ui_view` builders: confirmation, not-GM9 refusal, result with conflicts.
-- [ ] 4. `app.c`: marker for GM9, `fs_app_gm9_prepare/install`; `main.c` flow; fixture define for the emulator.
-- [ ] 5. Docs: TESTING, README, ROADMAP 7, FINDINGS, FACTS.
-- [ ] 6. Gates: `make test`, `make coverage`, check-writers, sabotage, Azahar flow, clean `make` + `make cia`.
+- [x] 1. Marker limit to 128 files; heap marker in `fs_app_download`; tests.
+- [x] 2. `core/gm9_install.c`: plan from marker + payload + folder hashes + SD state + `state.json` hashes. Tests: each policy row through the plan, no previous state, removed-from-release is kept, never-delete, order, dev/ntrboot refused, `.sha`, FIRM validation, version rules, not-GM9 refusal, bad destinations, re-check helper, state recording (release hashes, partial).
+- [x] 3. UI texts (core, EN/ES) and `ui_view` builders: confirmation, not-GM9 refusal, result with conflicts.
+- [x] 4. `app.c`: marker for GM9, `fs_app_gm9_prepare/install`; `main.c` flow; fixture define for the emulator.
+- [x] 5. Docs: TESTING, README, ROADMAP 7, FINDINGS, FACTS.
+- [x] 6. Gates: `make test`, `make coverage`, check-writers, sabotage, Azahar flow, clean `make` + `make cia`.
