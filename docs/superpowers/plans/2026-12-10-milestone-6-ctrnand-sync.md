@@ -46,18 +46,18 @@ antes de sincronizar Luma a CTRNAND, Hito 6, § Pruebas); `docs/RESEARCH.md` §�
 
 ## Tasks
 
-- [ ] 1. `core/ctrnand.c` path rules: `fs_cn_dest_check(comp, path)` (Luma: exactly `/boot.firm`; GM9: `.firm` inside `/rw/luma/`),
+- [x] 1. `core/ctrnand.c` path rules: `fs_cn_dest_check(comp, path)` (Luma: exactly `/boot.firm`; GM9: `.firm` inside `/rw/luma/`),
   derived `.tmp/.bak/.bak.old` names with length cap; config.c uses it. Tests: each rule rejected; sabotage each.
-- [ ] 2. `core/ctrnand.c` compare (`fs_cn_compare`: same / differs / missing / unreadable) and decision (`fs_cn_decide`):
+- [x] 2. `core/ctrnand.c` compare (`fs_cn_compare`: same / differs / missing / unreadable) and decision (`fs_cn_decide`):
   noop / offer / refused(reason) / needs-force(mask). Tests: one per rule, precedence, never-forceable refusals.
-- [ ] 3. `core/ctrnand.c` write-time re-check (`fs_cn_recheck`) and battery/space helpers; messages EN/ES.
-- [ ] 4. `check-writers` bans (only `ARCHIVE_NAND_CTR_FS`; no other NAND/FIRM archive; no `OpenFileDirectly` on NAND) with a
+- [x] 3. `core/ctrnand.c` write-time re-check (`fs_cn_recheck`) and battery/space helpers; messages EN/ES.
+- [x] 4. `check-writers` bans (only `ARCHIVE_NAND_CTR_FS`; no other NAND/FIRM archive; no `OpenFileDirectly` on NAND) with a
   self-test that sabotages each ban; RSF permissions (only what RESEARCH § 1 justifies), noted in FACTS.
-- [ ] 5. Merge origin/main (milestone 5). `fsutil.c`: CTRNAND read (`fs_nand_stat_hash`, chunked), free space, and
+- [x] 5. Merge origin/main (milestone 5). `fsutil.c`: CTRNAND read (`fs_nand_stat_hash`, chunked), free space, and
   `fs_nand_safe_write` on the planner; archive closed on every path; every Result logged with its code.
-- [ ] 6. 3DS side: CTRNAND lines on the Luma and GodMode9 cards (every A check), Y confirmation (per file, second
+- [x] 6. 3DS side: CTRNAND lines on the Luma and GodMode9 cards (every A check), Y confirmation (per file, second
   confirmation when forced), per-file results ("N of M written"), `state.json` records what was synced.
-- [ ] 7. Docs: TESTING (NAND section: backup reminder, read-only check, dry run, real sync, rollback, risk window),
+- [x] 7. Docs: TESTING (NAND section: backup reminder, read-only check, dry run, real sync, rollback, risk window),
   README, ROADMAP 6, FACTS, FINDINGS.
-- [ ] 8. Gates: `make test`, `make coverage`, check-writers (source + symbols), sabotage table, clean `make` and `make cia`,
+- [x] 8. Gates: `make test`, `make coverage`, check-writers (source + symbols), sabotage table, clean `make` and `make cia`,
   Azahar UI captures (EN + ES) via `tools/azahar/`.

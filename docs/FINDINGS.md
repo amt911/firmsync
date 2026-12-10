@@ -280,3 +280,12 @@ Found: 2026-12-09 · area: ui
 - Emulator harness (milestone 5, `tools/azahar/`): Flatpak ignores `--env=XDG_CONFIG_HOME`/`XDG_DATA_HOME`; Azahar's config and data follow `$HOME/.var/app/org.azahar_emu.Azahar`, so the harness runs `flatpak` with a throwaway `HOME` (and `FLATPAK_USER_DIR` pointing at the real installation). The user's own config is never touched. Renderer, same scenario (check for updates on the fixture build, 1280x960 Xvfb, Mesa llvmpipe): **software 15 % speed, 9 FPS (frame 108 ms); OpenGL 100 % speed, 60 FPS (frame 4.6 ms)**, read from the status bar of the captures. OpenGL works under Xvfb, so it is the default; the whole fixture scenario (boot, check, download, confirmation, install) then takes 15-20 s instead of minutes. A click made less than ~3 s after the first frame is lost, and a click can also be dropped under load: `drive.py` waits for the frame plus 3 s and `clickuntil` repeats a click until the log line shows (never use it for a confirmation's Yes). Keyboard events were not needed: touch clicks on the bottom screen are enough.
 - A `fs_component_state_t` is 36 KB (128 files of 288 bytes): building one on the 3DS stack hangs the program with no message (found by the first emulator run of the Luma install, after the third file was written). Fill `state.json`'s structs in place, never on the stack; host tests do not see this (a PC stack is 8 MB).
 - The Luma install needs the version rules to be reachable from the UI: "same version, other bytes" cannot be offered because the Install button is only enabled for an update (a newer or unparsed tag), so the emulator scenario for the second confirmation uses a tag that is not a version (`nightly-1`); the other second-confirmation reasons are host-tested.
+
+## Azahar cannot open the CTRNAND archive (milestone 6, 2026-12-10)
+
+`FSUSER_OpenArchive(ARCHIVE_NAND_CTR_FS)` fails in Azahar with `0xC8804478` (the same value FS uses for "file not found").
+The code is returned by the ARCHIVE open, not by a file open, so `fs_nand_read` treats it as "could not read" and never as
+"absent": only a file open that fails with that code counts as absent. In the emulator the cards therefore say `CTRNAND: could
+not read (0xC8804478)` and Y stays disabled, which is the safe behaviour. Nothing about the real console follows from this:
+whether a homebrew can open that archive on hardware is the open question of RESEARCH §1 (read-only first).
+

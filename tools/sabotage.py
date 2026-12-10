@@ -97,7 +97,7 @@ ROWS = [
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---
-    ("txt-force-fit", "a force reason that does not fit is never silently dropped", "src/core/ctrnand_text.c", "            return -1; /* it would not fit", "            continue; /* it would not fit", "test-ctrnand_text"),
+    ("txt-force-fit", "a force reason that does not fit is never silently dropped", "src/core/ctrnand_text.c", "    return strcmp(joined, want) == 0 ? k : -1;", "    return (strcmp(joined, want) == 0 || k >= 0) ? k : -1;", "test-ctrnand_text"),
     ("txt-force-mask", "no empty or unknown force mask", "src/core/ctrnand_text.c", "if (mask == 0 || (mask & ~FS_CN_FORCE_ALL) != 0) {", "if (false) {", "test-ctrnand_text"),
     ("txt-force-unknown", "no force bit that does not exist", "src/core/ctrnand_text.c", "if (mask == 0 || (mask & ~FS_CN_FORCE_ALL) != 0) {", "if (mask == 0) {", "test-ctrnand_text"),
     ("txt-restore-loud", "a failed restore names the .bak and the way back", "src/core/ctrnand_text.c", "        } else if (o == FS_CN_O_FAILED_RESTORE_FAILED) {\n            add(out, cap, &len,\n                FS_TR(lang, \"; the old file is", "        } else if (false) {\n            add(out, cap, &len,\n                FS_TR(lang, \"; the old file is", "test-ctrnand_text"),
