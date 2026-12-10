@@ -309,3 +309,11 @@ defines: such a build is never copied to a console, never packaged (`make cia` r
 - A one-line message over about 64 characters is drawn by the renderer so small it cannot be read (Azahar capture of a config.ini error, 2026-12-10). `show_long_error` (src/main.c) now also shows such an error wrapped on the log screen, once per message, at start-up and after each action.
 - Helpers that can fail with no system call failing (`fs_make_parents`: path rules; `fs_read_file`: size over the cap, short read, malloc) return a reason (`fs_io_fail`, `core/ioreason.c`) and a code only when a system call set one; messages print `errno N` only then, never a stale value. `write_all` clears `errno` first. Rename failures keep theirs in `rename_ctx.err` and log `ERROR rename A -> B: errno N`.
 - The Azahar scenario `P` found nothing wrong: the three files land at the configured paths and none at a default path.
+
+## CIA installs: the SD title database already exists (v0.2.1, 2026-12-10)
+
+On the user's console every CIA install (FirmSync's self-update included) stopped at
+`AM_InitializeExternalTitleDatabase(false)` with `0xC8A0802D`: that call *creates* the SD `title.db`/`import.db` and fails when
+they exist, which is the normal case (FBI never calls it). Azahar returns success, so the emulator smoke never saw it. Nothing
+was written (the call comes before `AM_StartCiaInstall`). `fs_cia_install` now asks `AM_QueryAvailableExternalTitleDatabase`
+first and creates the database only when AM says it is not available; never with overwrite. Sources in `docs/RESEARCH.md` § A1.

@@ -145,7 +145,7 @@ typedef struct {
 } fs_cia_install_result;
 
 /* validate (again: no caller can skip it) -> HOME and sleep off -> amInit -> [AM_DeleteTitle] ->
- * AM_InitializeExternalTitleDatabase -> AM_StartCiaInstall on MEDIATYPE_SD -> 256 KiB chunks through FSFILE_Write
+ * AM_QueryAvailableExternalTitleDatabase -> [AM_InitializeExternalTitleDatabase, no overwrite, only when it is missing] -> AM_StartCiaInstall on MEDIATYPE_SD -> 256 KiB chunks through FSFILE_Write
  * (Result and byte count checked; the streamed bytes are hashed against the TMD, against `expected_sha256` when set, and their head parsed again, and
  * AM_CancelCIAInstall runs before Finish when they differ from what was validated) -> AM_FinishCiaInstall; AM_CancelCIAInstall on any failure after the start.
  * Never NAND media, never a firmware install, never a ticket deletion. */
