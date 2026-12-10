@@ -1,5 +1,5 @@
 untilframe 120
-clickuntil 563 552 nightly-1, @120
+clickuntil 563 552 nightly-1 (unknown) @120
 clickuntil 716 552 plan verdict @120
 pause 2
 shot D-confirm-en

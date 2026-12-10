@@ -964,7 +964,7 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
     }
     read_sd_versions(app);
     c->status = FS_CS_UP_TO_DATE;
-    say(app, false, FS_TR(app->lang, "Luma3DS %s installed on the SD. Reboot: Luma 12 or newer copies itself to CTRNAND on its first boot.", "Luma3DS %s instalada en la SD. Reinicia: Luma 12 o posterior se copia a la CTRNAND en su primer arranque."), ver);
+    say(app, false, FS_TR(app->lang, "Luma3DS %s installed on the SD. Reboot: Luma copies itself to CTRNAND.", "Luma3DS %s instalada en la SD. Reinicia: Luma se copia a CTRNAND."), ver);
     return true;
 
 stopped:

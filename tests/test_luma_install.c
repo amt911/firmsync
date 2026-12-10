@@ -453,6 +453,8 @@ static void test_messages(void)
 {
     for (int v = 1; v <= FS_LUMA_NOT_LUMA; v++) {
         CHECK(strlen(fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_EN)) > 20);
+        CHECK(strlen(fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_EN)) <= 64); /* a notice is one line of the bottom screen */
+        CHECK(strlen(fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_ES)) <= 68);
         CHECK(strcmp(fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_EN), fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_ES)) != 0);
     }
     CHECK_EQ_STR(fs_luma_verdict_message(FS_LUMA_OK, FS_LANG_EN), "");

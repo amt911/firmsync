@@ -83,8 +83,8 @@ static void test_sentence(void)
                                          sizeof(title), lines);
     CHECK_EQ_STR(title, "Sure?");
     CHECK_EQ_INT(n, 2);
-    CHECK_EQ_STR(lines[0], "Same version as the one on the SD, but the file is");
-    CHECK_EQ_STR(lines[1], "different. Replace it anyway?");
+    CHECK_EQ_STR(lines[0], "Same version as the one on the SD, but the");
+    CHECK_EQ_STR(lines[1], "file is different. Replace it anyway?");
     n = fs_ui_build_sentence_confirm("T", "", title, sizeof(title), lines);
     CHECK_EQ_INT(n, 0);
     n = fs_ui_build_sentence_confirm("T", NULL, title, sizeof(title), lines);
@@ -95,7 +95,7 @@ static void test_sentence(void)
     n = fs_ui_build_sentence_confirm("T", longword, title, sizeof(title), lines);
     CHECK(n >= 1 && n <= FS_UI_CONFIRM_MAX_LINES);
     for (int i = 0; i < n; i++) {
-        CHECK(strlen(lines[i]) <= 56);
+        CHECK(strlen(lines[i]) <= 46);
     }
 }
 

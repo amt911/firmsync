@@ -667,7 +667,7 @@ int fs_ui_build_luma_confirm(fs_lang lang, const fs_ui_luma_confirm *c, char *ti
     return k;
 }
 
-#define SENTENCE_WIDTH 56
+#define SENTENCE_WIDTH 46
 
 int fs_ui_build_sentence_confirm(const char *title_text, const char *sentence, char *title, size_t tcap,
                                  char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])

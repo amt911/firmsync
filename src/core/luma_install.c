@@ -204,23 +204,23 @@ const char *fs_luma_verdict_message(fs_luma_verdict v, fs_lang lang)
     case FS_LUMA_OK:
         return "";
     case FS_LUMA_NOTHING:
-        return FS_TR(lang, "The boot.firm on the SD already is this release's: nothing to install.", "El boot.firm de la SD ya es el de esta versión: no hay nada que instalar.");
+        return FS_TR(lang, "The SD boot.firm is already this release's: nothing to install.", "El boot.firm de la SD ya es el de esta versión: nada que instalar.");
     case FS_LUMA_ERR_NO_MARKER:
-        return FS_TR(lang, "The download in tmp/ is not complete: download it again.", "La descarga de tmp/ no está completa: descárgala otra vez.");
+        return FS_TR(lang, "The download is not complete: download it again.", "La descarga no está completa: descárgala otra vez.");
     case FS_LUMA_ERR_MARKER_TAG:
-        return FS_TR(lang, "The download in tmp/ belongs to another release: download it again.", "La descarga de tmp/ es de otra versión: descárgala otra vez.");
+        return FS_TR(lang, "tmp/ holds another release: download it again.", "tmp/ tiene otra versión: descárgala otra vez.");
     case FS_LUMA_ERR_MISSING:
-        return FS_TR(lang, "A downloaded file is missing from tmp/: download it again.", "Falta un archivo descargado en tmp/: descárgalo otra vez.");
+        return FS_TR(lang, "A downloaded file is missing: download it again.", "Falta un archivo descargado: descárgalo otra vez.");
     case FS_LUMA_ERR_TAMPERED:
-        return FS_TR(lang, "A downloaded file in tmp/ changed since it was checked: download it again. Nothing was written.", "Un archivo descargado en tmp/ cambió después de comprobarse: descárgalo otra vez. No se escribió nada.");
+        return FS_TR(lang, "A file in tmp/ changed since the check: download again.", "Un archivo de tmp/ cambió tras la comprobación: descarga de nuevo.");
     case FS_LUMA_ERR_INVALID:
-        return FS_TR(lang, "A downloaded file is not valid: download it again. Nothing was written.", "Un archivo descargado no es válido: descárgalo otra vez. No se escribió nada.");
+        return FS_TR(lang, "A downloaded file is not valid: nothing was written.", "Un archivo descargado no es válido: no se escribió nada.");
     case FS_LUMA_ERR_NEW_NOT_LUMA:
-        return FS_TR(lang, "The downloaded boot.firm does not identify itself as Luma3DS: not installed.", "El boot.firm descargado no se identifica como Luma3DS: no se instala.");
+        return FS_TR(lang, "The new boot.firm is not Luma3DS: not installed.", "El boot.firm nuevo no es Luma3DS: no se instala.");
     case FS_LUMA_ERR_BAD_DEST:
-        return FS_TR(lang, "A destination path in config.ini is not valid or is used twice: nothing was written.", "Una ruta de destino de config.ini no es válida o se usa dos veces: no se escribió nada.");
+        return FS_TR(lang, "A path in config.ini is invalid or repeated: nothing written.", "Una ruta de config.ini no vale o se repite: no se escribió nada.");
     case FS_LUMA_NOT_LUMA:
-        return FS_TR(lang, "The boot.firm on the SD is not Luma3DS (another FIRM that someone boots): it is not replaced.", "El boot.firm de la SD no es Luma3DS (otro FIRM que alguien arranca): no se reemplaza.");
+        return FS_TR(lang, "The SD boot.firm is not Luma3DS: it is left as it is.", "El boot.firm de la SD no es Luma3DS: se deja como está.");
     }
     return "";
 }
