@@ -3,9 +3,9 @@
 `firmsync.json` es el borrador de la entrada de FirmSync para [Universal-DB](https://db.universal-team.net) (base de datos de
 Universal-Updater). **Nadie ha abierto nada en su repositorio**: enviarla es decisión tuya.
 
-## Antes de enviar
+## Antes de enviar (requisitos, en este orden)
 
-1. **Prueba en una 3DS real.** Las reglas de Universal-DB exigen pruebas en hardware original; un emulador como Azahar no basta.
+1. **OBLIGATORIO — prueba en una 3DS real.** Las reglas de Universal-DB exigen pruebas en hardware original; un emulador como Azahar no basta.
    Hasta que pruebes FirmSync en tu consola (ver [`docs/TESTING.md`](../TESTING.md)), no la envíes.
 2. **El texto del PR o de la issue lo escribes tú.** Su política prohíbe usar un LLM para redactar las descripciones de PRs e
    issues. También prohíbe usar un LLM para generar código u otros recursos *de la propia Universal-DB*: este `firmsync.json` lo
@@ -36,3 +36,6 @@ archivos estén en `main`.
   hacer un fork del repositorio. Sigue su `CONTRIBUTING.md`.
 
 Fuentes: `CONTRIBUTING.md` y `README.md` de `Universal-Team/db`; las citas exactas están en `docs/FACTS.md` § Universal-DB entry.
+
+El campo `llm_generation` y sus valores (`no`, `minor`, `yes`) están comprobados en entradas actuales de `Universal-Team/db`
+(`source/apps/universal-updater.json:14`, `3dbbs.json:9`); ver `docs/FACTS.md`.
