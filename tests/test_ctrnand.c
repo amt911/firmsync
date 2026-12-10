@@ -189,6 +189,107 @@ static void test_compare(void)
     }
 }
 
+/* Y on the Firmware page: lit whenever CTRNAND is out of step with the SD, even when the copy is refused, so pressing it can
+ * say why (the user saw "differs" on a real console with Y grey and no reason, 2026-12-10). Never lit when there is nothing to
+ * sync or nothing on the SD. */
+static void test_sync_button(void)
+{
+    CHECK(fs_cn_sync_button(FS_CN_DIFFERS));
+    CHECK(fs_cn_sync_button(FS_CN_MISSING));
+    CHECK(fs_cn_sync_button(FS_CN_UNREADABLE));
+    CHECK(!fs_cn_sync_button(FS_CN_SAME));
+    CHECK(!fs_cn_sync_button(FS_CN_NO_SD));
+    /* the real console case: GodMode9 differs, the copy is refused (here: battery), Y is still lit */
+    fs_cn_input in = base();
+    in.batt = (fs_cn_battery){.percent = 5, .band = 1, .charging_known = true, .charger = false};
+    CHECK_EQ_INT(fs_cn_decide(&in).action, FS_CN_REFUSED);
+    CHECK(fs_cn_sync_button(fs_cn_compare(&in)));
+}
+
+/* The wiring of Y and of the "nothing to copy" notice, kept pure so a test sees it (review of the 2026-12-10 fix). */
+static fs_cn_state st(bool checked, fs_cn_comp comp, const char *dest, fs_cn_cmp cmp, fs_cn_action action, fs_cn_reason reason)
+{
+    fs_cn_state s = {checked, comp, dest, cmp, {action, reason, 0}};
+    return s;
+}
+
+static void test_any_button(void)
+{
+    fs_cn_state s[2] = {st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE),
+                        st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE)};
+    CHECK(!fs_cn_any_button(s, 2));
+    s[1].cmp = FS_CN_DIFFERS; /* the second file alone lights Y */
+    s[1].dec.action = FS_CN_REFUSED;
+    CHECK(fs_cn_any_button(s, 2));
+    CHECK(!fs_cn_any_button(s, 1)); /* n is honoured */
+    s[1].checked = false;           /* a file that was not checked (sync off) never lights Y */
+    CHECK(!fs_cn_any_button(s, 2));
+    CHECK(!fs_cn_any_button(s, 0));
+}
+
+static void test_explain(void)
+{
+    const char *bat = fs_cn_reason_message(FS_CN_R_BATTERY_LOW, FS_CN_GM9, FS_LANG_EN);
+    char out[400], want[400];
+    fs_cn_state s[2] = {st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE),
+                        st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_DIFFERS, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW)};
+    /* every checked file, the real console case: Luma the same, GodMode9 refused -> an error notice with both lines */
+    CHECK(fs_cn_explain(FS_LANG_EN, s, 2, false, out, sizeof(out)));
+    snprintf(want, sizeof(want), "nand:/boot.firm: already the same as the SD nand:/rw/luma/payloads/GodMode9.firm: %s", bat);
+    CHECK_EQ_STR(out, want);
+    /* nothing refused: not an error */
+    s[1] = st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE);
+    CHECK(!fs_cn_explain(FS_LANG_EN, s, 2, false, out, sizeof(out)));
+    CHECK_EQ_STR(out, "nand:/boot.firm: already the same as the SD nand:/rw/luma/payloads/GodMode9.firm: already the same as the SD");
+    /* only the refused files that lit Y: Luma offered (written by the sync), GodMode9 refused -> only GodMode9's reason */
+    s[0] = st(true, FS_CN_LUMA, "/boot.firm", FS_CN_DIFFERS, FS_CN_OFFER, FS_CN_R_NONE);
+    s[1] = st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_MISSING, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW);
+    CHECK(fs_cn_explain(FS_LANG_EN, s, 2, true, out, sizeof(out)));
+    snprintf(want, sizeof(want), "nand:/rw/luma/payloads/GodMode9.firm: %s", bat);
+    CHECK_EQ_STR(out, want);
+    /* a refusal that did not light Y (nothing on the SD) is not repeated after a sync */
+    s[1] = st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_NO_SD, FS_CN_REFUSED, FS_CN_R_NO_SD_FILE);
+    CHECK(!fs_cn_explain(FS_LANG_EN, s, 2, true, out, sizeof(out)));
+    CHECK_EQ_STR(out, "");
+    /* unchecked files are skipped; none at all -> empty, not an error */
+    s[0].checked = false;
+    s[1].checked = false;
+    CHECK(!fs_cn_explain(FS_LANG_EN, s, 2, false, out, sizeof(out)));
+    CHECK_EQ_STR(out, "");
+    /* a short buffer: cut, always terminated (ASan sees any overrun); the flag still says a refusal was there */
+    s[1] = st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_DIFFERS, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW);
+    char small[12];
+    CHECK(fs_cn_explain(FS_LANG_EN, s, 2, false, small, sizeof(small)));
+    CHECK_EQ_STR(small, "nand:/rw/lu");
+    s[0] = st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE);
+    CHECK(fs_cn_explain(FS_LANG_EN, s, 2, false, small, sizeof(small))); /* full before the refused file: flag still set */
+    CHECK_EQ_STR(small, "nand:/boot.");
+    CHECK(!fs_cn_explain(FS_LANG_EN, s, 2, false, small, 0)); /* cap 0: nothing written, nothing read */
+    /* a cut never splits a UTF-8 character ("í" of "Batería" at bytes 43-44), and nothing is appended after a cut */
+    s[0].checked = false;
+    s[1] = st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_DIFFERS, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW);
+    fs_cn_state cut2[2] = {s[1], st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE)};
+    char mid[45];
+    CHECK(fs_cn_explain(FS_LANG_ES, cut2, 2, false, mid, sizeof(mid)));
+    CHECK_EQ_STR(mid, "nand:/rw/luma/payloads/GodMode9.firm: Bater");
+    /* 3- and 4-byte characters cut after 2 or 3 of their bytes go whole; one that ends exactly at the cut stays */
+    fs_cn_state one[1] = {st(true, FS_CN_GM9, "/a\xE2\x82\xAC", FS_CN_DIFFERS, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW)};
+    char c10[10], c11[11];
+    CHECK(fs_cn_explain(FS_LANG_EN, one, 1, false, c10, sizeof(c10)));
+    CHECK_EQ_STR(c10, "nand:/a");
+    CHECK(fs_cn_explain(FS_LANG_EN, one, 1, false, c11, sizeof(c11)));
+    CHECK_EQ_STR(c11, "nand:/a\xE2\x82\xAC");
+    one[0].dest = "/a\xF0\x9D\x84\x9E";
+    CHECK(fs_cn_explain(FS_LANG_EN, one, 1, false, c11, sizeof(c11)));
+    CHECK_EQ_STR(c11, "nand:/a");
+    /* the buffer fills on an earlier file, a later one is refused: still an error */
+    fs_cn_state three[3] = {st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE),
+                            st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE),
+                            st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_DIFFERS, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW)};
+    CHECK(fs_cn_explain(FS_LANG_EN, three, 3, false, small, sizeof(small)));
+    CHECK_EQ_STR(small, "nand:/boot.");
+}
+
 /* ---- decision: one test per rule ---- */
 
 static void test_offer_and_noop(void)
@@ -777,6 +878,9 @@ int main(void)
     test_parent_dir();
     test_read_class();
     test_compare();
+    test_sync_button();
+    test_any_button();
+    test_explain();
     test_offer_and_noop();
     test_read_only_first();
     test_luma_not_detected();

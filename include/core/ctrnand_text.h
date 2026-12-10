@@ -76,4 +76,11 @@ void fs_cn_build_log_line(fs_lang lang, const fs_cn_file_result *r, char *out, s
  * result in full where the sentence confirmation's 7 lines are not enough. */
 int fs_cn_wrap(const char *text, size_t width, int max_lines, char lines[][FS_UI_CONFIRM_LINE_MAX]);
 
+/* Display only, for a notice whose full text is also in log.txt: fs_cn_wrap, but when the text does not fit, the longest
+ * start of it (cut on a character boundary, at most FS_CN_CLIP_MAX bytes) that fits with "…" appended. Returns the lines
+ * used; 0 when nothing can be shown (empty text, no lines, a width out of range or too narrow for "…"). Never for a
+ * confirmation: there a reason is never cut (fs_cn_wrap's -1). */
+#define FS_CN_CLIP_MAX 1024u
+int fs_cn_wrap_clip(const char *text, size_t width, int max_lines, char lines[][FS_UI_CONFIRM_LINE_MAX]);
+
 #endif

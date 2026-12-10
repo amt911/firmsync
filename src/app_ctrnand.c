@@ -121,7 +121,9 @@ static void cn_check_one(fs_app *app, int i)
     it->cmp = fs_cn_compare(in);
     it->dec = fs_cn_decide(in);
     it->checked = true;
-    fs_log("CTRNAND %s: %s, decision %d (reason %d)", in->dest, fs_cn_cmp_label(it->cmp, FS_LANG_EN), (int)it->dec.action, (int)it->dec.reason);
+    fs_log("CTRNAND %s: %s, decision %d (reason %d)%s%s", in->dest, fs_cn_cmp_label(it->cmp, FS_LANG_EN), (int)it->dec.action,
+           (int)it->dec.reason, it->dec.action == FS_CN_REFUSED ? ": " : "",
+           it->dec.action == FS_CN_REFUSED ? fs_cn_reason_message(it->dec.reason, in->comp, FS_LANG_EN) : "");
 }
 
 void fs_app_cn_check(fs_app *app)
@@ -148,15 +150,20 @@ bool fs_app_cn_note(const fs_app *app, int i, char *out, size_t n, bool *ok)
     return true;
 }
 
-bool fs_app_cn_offered(const fs_app *app)
+/* The two files as core/ctrnand.c sees them for Y and for the notices. */
+static void cn_states(const fs_app *app, fs_cn_state st[2])
 {
     for (int i = 0; i < 2; i++) {
         const fs_cn_item *it = &app->cn[i];
-        if (it->checked && (it->dec.action == FS_CN_OFFER || it->dec.action == FS_CN_NEEDS_FORCE)) {
-            return true;
-        }
+        st[i] = (fs_cn_state){it->checked, it->in.comp, it->in.dest, it->cmp, it->dec};
     }
-    return false;
+}
+
+bool fs_app_cn_offered(const fs_app *app)
+{
+    fs_cn_state st[2];
+    cn_states(app, st);
+    return fs_cn_any_button(st, 2);
 }
 
 /* The state.json record of a file that was written, saved through the safe write (never over an unreadable state.json). */
@@ -212,29 +219,21 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
             nres++;
         }
     }
+    fs_cn_state st[2];
+    cn_states(app, st);
     if (nres == 0) {
-        char msg[400] = "";
-        size_t len = 0;
-        for (int i = 0; i < 2; i++) {
-            const fs_cn_item *it = &app->cn[i];
-            if (!it->checked) {
-                continue;
-            }
-            const char *why = it->dec.action == FS_CN_NOOP ? FS_TR(lang, "already the same as the SD", "ya es igual que la SD")
-                                                            : fs_cn_reason_message(it->dec.reason, it->in.comp, lang);
-            len += (size_t)snprintf(msg + len, sizeof(msg) - len, "%snand:%s: %s", len > 0 ? " " : "", it->in.dest, why);
-            if (len >= sizeof(msg)) {
-                break;
-            }
-        }
+        char msg[400];
+        bool refused = fs_cn_explain(lang, st, 2, false, msg, sizeof(msg)); /* a refusal is an error: shown whole */
         if (msg[0] == '\0') {
             snprintf(msg, sizeof(msg), "%s", FS_TR(lang, "CTRNAND sync is off in config.ini.", "La copia a CTRNAND está desactivada en config.ini."));
         }
         fs_log("CTRNAND sync: nothing to do: %s", msg);
-        fs_app_notice(app, false, msg);
+        fs_app_notice(app, refused, msg);
         return;
     }
 
+    char refused_note[300]; /* a file refused while the other is copied: its reason is said at the end */
+    bool other_refused = fs_cn_explain(lang, st, 2, true, refused_note, sizeof(refused_note));
     for (size_t r = 0; r < nres && !stop; r++) {
         int i = idx[r];
         if (r > 0) {
@@ -288,8 +287,13 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
         }
     }
 
-    char text[400];
+    char text[700];
     fs_cn_build_result(lang, res, nres, dry, text, sizeof(text));
+    if (other_refused) {
+        size_t tl = strlen(text);
+        snprintf(text + tl, sizeof(text) - tl, " %s", refused_note);
+        fs_log("CTRNAND sync: not copied: %s", refused_note);
+    }
     for (size_t r = 0; r < nres; r++) {
         char line[300];
         fs_cn_build_log_line(lang, &res[r], line, sizeof(line));
@@ -299,11 +303,12 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
     for (size_t r = 0; r < nres; r++) {
         failed = failed || res[r].outcome == FS_CN_O_FAILED || res[r].outcome == FS_CN_O_FAILED_RESTORED || res[r].outcome == FS_CN_O_FAILED_RESTORE_FAILED;
     }
+    failed = failed || other_refused; /* shown whole, like a failure */
     fs_app_notice(app, failed, text);
     if (failed && show != NULL) { /* the message line is one short line: a failure is also shown in full, wrapped */
         char lines[16][FS_UI_CONFIRM_LINE_MAX];
         const char *shown[16];
-        int n = fs_cn_wrap(text, 46, 16, lines); /* the text is at most 400 bytes: it fits; -1 would show nothing extra */
+        int n = fs_cn_wrap_clip(text, 46, 16, lines); /* up to 700 bytes: what does not fit ends in "…"; log.txt has it all */
         for (int k = 0; k < n; k++) {
             shown[k] = lines[k];
         }

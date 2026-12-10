@@ -191,6 +191,11 @@ que solo se ha visto la interfaz.
    - PASS: con GodMode9, calcula el SHA-256 de `1:/boot.firm` (y de `1:/rw/luma/payloads/GodMode9.firm`) y de los de la SD: la
      tarjeta dice `igual` si y solo si coinciden. `no se pudo leer (código)` con un archivo que existe es un hallazgo: **para
      aquí**, apunta el código del log y no sigas (si no se puede leer, no se escribe).
+   - **Y encendido (desde v0.2.1).** Si alguna tarjeta dice `distinto de la SD`, `no existe` o `no se pudo leer`, el botón
+     **Y** está encendido aunque la copia no esté permitida. Al pulsarlo sale la pregunta de copia o, si algo la impide, el
+     motivo completo (por ejemplo batería baja sin cargador, Luma no detectado o espacio libre desconocido) y no se escribe
+     nada. En `log.txt` la línea `CTRNAND …: …, decision 3 (reason N): <motivo>` dice lo mismo. Con `igual que la SD` en
+     las dos tarjetas, Y sigue apagado.
 2. **Simulacro (`dry_run = true`).** Pulsa **Y** (`Sync SD to CTRNAND`). Por cada archivo sale una pregunta: origen, destino
    (`nand:/boot.firm`, `nand:/rw/luma/payloads/GodMode9.firm`), hash de la SD, hash actual de CTRNAND, batería, la línea de que
    **un simulacro escribe igualmente un archivo temporal `.tmp` en CTRNAND y lo borra**, y el recordatorio de la copia de la NAND.

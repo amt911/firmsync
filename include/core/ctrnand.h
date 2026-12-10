@@ -142,6 +142,30 @@ typedef struct {
 
 fs_cn_decision fs_cn_decide(const fs_cn_input *in);
 
+/* Whether Y ("Sync SD to CTRNAND") is lit for one file: whenever CTRNAND differs from the SD, is missing or could not be read,
+ * also when fs_cn_decide refuses the copy, so that pressing Y says why instead of a grey button with no reason. (An offer or a
+ * force is only ever decided for DIFFERS or MISSING.) Never for a file that is already the same or has nothing on the SD.
+ * Lighting Y writes nothing: the sync reads and decides again before asking. */
+bool fs_cn_sync_button(fs_cn_cmp cmp);
+
+/* One CTRNAND file after a check, as the app keeps it (app.h fs_cn_item), for the two functions below. */
+typedef struct {
+    bool checked;      /* false: its sync is off (or config.ini failed): nothing to show */
+    fs_cn_comp comp;
+    const char *dest;  /* the CTRNAND path, "/boot.firm" */
+    fs_cn_cmp cmp;
+    fs_cn_decision dec;
+} fs_cn_state;
+
+/* Y lit: some checked file has fs_cn_sync_button(cmp). */
+bool fs_cn_any_button(const fs_cn_state *s, size_t n);
+
+/* Why the files were not copied: "nand:<dest>: <why>" per checked file, one space apart ("already the same as the SD" for a
+ * no-op, else fs_cn_reason_message). `only_refused`: only the refused files that lit Y (after a sync that copied the other
+ * one). Cut to `cap`, always terminated. True when a refused file was among them, even one that did not fit: the notice is
+ * then an error, shown in full. cap 0: nothing written, false. */
+bool fs_cn_explain(fs_lang lang, const fs_cn_state *s, size_t n, bool only_refused, char *out, size_t cap);
+
 /* The battery rule alone (percent; else the PTM band when its lower bound, 0/1/6/11/31/61 %, is at least min_percent and the
  * band is 4 or 5; the charger exempts both, only when its state was read): below min and no charger -> refused. Unknown readings -> refused. */
 fs_cn_reason fs_cn_battery_check(const fs_cn_battery *b, int min_percent);

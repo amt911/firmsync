@@ -352,6 +352,71 @@ static void test_restore_failed_fits_the_screen(void)
     CHECK_EQ_STR(lines[0], "\xC3\xA9");
 }
 
+/* Display only (a notice already in log.txt): text that does not fit ends its last line with "…" instead of showing nothing.
+ * A notice of up to FS_MSG_MAX bytes used to vanish from the full view when fs_cn_wrap said -1 (review, 2026-12-10). */
+static void test_wrap_clip(void)
+{
+    char lines[16][FS_UI_CONFIRM_LINE_MAX];
+    /* fits: the same as fs_cn_wrap */
+    CHECK_EQ_INT(fs_cn_wrap_clip("aaa bbb ccc", 8, 3, lines), 2);
+    CHECK_EQ_STR(lines[0], "aaa bbb");
+    CHECK_EQ_STR(lines[1], "ccc");
+    /* does not fit: the most that fits, then "…" (3 bytes) on the last line */
+    const char *ten = "abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij abcdefghij";
+    CHECK_EQ_INT(fs_cn_wrap_clip(ten, 21, 3, lines), 3);
+    CHECK_EQ_STR(lines[0], "abcdefghij abcdefghij");
+    CHECK_EQ_STR(lines[1], "abcdefghij abcdefghij");
+    CHECK_EQ_STR(lines[2], "abcdefghij abcdefg\xE2\x80\xA6");
+    /* never inside a UTF-8 character: width 11 would take "aaaa ñ" + half an "ñ" + "…" (11 bytes) if cuts were bytes */
+    CHECK_EQ_INT(fs_cn_wrap_clip("aaaa \xC3\xB1\xC3\xB1\xC3\xB1 bbbb cccc", 11, 1, lines), 1);
+    CHECK_EQ_STR(lines[0], "aaaa \xC3\xB1\xE2\x80\xA6");
+    /* nothing can be shown: no lines, no width, a width too narrow even for "…" */
+    CHECK_EQ_INT(fs_cn_wrap_clip(ten, 21, 0, lines), 0);
+    CHECK_EQ_INT(fs_cn_wrap_clip(ten, 0, 3, lines), 0);
+    CHECK_EQ_INT(fs_cn_wrap_clip(ten, 2, 3, lines), 0);
+    CHECK_EQ_INT(fs_cn_wrap_clip("", 21, 3, lines), 0);
+    /* a notice of FS_MSG_MAX - 1 bytes of long words still shows its first 16 lines */
+    char big[768];
+    for (size_t i = 0; i < sizeof(big) - 1; i++) {
+        big[i] = (i % 40 == 39) ? ' ' : 'x';
+    }
+    big[sizeof(big) - 1] = '\0';
+    CHECK_EQ_INT(fs_cn_wrap(big, 46, 16, lines), -1);
+    CHECK_EQ_INT(fs_cn_wrap_clip(big, 46, 16, lines), 16);
+    CHECK(strstr(lines[15], "\xE2\x80\xA6") != NULL);
+    /* longer than FS_CN_CLIP_MAX: only its first FS_CN_CLIP_MAX bytes are looked at, still clipped, never overrun */
+    static char huge[FS_CN_CLIP_MAX + 200];
+    for (size_t i = 0; i < sizeof(huge) - 1; i++) {
+        huge[i] = (i % 8 == 7) ? ' ' : 'y';
+    }
+    huge[sizeof(huge) - 1] = '\0';
+    /* a clamp that would fall inside a character backs up: "ñ" at bytes FS_CN_CLIP_MAX-1..FS_CN_CLIP_MAX, and 26 lines
+     * that hold the whole clamped start: the kept text ends before the "ñ", never with half of it */
+    static char wide[1100];
+    for (size_t i = 0; i < sizeof(wide) - 1; i++) {
+        wide[i] = (i % 10 == 9) ? ' ' : 'z';
+    }
+    wide[sizeof(wide) - 1] = '\0';
+    wide[FS_CN_CLIP_MAX - 1] = (char)0xC3;
+    wide[FS_CN_CLIP_MAX] = (char)0xB1;
+    char tall[26][FS_UI_CONFIRM_LINE_MAX];
+    CHECK_EQ_INT(fs_cn_wrap(wide, 46, 26, tall), -1);
+    int nt = fs_cn_wrap_clip(wide, 46, 26, tall);
+    CHECK(nt > 0);
+    if (nt > 0) {
+        size_t ll = strlen(tall[nt - 1]);
+        CHECK(ll >= 4 && strcmp(tall[nt - 1] + ll - 3, "\xE2\x80\xA6") == 0);
+        CHECK(ll >= 4 && (unsigned char)tall[nt - 1][ll - 4] != 0xC3);
+    }
+    char one_line[1][FS_UI_CONFIRM_LINE_MAX];
+    /* a text that starts with a stray continuation byte: "…" alone is still tried */
+    CHECK_EQ_INT(fs_cn_wrap_clip("\xB1zzzzzzzzzzzz", 3, 1, one_line), 1);
+    CHECK_EQ_STR(one_line[0], "\xE2\x80\xA6");
+    CHECK_EQ_INT(fs_cn_wrap(huge, 46, 16, lines), -1);
+    CHECK_EQ_INT(fs_cn_wrap_clip(huge, 46, 16, lines), 16);
+    CHECK(strstr(lines[15], "\xE2\x80\xA6") != NULL);
+}
+
 static void test_dry_run_detail(void)
 {
     fs_cn_file_result r = {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_DRY_OK, "folder /rw/luma/payloads is missing", FS_CN_HINT_STRANDED};
@@ -368,6 +433,7 @@ static void test_dry_run_detail(void)
 
 int main(void)
 {
+    test_wrap_clip();
     test_confirm();
     test_result();
     test_restore_outcomes();
