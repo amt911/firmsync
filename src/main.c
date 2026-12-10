@@ -794,8 +794,7 @@ static void ui_install_all(session *s)
     }
     char msg[240];
     fs_ui_build_install_all_result(app->lang, ok, (unsigned)n, failed, nfailed, skipped, stopped_at, stop, msg, sizeof(msg));
-    fs_log("%s", msg);
-    fs_app_notice(app, ok != n, msg);
+    fs_app_notice(app, nfailed > 0 || stop != FS_ALL_STOP_NONE, msg); /* says it on screen and in the log */
 }
 
 static void ui_log(session *s)
