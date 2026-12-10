@@ -347,3 +347,8 @@ first and creates the database only when AM says it is not available; never with
   key after the first release is `cia_heads` (v0.2.4; `cias` was already in v0.1.0). Going back to an older version is the user's choice (self-update
   only installs newer ones); deleting `sdmc:/3ds/firmsync/state.json` then starts the records again. Each such key is written
   only when it has entries, so files that never needed it stay readable by old versions.
+
+## Universal-DB icons: an LZ11 back-reference can reach before the buffer, and the sheet is copied (2026-12-10)
+
+- libctru v2.7.1 `libctru/source/util/decompress/decompress.c` (called from citro3d `source/tex3ds.c:144`/`:189`) caps what it writes at the output size and stops reading at the input's end, but an LZ11 back-reference's distance is only asserted in `iov_sub` (`:257-274`). A crafted `.t3x` can therefore crash the app or copy memory from before the buffer into the texture. `fs_t3x_check` (`src/core/t3x.c`) walks the whole stream first (type `0x11`, header size equal to the texture's, every back-reference within the bytes produced so far, never reading past the end, output exactly the texture's size) and the bytes it checked are the bytes that are loaded.
+- The input buffer is not kept after loading: citro2d v1.7.0 `source/spritesheet.c:42-47` — `C2D_SpriteSheetLoadFromMem` calls `Tex3DS_TextureImport(data, size, &sheet->tex, NULL, false)`; citro3d `source/tex3ds.c` mallocs the header and sub-texture table (:82), initialises the texture (:118) and decompresses into it (:135-189). FirmSync therefore frees the downloaded sheet right after loading it.

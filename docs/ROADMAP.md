@@ -38,7 +38,7 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    Published; works on the user's console (user, 2026-12-10: "funciona bien").
 2. **`v0.3.0`:** apps released as a `.zip`, for Nimbus (`docs/superpowers/specs/2026-12-10-zip-apps-design.md`).
 3. **Crisp text:** bundled Noto Sans bitmap fonts drawn 1:1 (`feat/crisp-text`).
-4. **Universal-DB icons:** shown while searching.
+4. **Universal-DB icons:** shown while searching. Done on branch `feat/udb-icons` (steps in `docs/TESTING.md` § Iconos de Universal-DB; console test by the user pending).
 5. **A non-blocking update check:** the app must not look frozen while it checks (user, 2026-12-10: "al final de todo eso").
 6. **Sharper icons, boxes and logo, with animations** (user, 2026-12-10: "los iconos y recuadros, así como el logo dentro de la
    app, están demasiado pixelados y no tiene animaciones… para el final"). Needs its own design (brainstorming) first.

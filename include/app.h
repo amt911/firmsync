@@ -320,7 +320,8 @@ typedef struct { uint8_t *data; size_t len; fs_t3x_info info; } fs_udb_sheet;
  * (size, SHA-256, current revision, valid) or downloads it, checks it and, unless dry_run, writes it through
  * fs_safe_write; sheets.json is written last, only when every sheet is ready. Stops at the first sheet that is not
  * ready (later ones would shift the global icon index). Returns how many are ready, in order (0 on any failure:
- * the log says why; the browser then shows placeholders). `progress` may be NULL. */
+ * the log says why; the browser then shows placeholders). `progress` may be NULL. The caller frees with
+ * fs_udb_sheets_free(out, ret) using the RETURN value: entries from ret on are not initialised. */
 int fs_app_udb_sheets(fs_app *app, fs_udb_sheet *out, int max, fs_net_progress progress, void *ctx);
 void fs_udb_sheets_free(fs_udb_sheet *s, int n);
 

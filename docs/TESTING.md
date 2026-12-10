@@ -465,3 +465,14 @@ No escribe nada. Mira la consola con el 3D apagado y, si puedes, compara con la 
    apreciable, abrir por primera vez una pantalla (registro, Apps, confirmación) no se nota lento, y las descargas y la instalación
    de un CIA siguen funcionando (sin errores de memoria en `log.txt`).
 6. **Salir.** Pulsa START. PASS: vuelve al Homebrew Launcher (o al menú HOME si usas el `.cia`) sin cuelgue ni pantalla de error.
+
+## Iconos de Universal-DB
+
+Escribe solo en `sdmc:/3ds/firmsync/udb/` (dos hojas `universal-db-0.t3x` y `universal-db-1.t3x`, y `sheets.json`, por la escritura segura). Necesita Wi-Fi la primera vez y unos 6 MB libres en la SD. Mira la consola con el 3D apagado.
+
+1. **Primera descarga.** Activa Universal-DB, abre la página Apps y pulsa Y (buscar). Escribe un texto y acepta. PASS: sale la pantalla de espera «Descargando la lista de Universal-DB.» (en inglés «Downloading the Universal-DB list.») con la barra de progreso, primero la lista y luego las hojas; después, en los resultados y en la pantalla de una app, cada fila lleva su icono (o un cuadro de color con la inicial si esa app no tiene). `log.txt` no muestra ninguna línea `Hoja de Universal-DB ...` de error, y existen `universal-db-0.t3x`, `universal-db-1.t3x` y `sheets.json`.
+2. **Segunda búsqueda.** Sal de la búsqueda y vuelve a buscar. PASS: no hay descarga nueva de las hojas (solo la lista de apps, como antes), los iconos salen igual y `log.txt` no añade ninguna línea de hojas.
+3. **Hoja borrada.** Borra `sdmc:/3ds/firmsync/udb/universal-db-1.t3x` (con GodMode9 o desde el PC) y busca otra vez. PASS: la hoja se descarga de nuevo (barra de progreso), el archivo reaparece y los iconos siguen saliendo.
+4. **Sin Wi-Fi.** Con las hojas ya en la SD, apaga el Wi-Fi de la consola y busca. PASS: la búsqueda falla igual que antes (no se puede bajar la lista), sin cuelgue. Con la lista ya abierta (Wi-Fi encendido y luego apagado), los iconos se quedan. Si borras una hoja y no hay red, `log.txt` dice `Hoja de Universal-DB ...: no está en la SD y no hay red utilizable; sin iconos desde aquí` y salen los cuadros de color.
+5. **Memoria.** Abre y cierra la búsqueda cinco veces y después instala una app de la lista (X o A en su pantalla). PASS: no hay `Iconos de Universal-DB: no hay memoria lineal suficiente` en `log.txt`, los iconos salen las cinco veces y la instalación termina bien (los iconos se liberan antes de instalar).
+6. **Hoja rechazada (solo si ocurre).** Si `log.txt` dice `Se rechaza la hoja de Universal-DB ... (...)` o `Iconos de Universal-DB: la hoja N no se pudo cargar`, la app sigue con cuadros de color y funciona igual: dímelo con ese `log.txt`.
