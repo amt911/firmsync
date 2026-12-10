@@ -332,6 +332,7 @@ static void test_argv0_and_mode(void)
     CHECK_EQ_INT(fs_self_pick_mode(true, 0x000400000F5D1701ull, me, ""), FS_SELF_MODE_NONE);
     CHECK_EQ_INT(fs_self_pick_mode(false, 0, me, NULL), FS_SELF_MODE_NONE);
     CHECK(strlen(fs_self_no_mode_message(FS_LANG_EN)) > 20);
+    CHECK(strlen(fs_self_no_mode_message(FS_LANG_ES)) < 36 && strlen(fs_self_no_mode_message(FS_LANG_EN)) < 36); /* fits the pill */
     CHECK(strcmp(fs_self_no_mode_message(FS_LANG_EN), fs_self_no_mode_message(FS_LANG_ES)) != 0);
 }
 

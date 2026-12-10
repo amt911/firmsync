@@ -236,8 +236,7 @@ fs_self_mode fs_self_pick_mode(bool have_title, uint64_t title_id, uint32_t self
 
 const char *fs_self_no_mode_message(fs_lang lang)
 {
-    return FS_TR(lang, "FirmSync could not tell how it was installed (not its own CIA, and no .3dsx path from the launcher)",
-                 "FirmSync no pudo saber cómo se instaló (no es su propio CIA y el lanzador no dio ruta de .3dsx)");
+    return FS_TR(lang, "no .3dsx path, not its own CIA", "sin ruta .3dsx y no es su CIA"); /* short: it goes in the footer pill */
 }
 
 static void plan_off(fs_self_plan *p, const char *why)

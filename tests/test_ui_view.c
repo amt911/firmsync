@@ -1113,13 +1113,13 @@ static void test_self_pill_and_chip(void)
     CHECK(!m.self_chip);
     v.lang = FS_LANG_ES;
     m = build(&v);
-    CHECK_EQ_STR(m.self_pill, "Autoactualización desactivada: not a .3dsx path");
+    CHECK_EQ_STR(m.self_pill, "Sin autoactualización: not a .3dsx path");
     v.self_reason = "a reason that is far too long to fit in the little pill at the bottom of the top screen";
     m = build(&v);
     CHECK(strlen(m.self_pill) < sizeof(m.self_pill) && strlen(m.self_pill) > 30);
     v.self_reason = NULL;
     m = build(&v);
-    CHECK_EQ_STR(m.self_pill, "Autoactualización desactivada");
+    CHECK_EQ_STR(m.self_pill, "Sin autoactualización");
     v.lang = FS_LANG_EN;
     m = build(&v);
     CHECK_EQ_STR(m.self_pill, "Self-update off");

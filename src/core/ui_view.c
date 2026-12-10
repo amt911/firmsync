@@ -520,9 +520,9 @@ static void fill_self(fs_ui_model *m, const fs_ui_view *v)
         break;
     case FS_UV_SELF_OFF:
         if (has(v->self_reason)) {
-            PUTF(m->self_pill, FS_TR(l, "Self-update off: %s", "Autoactualización desactivada: %s"), v->self_reason);
+            PUTF(m->self_pill, FS_TR(l, "Self-update off: %s", "Sin autoactualización: %s"), v->self_reason);
         } else {
-            PUT(m->self_pill, FS_TR(l, "Self-update off", "Autoactualización desactivada"));
+            PUT(m->self_pill, FS_TR(l, "Self-update off", "Sin autoactualización"));
         }
         break;
     case FS_UV_SELF_NONE:
