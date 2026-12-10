@@ -69,7 +69,7 @@ $(VENV)/.installed: tools/requirements-dev.txt
 # Gate: >= 80 % lines and branches over src/core/, and >= 90 % for EACH safety-critical file
 # (gcovr's --fail-under-* applies to the total of its filter, so those get one call per file).
 # Built without sanitizers and at -O0: their instrumentation adds branches gcov would count.
-COV_CRITICAL	:=	firm paths gm9_policy
+COV_CRITICAL	:=	firm paths gm9_policy ctrnand
 GCOVR_ARGS	:=	--root . --object-directory $(COV_BUILD) --exclude-unreachable-branches
 
 coverage: venv
