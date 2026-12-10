@@ -121,7 +121,9 @@ static void cn_check_one(fs_app *app, int i)
     it->cmp = fs_cn_compare(in);
     it->dec = fs_cn_decide(in);
     it->checked = true;
-    fs_log("CTRNAND %s: %s, decision %d (reason %d)", in->dest, fs_cn_cmp_label(it->cmp, FS_LANG_EN), (int)it->dec.action, (int)it->dec.reason);
+    fs_log("CTRNAND %s: %s, decision %d (reason %d)%s%s", in->dest, fs_cn_cmp_label(it->cmp, FS_LANG_EN), (int)it->dec.action,
+           (int)it->dec.reason, it->dec.action == FS_CN_REFUSED ? ": " : "",
+           it->dec.action == FS_CN_REFUSED ? fs_cn_reason_message(it->dec.reason, in->comp, FS_LANG_EN) : "");
 }
 
 void fs_app_cn_check(fs_app *app)
@@ -152,7 +154,7 @@ bool fs_app_cn_offered(const fs_app *app)
 {
     for (int i = 0; i < 2; i++) {
         const fs_cn_item *it = &app->cn[i];
-        if (it->checked && (it->dec.action == FS_CN_OFFER || it->dec.action == FS_CN_NEEDS_FORCE)) {
+        if (it->checked && fs_cn_sync_button(it->cmp)) {
             return true;
         }
     }
@@ -215,6 +217,7 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
     if (nres == 0) {
         char msg[400] = "";
         size_t len = 0;
+        bool refused = false; /* a refusal is shown as an error: the whole text, never cut to one line */
         for (int i = 0; i < 2; i++) {
             const fs_cn_item *it = &app->cn[i];
             if (!it->checked) {
@@ -222,6 +225,7 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
             }
             const char *why = it->dec.action == FS_CN_NOOP ? FS_TR(lang, "already the same as the SD", "ya es igual que la SD")
                                                             : fs_cn_reason_message(it->dec.reason, it->in.comp, lang);
+            refused = refused || it->dec.action == FS_CN_REFUSED;
             len += (size_t)snprintf(msg + len, sizeof(msg) - len, "%snand:%s: %s", len > 0 ? " " : "", it->in.dest, why);
             if (len >= sizeof(msg)) {
                 break;
@@ -231,7 +235,7 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
             snprintf(msg, sizeof(msg), "%s", FS_TR(lang, "CTRNAND sync is off in config.ini.", "La copia a CTRNAND está desactivada en config.ini."));
         }
         fs_log("CTRNAND sync: nothing to do: %s", msg);
-        fs_app_notice(app, false, msg);
+        fs_app_notice(app, refused, msg);
         return;
     }
 
