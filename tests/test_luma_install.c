@@ -1,0 +1,486 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "core/luma_install.h"
+#include "firm_builder.h"
+
+#define FIRM_CAP 0x80000
+static uint8_t firm_new[FIRM_CAP], firm_other[FIRM_CAP];
+static size_t len_new, len_other;
+static uint8_t tdsx[300], pem_ok[200];
+static const char CERT[] = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ==\n-----END CERTIFICATE-----\n";
+#define CERT_LEN (sizeof(CERT) - 1)
+
+static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i)); }
+
+/* A synthetic Luma boot.firm that carries "Luma3DS vX" (section 0 starts with the text), changed by `variant`. */
+static size_t make_firm(uint8_t *buf, const char *version, uint8_t variant)
+{
+    size_t n = fb_luma_v13_5(buf, FIRM_CAP);
+    uint32_t off = fb_get32(buf, FB_SEC_OFFSET(0));
+    char text[40];
+    snprintf(text, sizeof(text), "Luma3DS v%s ", version);
+    memcpy(buf + off, text, strlen(text));
+    buf[off + 100] = variant;
+    fb_rehash(buf, 0);
+    return n;
+}
+
+static void make_support(void)
+{
+    memset(tdsx, 0, sizeof(tdsx));
+    memcpy(tdsx, "3DSX", 4);
+    put16(tdsx + 4, 0x2C);
+    put16(tdsx + 6, 8);
+    put32(tdsx + 0x10, 100);
+    put32(tdsx + 0x14, 40);
+    put32(tdsx + 0x18, 60);
+    put32(tdsx + 0x1C, 20);
+    memcpy(pem_ok, CERT, CERT_LEN);
+}
+
+static fs_ready_marker marker;
+
+static fs_luma_file_in file_in(const uint8_t *data, size_t len, const char *dest)
+{
+    fs_luma_file_in f;
+    memset(&f, 0, sizeof(f));
+    f.wanted = true;
+    f.data = data;
+    f.len = len;
+    snprintf(f.dest, sizeof(f.dest), "%s", dest);
+    return f;
+}
+
+static void sha_of(const uint8_t *d, size_t n, uint8_t out[32]) { fs_sha256(d, n, out); }
+
+static void mk_marker(const char *tag, const uint8_t *firm, size_t flen)
+{
+    uint8_t h[32];
+    fs_marker_init(&marker, "luma", tag);
+    sha_of(firm, flen, h);
+    fs_marker_add(&marker, "boot.firm", h);
+    sha_of(tdsx, 248, h);
+    fs_marker_add(&marker, "boot.3dsx", h);
+    sha_of(pem_ok, CERT_LEN, h);
+    fs_marker_add(&marker, "config/ssl/cacert.pem", h);
+}
+
+/* A baseline input: all three wanted, nothing on the SD, running 13.4, release v13.5. */
+static fs_luma_input base(void)
+{
+    fs_luma_input in;
+    memset(&in, 0, sizeof(in));
+    mk_marker("v13.5", firm_new, len_new);
+    in.marker = &marker;
+    in.tag = "v13.5";
+    in.files[FS_LUMA_FILE_3DSX] = file_in(tdsx, 248, "sdmc:/boot.3dsx");
+    in.files[FS_LUMA_FILE_CACERT] = file_in(pem_ok, CERT_LEN, "sdmc:/config/ssl/cacert.pem");
+    in.files[FS_LUMA_FILE_FIRM] = file_in(firm_new, len_new, "sdmc:/boot.firm");
+    in.have_running = true;
+    in.running = (fs_version_t){13, 4, 0, 2};
+    return in;
+}
+
+static void sd_has(fs_luma_input *in, fs_luma_file f, const uint8_t *data, size_t n)
+{
+    in->files[f].sd_exists = true;
+    sha_of(data, n, in->files[f].sd_sha256);
+}
+
+static void sd_luma(fs_luma_input *in, const char *ver, const uint8_t *data, size_t n)
+{
+    sd_has(in, FS_LUMA_FILE_FIRM, data, n);
+    in->sd_firm_is_luma = true;
+    fs_version_parse(ver, &in->sd_firm_version);
+}
+
+static void test_fresh_install(void)
+{
+    fs_luma_input in = base();
+    fs_luma_plan p;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    CHECK_EQ_INT(p.n, 3);
+    /* support files first, boot.firm last */
+    CHECK_EQ_INT(p.steps[0].file, FS_LUMA_FILE_3DSX);
+    CHECK_EQ_INT(p.steps[1].file, FS_LUMA_FILE_CACERT);
+    CHECK_EQ_INT(p.steps[2].file, FS_LUMA_FILE_FIRM);
+    CHECK_EQ_STR(p.steps[2].dest, "sdmc:/boot.firm");
+    CHECK_EQ_INT(p.steps[2].kind, FS_KIND_FIRM);
+    CHECK_EQ_INT(p.steps[0].kind, FS_KIND_3DSX);
+    CHECK_EQ_INT(p.steps[1].kind, FS_KIND_PEM);
+    CHECK_EQ_INT(fs_luma_plan_writes(&p), 3);
+    CHECK(p.sd_firm_missing);
+    CHECK_EQ_INT(p.ask, FS_LUMA_ASK_NONE); /* 13.5 over the running 13.4 */
+    CHECK(p.have_new && p.new_version.major == 13 && p.new_version.minor == 5);
+    CHECK(p.have_base && p.base_version.minor == 4);
+    uint8_t h[32];
+    sha_of(firm_new, len_new, h);
+    CHECK_EQ_MEM(p.steps[2].new_sha256, h, 32);
+    CHECK(!p.not_luma_forced);
+}
+
+static void test_wanted_flags(void)
+{
+    fs_luma_input in = base();
+    in.files[FS_LUMA_FILE_3DSX].wanted = false;
+    in.files[FS_LUMA_FILE_CACERT].wanted = false;
+    fs_luma_plan p;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    CHECK_EQ_INT(p.n, 1);
+    CHECK_EQ_INT(p.steps[0].file, FS_LUMA_FILE_FIRM);
+    /* a file that is not wanted is not even looked at (no data needed, even a bad one) */
+    in.files[FS_LUMA_FILE_3DSX].data = NULL;
+    in.files[FS_LUMA_FILE_CACERT].data = (const uint8_t *)"junk";
+    in.files[FS_LUMA_FILE_CACERT].len = 4;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    /* boot.firm is wanted whatever the flag says */
+    in.files[FS_LUMA_FILE_FIRM].wanted = false;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.n, 1);
+}
+
+static void test_skip_identical_and_nothing(void)
+{
+    fs_luma_input in = base();
+    fs_luma_plan p;
+    sd_has(&in, FS_LUMA_FILE_3DSX, tdsx, 248);
+    sd_luma(&in, "13.4", firm_other, len_other);
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    CHECK(!p.steps[0].write); /* identical boot.3dsx is skipped */
+    CHECK(p.steps[0].old_exists);
+    CHECK(p.steps[1].write);
+    CHECK(p.steps[2].write);
+    CHECK(p.steps[2].old_exists);
+    CHECK_EQ_INT(fs_luma_plan_writes(&p), 2);
+    CHECK(!p.sd_firm_missing);
+    /* a different cacert on the SD is replaced */
+    sd_has(&in, FS_LUMA_FILE_CACERT, firm_other, 64);
+    fs_luma_plan_build(&in, &p);
+    CHECK(p.steps[1].write && p.steps[1].old_exists);
+    /* the SD boot.firm already the release's: not offered, whatever the rest says */
+    in = base();
+    sd_luma(&in, "13.5", firm_new, len_new);
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_NOTHING);
+    CHECK(!p.steps[2].write);
+}
+
+static void test_marker_rules(void)
+{
+    fs_luma_input in = base();
+    fs_luma_plan p;
+    in.marker = NULL;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_NO_MARKER);
+    CHECK_EQ_INT(p.n, 0);
+    in = base();
+    in.tag = "v13.6"; /* the download in tmp/ is for another release */
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_MARKER_TAG);
+    in = base();
+    in.tag = NULL;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_MARKER_TAG);
+    in = base();
+    strcpy(marker.component, "gm9");
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_MARKER_TAG);
+    /* a wanted file the marker does not list */
+    in = base();
+    marker.nfiles--; /* drops cacert (the last one added) */
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_MISSING);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_CACERT);
+    /* the file is not in tmp/ any more */
+    in = base();
+    in.files[FS_LUMA_FILE_FIRM].data = NULL;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_MISSING);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_FIRM);
+    /* a file changed after it was validated: one bit anywhere */
+    static uint8_t changed[FIRM_CAP];
+    memcpy(changed, firm_new, len_new);
+    changed[len_new - 1] ^= 1;
+    in = base();
+    in.files[FS_LUMA_FILE_FIRM].data = changed;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_TAMPERED);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_FIRM);
+    CHECK_EQ_INT(p.n, 0);
+    in = base();
+    uint8_t t2[300];
+    memcpy(t2, tdsx, sizeof(t2));
+    t2[100] ^= 1;
+    in.files[FS_LUMA_FILE_3DSX].data = t2;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_TAMPERED);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_3DSX);
+    in = base();
+    in.files[FS_LUMA_FILE_CACERT].len -= 1;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_TAMPERED); /* a shorter file hashes differently */
+}
+
+/* Each content check on its own: the marker is made to agree with the bad file so only the check can refuse it. */
+static void test_content_checks(void)
+{
+    fs_luma_plan p;
+    /* FIRM: bad magic, bad section hash, boot9strap */
+    static uint8_t bad[FIRM_CAP];
+    memcpy(bad, firm_new, len_new);
+    bad[0] = 'X';
+    fs_luma_input in = base();
+    mk_marker("v13.5", bad, len_new);
+    in.files[FS_LUMA_FILE_FIRM].data = bad;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_INVALID);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_FIRM);
+    CHECK_EQ_INT(p.firm_result, FS_FIRM_ERR_MAGIC);
+    memcpy(bad, firm_new, len_new);
+    bad[fb_get32(bad, FB_SEC_OFFSET(1)) + 3] ^= 0xFF; /* section data no longer matches its hash */
+    in = base();
+    mk_marker("v13.5", bad, len_new);
+    in.files[FS_LUMA_FILE_FIRM].data = bad;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_INVALID);
+    CHECK_EQ_INT(p.firm_result, FS_FIRM_ERR_SECTION_HASH);
+    memcpy(bad, firm_new, len_new);
+    memcpy(bad + 0x3D, "B9S", 3);
+    in = base();
+    mk_marker("v13.5", bad, len_new);
+    in.files[FS_LUMA_FILE_FIRM].data = bad;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_INVALID);
+    CHECK_EQ_INT(p.firm_result, FS_FIRM_ERR_BOOT9STRAP);
+    /* 3DSX: bad magic */
+    uint8_t t3[300];
+    memcpy(t3, tdsx, sizeof(t3));
+    t3[0] = 'Y';
+    in = base();
+    in.files[FS_LUMA_FILE_3DSX].data = t3;
+    mk_marker("v13.5", firm_new, len_new);
+    {
+        uint8_t h[32];
+        sha_of(t3, 248, h);
+        memcpy(marker.files[1].sha256, h, 32); /* boot.3dsx is the second one added */
+    }
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_INVALID);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_3DSX);
+    /* PEM without a certificate */
+    in = base();
+    const uint8_t junk[] = "no certificates here\n";
+    in.files[FS_LUMA_FILE_CACERT].data = junk;
+    in.files[FS_LUMA_FILE_CACERT].len = sizeof(junk) - 1;
+    {
+        uint8_t h[32];
+        sha_of(junk, sizeof(junk) - 1, h);
+        memcpy(marker.files[2].sha256, h, 32);
+    }
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_INVALID);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_CACERT);
+    /* a valid FIRM that does not say it is Luma */
+    static uint8_t notluma[FIRM_CAP];
+    memcpy(notluma, firm_new, len_new);
+    uint32_t off = fb_get32(notluma, FB_SEC_OFFSET(0));
+    memcpy(notluma + off, "Luma3DX", 7);
+    fb_rehash(notluma, 0);
+    in = base();
+    mk_marker("v13.5", notluma, len_new);
+    in.files[FS_LUMA_FILE_FIRM].data = notluma;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_NEW_NOT_LUMA);
+}
+
+static void test_destinations(void)
+{
+    fs_luma_plan p;
+    fs_luma_input in = base();
+    strcpy(in.files[FS_LUMA_FILE_FIRM].dest, "/boot.firm"); /* CTRNAND-looking path: never planned */
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_BAD_DEST);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_FIRM);
+    in = base();
+    strcpy(in.files[FS_LUMA_FILE_3DSX].dest, "sdmc:/a/../boot.3dsx");
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_BAD_DEST);
+    CHECK_EQ_INT(p.bad_file, FS_LUMA_FILE_3DSX);
+    in = base();
+    strcpy(in.files[FS_LUMA_FILE_CACERT].dest, "nand:/rw/luma/x.pem");
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_BAD_DEST);
+    /* two files, one destination (compared without case, as FAT does) */
+    in = base();
+    strcpy(in.files[FS_LUMA_FILE_FIRM].dest, "sdmc:/BOOT.3DSX");
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_ERR_BAD_DEST);
+    /* but a not-wanted file's destination is ignored */
+    in = base();
+    in.files[FS_LUMA_FILE_3DSX].wanted = false;
+    strcpy(in.files[FS_LUMA_FILE_3DSX].dest, "garbage");
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    /* custom valid paths are used as they are */
+    in = base();
+    strcpy(in.files[FS_LUMA_FILE_FIRM].dest, "sdmc:/luma/alt.firm");
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_STR(p.steps[2].dest, "sdmc:/luma/alt.firm");
+}
+
+static void test_not_luma(void)
+{
+    fs_luma_plan p;
+    fs_luma_input in = base();
+    sd_has(&in, FS_LUMA_FILE_FIRM, firm_other, len_other); /* a boot.firm that is not Luma */
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_NOT_LUMA);
+    CHECK(!p.not_luma_forced);
+    in.force_not_luma = true;
+    fs_luma_plan_build(&in, &p);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+    CHECK(p.not_luma_forced);
+    CHECK(!p.sd_firm_missing);
+    CHECK_EQ_INT(fs_luma_plan_writes(&p), 3);
+    /* forcing changes nothing when the SD file is Luma, or absent */
+    in = base();
+    in.force_not_luma = true;
+    fs_luma_plan_build(&in, &p);
+    CHECK(!p.not_luma_forced);
+    in = base();
+    sd_luma(&in, "13.4", firm_other, len_other);
+    in.force_not_luma = true;
+    fs_luma_plan_build(&in, &p);
+    CHECK(!p.not_luma_forced);
+}
+
+static void expect_ask(const char *tag, const char *sd_ver, const char *running, fs_luma_ask want, const char *what)
+{
+    fs_luma_input in = base();
+    mk_marker(tag, firm_new, len_new);
+    in.tag = tag;
+    in.have_running = running != NULL;
+    if (running != NULL) {
+        fs_version_parse(running, &in.running);
+    }
+    if (sd_ver != NULL) {
+        sd_luma(&in, sd_ver, firm_other, len_other);
+    }
+    fs_luma_plan p;
+    fs_luma_plan_build(&in, &p);
+    if (p.verdict != FS_LUMA_OK || (int)p.ask != (int)want) {
+        fprintf(stderr, "  %s: verdict %d ask %d (wanted %d)\n", what, p.verdict, p.ask, want);
+        CHECK(false);
+    } else {
+        CHECK(true);
+    }
+}
+
+static void test_version_rules(void)
+{
+    /* the file says 13.5; tags are compared as versions */
+    expect_ask("v13.5", "13.4", "13.4", FS_LUMA_ASK_NONE, "newer than SD");
+    expect_ask("v13.5", "13.4.1", "13.4.1", FS_LUMA_ASK_NONE, "newer patch");
+    expect_ask("v14.0", "13.5", "13.5", FS_LUMA_ASK_NONE, "newer major");
+    expect_ask("v13.5", "13.5", "13.5", FS_LUMA_ASK_SAME_VERSION, "same, different bytes");
+    expect_ask("v13.5.0", "13.5", "13.5", FS_LUMA_ASK_SAME_VERSION, "13.5.0 == 13.5");
+    expect_ask("v13.4", "13.5", "13.5", FS_LUMA_ASK_OLDER_THAN_SD, "older than SD");
+    expect_ask("v13.5", "13.6", "13.4", FS_LUMA_ASK_OLDER_THAN_SD, "older than SD, newer than running");
+    /* newer than the SD but older than what runs (SD was rolled back) */
+    expect_ask("v13.5", "13.4", "13.6", FS_LUMA_ASK_OLDER_THAN_RUNNING, "older than running");
+    /* a tag that does not parse: asked, whatever the versions */
+    expect_ask("nightly", "13.4", "13.4", FS_LUMA_ASK_TAG_UNPARSED, "tag not a version");
+    expect_ask("v13.5-rc1", "13.4", "13.4", FS_LUMA_ASK_TAG_UNPARSED, "rc tag");
+}
+
+static void test_no_sd_firm(void)
+{
+    /* no SD boot.firm: compared with what runs; none known: a fresh install needs no question */
+    expect_ask("v13.5", NULL, "13.4", FS_LUMA_ASK_NONE, "newer than running, no SD file");
+    expect_ask("v13.5", NULL, "13.5", FS_LUMA_ASK_SAME_VERSION, "same as running, no SD file");
+    expect_ask("v13.4", NULL, "13.5", FS_LUMA_ASK_OLDER_THAN_SD, "older than running, no SD file");
+    expect_ask("v13.5", NULL, NULL, FS_LUMA_ASK_NONE, "no SD file and not running Luma");
+    fs_luma_input in = base();
+    fs_luma_plan p;
+    fs_luma_plan_build(&in, &p);
+    CHECK(p.sd_firm_missing);
+    CHECK_EQ_INT(p.verdict, FS_LUMA_OK);
+}
+
+static void test_state_record(void)
+{
+    fs_luma_input in = base();
+    fs_luma_plan p;
+    sd_has(&in, FS_LUMA_FILE_3DSX, tdsx, 248);
+    fs_luma_plan_build(&in, &p);
+    fs_state_t st;
+    fs_state_init(&st);
+    CHECK(fs_luma_record_state(&st, "v13.5", &p));
+    CHECK_EQ_STR(st.luma.tag, "v13.5");
+    CHECK_EQ_INT(st.luma.nfiles, 3); /* the skipped, identical file is recorded too */
+    CHECK_EQ_STR(st.luma.files[0].path, "sdmc:/boot.3dsx");
+    CHECK_EQ_STR(st.luma.files[2].path, "sdmc:/boot.firm");
+    CHECK_EQ_MEM(st.luma.files[2].sha256, p.steps[2].new_sha256, 32);
+    /* it loads back */
+    char *json = fs_state_serialize(&st);
+    fs_state_t back;
+    char err[100];
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_STR(back.luma.tag, "v13.5");
+    free(json);
+    /* refusals leave the state alone */
+    fs_state_t keep = st;
+    CHECK(!fs_luma_record_state(&st, "a-tag-that-is-far-too-long-to-be-stored-in-state", &p));
+    CHECK(!fs_luma_record_state(&st, NULL, &p));
+    fs_luma_plan empty;
+    memset(&empty, 0, sizeof(empty));
+    CHECK(!fs_luma_record_state(&st, "v1", &empty));
+    fs_luma_plan badp = p;
+    strcpy(badp.steps[0].dest, "/boot.3dsx");
+    CHECK(!fs_luma_record_state(&st, "v13.5", &badp));
+    CHECK(memcmp(&st, &keep, sizeof(st)) == 0);
+}
+
+static void test_messages(void)
+{
+    for (int v = 1; v <= FS_LUMA_NOT_LUMA; v++) {
+        CHECK(strlen(fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_EN)) > 20);
+        CHECK(strcmp(fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_EN), fs_luma_verdict_message((fs_luma_verdict)v, FS_LANG_ES)) != 0);
+    }
+    CHECK_EQ_STR(fs_luma_verdict_message(FS_LUMA_OK, FS_LANG_EN), "");
+    for (int a = 1; a <= FS_LUMA_ASK_OLDER_THAN_RUNNING; a++) {
+        CHECK(strlen(fs_luma_ask_message((fs_luma_ask)a, FS_LANG_EN)) > 20);
+        CHECK(strcmp(fs_luma_ask_message((fs_luma_ask)a, FS_LANG_EN), fs_luma_ask_message((fs_luma_ask)a, FS_LANG_ES)) != 0);
+    }
+    CHECK_EQ_STR(fs_luma_ask_message(FS_LUMA_ASK_NONE, FS_LANG_EN), "");
+    CHECK_EQ_STR(fs_luma_file_rel(FS_LUMA_FILE_FIRM), "boot.firm");
+    CHECK_EQ_STR(fs_luma_file_rel(FS_LUMA_FILE_3DSX), "boot.3dsx");
+    CHECK_EQ_STR(fs_luma_file_rel(FS_LUMA_FILE_CACERT), "config/ssl/cacert.pem");
+}
+
+int main(void)
+{
+    len_new = make_firm(firm_new, "13.5", 1);
+    len_other = fb_luma_v13_5(firm_other, FIRM_CAP); /* valid FIRM with no Luma3DS text: "another FIRM" */
+    make_support();
+    test_fresh_install();
+    test_wanted_flags();
+    test_skip_identical_and_nothing();
+    test_marker_rules();
+    test_content_checks();
+    test_destinations();
+    test_not_luma();
+    test_version_rules();
+    test_no_sd_firm();
+    test_state_record();
+    test_messages();
+    return CHECK_DONE();
+}
