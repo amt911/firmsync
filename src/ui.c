@@ -655,21 +655,30 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
     v.nlines = nlines;
     v.nrows = 0;
     if (nlines > 0) {
+        static const char *oom[1];
+        const char **src;
         store = malloc((size_t)nlines * LOG_LINE_BUF);
         clean = malloc((size_t)nlines * sizeof(*clean));
-        if (store == NULL || clean == NULL) {
+        if (store == NULL || clean == NULL) { /* never a silent no-op: one row says why and where the log is */
             free(store);
             free(clean);
-            return;
-        }
-        for (int i = 0; i < nlines; i++) {
-            fs_ui_sanitize(lines[i], store + (size_t)i * LOG_LINE_BUF, LOG_LINE_BUF);
-            clean[i] = store + (size_t)i * LOG_LINE_BUF;
+            store = NULL;
+            clean = NULL;
+            oom[0] = fs_ui_text(m->lang, FS_STR_LOG_NO_MEMORY);
+            src = oom;
+            nlines = 1;
+            v.nlines = 1;
+        } else {
+            for (int i = 0; i < nlines; i++) {
+                fs_ui_sanitize(lines[i], store + (size_t)i * LOG_LINE_BUF, LOG_LINE_BUF);
+                clean[i] = store + (size_t)i * LOG_LINE_BUF;
+            }
+            src = clean;
         }
         log_measure_ctx mc = {ui};
         fs_wrap_cfg cfg = {LOG_ROW_W, LOG_INDENT, log_measure, &mc};
-        v.lines = clean;
-        v.nrows = fs_wrap_lines(clean, nlines, &cfg, v.rows);
+        v.lines = src;
+        v.nrows = fs_wrap_lines(src, nlines, &cfg, v.rows);
     }
     int max_first = v.nrows > LOG_VISIBLE ? v.nrows - LOG_VISIBLE : 0;
     float pos = (float)max_first; /* newest rows in view */
