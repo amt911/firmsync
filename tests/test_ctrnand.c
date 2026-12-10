@@ -189,6 +189,23 @@ static void test_compare(void)
     }
 }
 
+/* Y on the Firmware page: lit whenever CTRNAND is out of step with the SD, even when the copy is refused, so pressing it can
+ * say why (the user saw "differs" on a real console with Y grey and no reason, 2026-12-10). Never lit when there is nothing to
+ * sync or nothing on the SD. */
+static void test_sync_button(void)
+{
+    CHECK(fs_cn_sync_button(FS_CN_DIFFERS));
+    CHECK(fs_cn_sync_button(FS_CN_MISSING));
+    CHECK(fs_cn_sync_button(FS_CN_UNREADABLE));
+    CHECK(!fs_cn_sync_button(FS_CN_SAME));
+    CHECK(!fs_cn_sync_button(FS_CN_NO_SD));
+    /* the real console case: GodMode9 differs, the copy is refused (here: battery), Y is still lit */
+    fs_cn_input in = base();
+    in.batt = (fs_cn_battery){.percent = 5, .band = 1, .charging_known = true, .charger = false};
+    CHECK_EQ_INT(fs_cn_decide(&in).action, FS_CN_REFUSED);
+    CHECK(fs_cn_sync_button(fs_cn_compare(&in)));
+}
+
 /* ---- decision: one test per rule ---- */
 
 static void test_offer_and_noop(void)
@@ -777,6 +794,7 @@ int main(void)
     test_parent_dir();
     test_read_class();
     test_compare();
+    test_sync_button();
     test_offer_and_noop();
     test_read_only_first();
     test_luma_not_detected();

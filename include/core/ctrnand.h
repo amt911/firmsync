@@ -142,6 +142,12 @@ typedef struct {
 
 fs_cn_decision fs_cn_decide(const fs_cn_input *in);
 
+/* Whether Y ("Sync SD to CTRNAND") is lit for one file: whenever CTRNAND differs from the SD, is missing or could not be read,
+ * also when fs_cn_decide refuses the copy, so that pressing Y says why instead of a grey button with no reason. (An offer or a
+ * force is only ever decided for DIFFERS or MISSING.) Never for a file that is already the same or has nothing on the SD.
+ * Lighting Y writes nothing: the sync reads and decides again before asking. */
+bool fs_cn_sync_button(fs_cn_cmp cmp);
+
 /* The battery rule alone (percent; else the PTM band when its lower bound, 0/1/6/11/31/61 %, is at least min_percent and the
  * band is 4 or 5; the charger exempts both, only when its state was read): below min and no charger -> refused. Unknown readings -> refused. */
 fs_cn_reason fs_cn_battery_check(const fs_cn_battery *b, int min_percent);

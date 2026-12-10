@@ -196,6 +196,11 @@ fs_cn_decision fs_cn_decide(const fs_cn_input *in)
     return d;
 }
 
+bool fs_cn_sync_button(fs_cn_cmp cmp)
+{
+    return cmp == FS_CN_DIFFERS || cmp == FS_CN_MISSING || cmp == FS_CN_UNREADABLE;
+}
+
 fs_cn_recheck_result fs_cn_recheck(const fs_cn_input *planned, const fs_cn_input *now, bool forced)
 {
     fs_cn_decision dp = fs_cn_decide(planned);

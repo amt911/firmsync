@@ -35,6 +35,19 @@ ROWS = [
     # --- compare ---
     ("cmp-unreadable", "a failed read is never 'same' or 'missing'", "src/core/ctrnand.c",
      "    case FS_CN_READ_FAILED:\n        return FS_CN_UNREADABLE;\n", "    case FS_CN_READ_FAILED:\n        return FS_CN_MISSING;\n", "test-ctrnand"),
+    # --- Y button (core/ctrnand.c fs_cn_sync_button) ---
+    ("ybtn-differs", "Y lit (to explain) when CTRNAND differs and the copy is refused", "src/core/ctrnand.c",
+     "return cmp == FS_CN_DIFFERS || cmp == FS_CN_MISSING || cmp == FS_CN_UNREADABLE;",
+     "return cmp == FS_CN_MISSING || cmp == FS_CN_UNREADABLE;", "test-ctrnand"),
+    ("ybtn-missing", "Y lit (to explain) when the CTRNAND file is missing and the copy is refused", "src/core/ctrnand.c",
+     "return cmp == FS_CN_DIFFERS || cmp == FS_CN_MISSING || cmp == FS_CN_UNREADABLE;",
+     "return cmp == FS_CN_DIFFERS || cmp == FS_CN_UNREADABLE;", "test-ctrnand"),
+    ("ybtn-unreadable", "Y lit (to explain) when CTRNAND could not be read", "src/core/ctrnand.c",
+     "return cmp == FS_CN_DIFFERS || cmp == FS_CN_MISSING || cmp == FS_CN_UNREADABLE;",
+     "return cmp == FS_CN_DIFFERS || cmp == FS_CN_MISSING;", "test-ctrnand"),
+    ("ybtn-not-same", "Y dark when CTRNAND is already the same / no SD file", "src/core/ctrnand.c",
+     "return cmp == FS_CN_DIFFERS || cmp == FS_CN_MISSING || cmp == FS_CN_UNREADABLE;",
+     "return cmp != FS_CN_SAME;", "test-ctrnand"),
     # --- decision ---
     ("dec-disabled", "config switch off -> refused", "src/core/ctrnand.c", "if (!in->sync_enabled) {", "if (false) {", "test-ctrnand"),
     ("dec-no-sd", "no SD file -> refused", "src/core/ctrnand.c", "if (!in->sd.present) {\n        REFUSE", "if (false) {\n        REFUSE", "test-ctrnand"),
