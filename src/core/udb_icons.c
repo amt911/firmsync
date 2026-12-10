@@ -51,24 +51,33 @@ static bool whole(const cJSON *item, double max, double *out)
     return true;
 }
 
-static cJSON *parse(const char *json, size_t len, char *err, size_t errlen)
+static cJSON *parse(fs_lang lang, const char *json, size_t len, char *err, size_t errlen)
 {
     if (json == NULL) {
-        fail(err, errlen, "no data");
+        fail(err, errlen, FS_TR(lang, "no data", "sin datos"));
         return NULL;
     }
-    cJSON *root = cJSON_ParseWithLength(json, len);
+    const char *end = NULL;
+    cJSON *root = cJSON_ParseWithLengthOpts(json, len, &end, 0);
+    /* the whole input must be one value: only white space may follow it */
+    while (root != NULL && end != NULL && end < json + len && (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')) {
+        end++;
+    }
+    if (root != NULL && end != json + len) {
+        cJSON_Delete(root);
+        root = NULL;
+    }
     if (root == NULL || !cJSON_IsObject(root)) {
         cJSON_Delete(root);
-        fail(err, errlen, "not a JSON object");
+        fail(err, errlen, FS_TR(lang, "not a JSON object", "no es un objeto JSON"));
         return NULL;
     }
     return root;
 }
 
-bool fs_udb_info_parse(const char *json, size_t len, fs_udb_info *out, char *err, size_t errlen)
+bool fs_udb_info_parse(fs_lang lang, const char *json, size_t len, fs_udb_info *out, char *err, size_t errlen)
 {
-    cJSON *root = parse(json, len, err, errlen);
+    cJSON *root = parse(lang, json, len, err, errlen);
     if (root == NULL) {
         return false;
     }
@@ -79,24 +88,24 @@ bool fs_udb_info_parse(const char *json, size_t len, fs_udb_info *out, char *err
     const cJSON *urls = cJSON_GetObjectItemCaseSensitive(root, "sheetURL");
     double r;
     if (!whole(rev, 2147483647.0, &r)) {
-        fail(err, errlen, "revision is missing or not a whole number");
+        fail(err, errlen, FS_TR(lang, "revision is missing or not a whole number", "revision falta o no es un número entero"));
     } else if (!cJSON_IsArray(urls)) {
-        fail(err, errlen, "sheetURL is missing or not an array");
+        fail(err, errlen, FS_TR(lang, "sheetURL is missing or not an array", "sheetURL falta o no es una lista"));
     } else {
         info.revision = (long)r;
         ok = true;
         for (const cJSON *u = urls->child; ok && u != NULL; u = u->next) {
             if (info.n == FS_UDB_SHEETS_MAX) {
-                ok = fail(err, errlen, "more sheets than allowed");
+                ok = fail(err, errlen, FS_TR(lang, "more sheets than allowed", "más hojas de las permitidas"));
             } else if (!cJSON_IsString(u) || strncmp(u->valuestring, URL_PREFIX, strlen(URL_PREFIX)) != 0) {
-                ok = fail(err, errlen, "a sheet URL is not under https://db.universal-team.net/unistore/");
+                ok = fail(err, errlen, FS_TR(lang, "a sheet URL is not under https://db.universal-team.net/unistore/", "una URL de hoja no está bajo https://db.universal-team.net/unistore/"));
             } else if (!name_ok(u->valuestring + strlen(URL_PREFIX))) {
-                ok = fail(err, errlen, "a sheet file name is not allowed");
+                ok = fail(err, errlen, FS_TR(lang, "a sheet file name is not allowed", "el nombre de archivo de una hoja no está permitido"));
             } else {
                 const char *name = u->valuestring + strlen(URL_PREFIX);
                 for (int i = 0; ok && i < info.n; i++) {
                     if (strcmp(info.sheets[i].name, name) == 0) {
-                        ok = fail(err, errlen, "a sheet is listed twice");
+                        ok = fail(err, errlen, FS_TR(lang, "a sheet is listed twice", "una hoja aparece dos veces"));
                     }
                 }
                 if (ok) {
@@ -105,7 +114,7 @@ bool fs_udb_info_parse(const char *json, size_t len, fs_udb_info *out, char *err
             }
         }
         if (ok && info.n == 0) {
-            ok = fail(err, errlen, "sheetURL is empty");
+            ok = fail(err, errlen, FS_TR(lang, "sheetURL is empty", "sheetURL está vacío"));
         }
     }
     cJSON_Delete(root);
@@ -115,10 +124,10 @@ bool fs_udb_info_parse(const char *json, size_t len, fs_udb_info *out, char *err
     return ok;
 }
 
-static bool read_sheet(const cJSON *obj, fs_udb_sheets_rec *r, char *err, size_t errlen)
+static bool read_sheet(fs_lang lang, const cJSON *obj, fs_udb_sheets_rec *r, char *err, size_t errlen)
 {
     if (!cJSON_IsObject(obj)) {
-        return fail(err, errlen, "a sheets entry is not an object");
+        return fail(err, errlen, FS_TR(lang, "a sheets entry is not an object", "una entrada de sheets no es un objeto"));
     }
     bool seen_name = false, seen_hash = false, seen_size = false;
     int i = r->n;
@@ -127,40 +136,40 @@ static bool read_sheet(const cJSON *obj, fs_udb_sheets_rec *r, char *err, size_t
         if (strcmp(key, "name") == 0 && !seen_name) {
             seen_name = true;
             if (!cJSON_IsString(item) || !name_ok(item->valuestring)) {
-                return fail(err, errlen, "a sheet name is not allowed");
+                return fail(err, errlen, FS_TR(lang, "a sheet name is not allowed", "el nombre de una hoja no está permitido"));
             }
             strcpy(r->sheets[i].name, item->valuestring); /* fits: name_ok bounds it */
         } else if (strcmp(key, "sha256") == 0 && !seen_hash) {
             seen_hash = true;
             if (!cJSON_IsString(item) || !fs_sha256_from_hex(item->valuestring, r->sheets[i].sha256)) {
-                return fail(err, errlen, "a sheet has no valid SHA-256");
+                return fail(err, errlen, FS_TR(lang, "a sheet has no valid SHA-256", "una hoja no tiene un SHA-256 válido"));
             }
         } else if (strcmp(key, "size") == 0 && !seen_size) {
             seen_size = true;
             double v;
             if (!whole(item, (double)FS_UDB_SHEET_BYTES_MAX, &v)) {
-                return fail(err, errlen, "a sheet size is not a whole number up to 4 MiB");
+                return fail(err, errlen, FS_TR(lang, "a sheet size is not a whole number up to 4 MiB", "el tamaño de una hoja no es un entero de hasta 4 MiB"));
             }
             r->sheets[i].size = (uint32_t)v;
         } else {
-            return fail(err, errlen, "a sheets entry has an unknown or repeated key");
+            return fail(err, errlen, FS_TR(lang, "a sheets entry has an unknown or repeated key", "una entrada de sheets tiene una clave desconocida o repetida"));
         }
     }
     if (!seen_name || !seen_hash || !seen_size) {
-        return fail(err, errlen, "a sheets entry is missing name, sha256 or size");
+        return fail(err, errlen, FS_TR(lang, "a sheets entry is missing name, sha256 or size", "a una entrada de sheets le falta name, sha256 o size"));
     }
     for (int j = 0; j < i; j++) {
         if (strcmp(r->sheets[j].name, r->sheets[i].name) == 0) {
-            return fail(err, errlen, "a sheet is listed twice");
+            return fail(err, errlen, FS_TR(lang, "a sheet is listed twice", "una hoja aparece dos veces"));
         }
     }
     r->n++;
     return true;
 }
 
-bool fs_udb_sheets_read(const char *json, size_t len, fs_udb_sheets_rec *out, char *err, size_t errlen)
+bool fs_udb_sheets_read(fs_lang lang, const char *json, size_t len, fs_udb_sheets_rec *out, char *err, size_t errlen)
 {
-    cJSON *root = parse(json, len, err, errlen);
+    cJSON *root = parse(lang, json, len, err, errlen);
     if (root == NULL) {
         return false;
     }
@@ -174,29 +183,29 @@ bool fs_udb_sheets_read(const char *json, size_t len, fs_udb_sheets_rec *out, ch
             seen_rev = true;
             double v;
             if (!whole(item, 2147483647.0, &v)) {
-                ok = fail(err, errlen, "revision is not a whole number");
+                ok = fail(err, errlen, FS_TR(lang, "revision is not a whole number", "revision no es un número entero"));
             } else {
                 rec.revision = (long)v;
             }
         } else if (strcmp(key, "sheets") == 0 && !seen_sheets) {
             seen_sheets = true;
             if (!cJSON_IsArray(item)) {
-                ok = fail(err, errlen, "sheets is not an array");
+                ok = fail(err, errlen, FS_TR(lang, "sheets is not an array", "sheets no es una lista"));
                 continue;
             }
             for (const cJSON *s = item->child; ok && s != NULL; s = s->next) {
                 if (rec.n == FS_UDB_SHEETS_MAX) {
-                    ok = fail(err, errlen, "more sheets than allowed");
+                    ok = fail(err, errlen, FS_TR(lang, "more sheets than allowed", "más hojas de las permitidas"));
                 } else {
-                    ok = read_sheet(s, &rec, err, errlen);
+                    ok = read_sheet(lang, s, &rec, err, errlen);
                 }
             }
         } else {
-            ok = fail(err, errlen, "unknown or repeated key");
+            ok = fail(err, errlen, FS_TR(lang, "unknown or repeated key", "clave desconocida o repetida"));
         }
     }
     if (ok && (!seen_rev || !seen_sheets)) {
-        ok = fail(err, errlen, "revision or sheets is missing");
+        ok = fail(err, errlen, FS_TR(lang, "revision or sheets is missing", "falta revision o sheets"));
     }
     cJSON_Delete(root);
     if (ok && out != NULL) {
@@ -207,6 +216,14 @@ bool fs_udb_sheets_read(const char *json, size_t len, fs_udb_sheets_rec *out, ch
 
 int fs_udb_sheets_write(const fs_udb_sheets_rec *r, char *buf, size_t n)
 {
+    if (r->n < 0 || r->n > FS_UDB_SHEETS_MAX) {
+        return -1;
+    }
+    for (int i = 0; i < r->n; i++) {
+        if (!name_ok(r->sheets[i].name) || r->sheets[i].size > FS_UDB_SHEET_BYTES_MAX) {
+            return -1;
+        }
+    }
     cJSON *root = cJSON_CreateObject();
     cJSON *arr = root != NULL ? cJSON_AddArrayToObject(root, "sheets") : NULL;
     bool ok = arr != NULL && cJSON_AddNumberToObject(root, "revision", (double)r->revision) != NULL;
@@ -256,7 +273,7 @@ bool fs_udb_icon_locate(int index, const int *counts, int nsheets, int *sheet, i
     }
     int rest = index;
     for (int s = 0; s < nsheets; s++) {
-        if (counts[s] > 0 && rest < counts[s]) {
+        if (rest < counts[s]) {
             *sheet = s;
             *sub = rest;
             return true;
