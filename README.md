@@ -77,9 +77,14 @@ píldora «FirmSync vX.Y.Z disponible» y, en la pestaña Firmware, un chip tác
 vez (versión actual y nueva, archivo, tamaño, destino y SHA-256) y:
 
 - Si lo ejecutas como `.3dsx`, descarga `FirmSync.3dsx`, comprueba tamaño, SHA-256 de GitHub y el propio archivo, y sustituye
-  el archivo desde el que se ejecuta (`sdmc:/3ds/….3dsx`) con la escritura segura; el anterior queda como `FirmSync.3dsx.bak`.
+  el archivo desde el que se ejecuta con la escritura segura; el anterior queda como `FirmSync.3dsx.bak`. El archivo puede estar en
+  `sdmc:/3ds/` (por ejemplo `sdmc:/3ds/FirmSync.3dsx` o `sdmc:/3ds/Herramientas/FirmSync.3dsx`) o directamente en `sdmc:/3ds/firmsync/`
+  (`sdmc:/3ds/firmsync/FirmSync.3dsx`, la disposición del Homebrew Launcher); **nunca** en una subcarpeta de `sdmc:/3ds/firmsync/`
+  (`tmp/`, `extras/`…), en `gm9/` ni siendo un archivo de Luma o GodMode9. Si el lanzador no da la ruta del archivo, la autoactualización
+  queda desactivada y la píldora dice por qué.
 - Si lo ejecutas instalado (CIA), descarga `FirmSync.cia` y lo instala sobre sí mismo con el instalador del sistema (solo
-  acepta el título de FirmSync; nunca borra primero; si esa versión ya está, termina con un aviso).
+  acepta el título de FirmSync; nunca borra primero; si esa versión ya está, termina con un aviso). Solo se considera CIA si el
+  sistema dice que el programa en ejecución es el título de FirmSync; si no hay esa prueba ni una ruta `.3dsx`, no se actualiza.
 
 Después muestra «Reinicia FirmSync»; el programa en marcha sigue siendo el anterior hasta que lo reinicies.
 
@@ -87,7 +92,9 @@ Reglas: solo una versión **publicada**, que no sea borrador ni prerelease, con 
 que da GitHub (sin SHA-256 no hay actualización). **Las compilaciones de desarrollo (versión sin etiqueta, como `0.0.0-dev`) nunca
 se actualizan**: solo muestran cuál es la última versión (o «sin versión publicada»). El repositorio se fija al compilar
 (`make SELF_REPO=dueño/nombre`, por defecto `amt911/firmsync`); no existe ninguna clave de `config.ini` para cambiarlo, y con
-`dry_run = true` se descarga y se comprueba todo pero no se escribe nada.
+`dry_run = true` se descarga y se comprueba todo pero no se escribe nada. Al compilar se quita una `v` inicial de `VERSION` (una compilación
+local sobre la etiqueta exacta `v1.2.3` es una compilación de versión); una etiqueta con una parte mayor que 65535 no es una versión y se rechaza.
+Una versión recién publicada cuyos archivos aún no están (CI los sube unos minutos después) se muestra como «se está publicando», no como error.
 
 **Volver atrás:** con el `.3dsx`, copia `FirmSync.3dsx.bak` sobre `FirmSync.3dsx`; con el CIA, reinstala el CIA anterior con
 FBI (instalar una versión más antigua encima exige borrar la actual primero).

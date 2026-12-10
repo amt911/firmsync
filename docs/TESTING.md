@@ -210,11 +210,16 @@ versiones ni etiquetas). Antes de nada, copia el `.3dsx` y el `.cia` actuales ap
 4. **De verdad (.3dsx).** Con `dry_run = false`: A, `Update FirmSync`, Yes.
    - PASS: `FirmSync v0.1.1 installed. Restart FirmSync to use it.`; el archivo tiene el SHA-256 del asset de GitHub y existe `FirmSync.3dsx.bak`
      con el anterior; al reiniciar el título muestra la versión nueva. Para volver atrás: copia el `.bak` sobre el `.3dsx`.
+   - **Sin probar en consola todavía:** el `.3dsx` en marcha lo tiene abierto romfs; FirmSync lo cierra (`romfsExit`) justo antes de escribir y lo reabre
+     (`romfsInit`) después. Anota si la escritura funciona y si, tras instalar, aún puedes pulsar A (red) sin reiniciar; si no se reabre, debe salir
+     `FirmSync could not reopen its resources … restart FirmSync now`. Pega el `log.txt`.
 5. **CIA.** Instala el CIA 0.1.0 con FBI, ejecútalo desde HOME, A, `Update FirmSync`, Yes (haz antes la copia de seguridad de la consola).
    - PASS: `FirmSync v0.1.1 installed…`; tras reiniciar desde HOME es la versión nueva. Si ya tienes esa versión (o una más nueva) termina con
      `that version, or a newer one, is already installed` y **no** pregunta si borrar (nunca se borra FirmSync antes de actualizarlo).
-6. **Una versión mala no se ofrece.** Una versión marcada como prerelease, o sin `FirmSync.3dsx`/`FirmSync.cia`, o sin SHA-256 en GitHub:
-   el chip no aparece y A dice `FirmSync … was not offered: …`.
+6. **Una versión mala no se ofrece.** Una versión marcada como prerelease, o sin SHA-256 en GitHub: el chip no aparece y A dice
+   `FirmSync … was not offered: …`. Una versión recién publicada cuyos archivos aún no están (CI los añade minutos después) no es un error: la píldora
+   gris dice `FirmSync vX.Y.Z is being published` y A, `try again in a few minutes`.
+   Si FirmSync no puede actualizarse aquí (ruta no válida, no sabe cómo se instaló), la píldora dice `Self-update off: …` con el motivo.
 7. **Idioma.** R: la píldora, el chip y la pregunta pasan a español (`FirmSync v0.1.1 disponible`, `Actualizar FirmSync`, `¿Actualizar FirmSync?`).
 
 En el emulador (solo interfaz y flujo, nunca red real): `make CFLAGS_EXTRA=-DFIRMSYNC_FAKE_SELF_RELEASE VERSION=0.0.1` lee la versión y el

@@ -484,6 +484,8 @@ void fs_app_check(fs_app *app)
         }
     }
     free_udb(app);
+    app->self.attempted = false;
+    app->self.checked = false;
     if (!limited[FS_SRC_GITHUB]) {
         fs_app_self_check(app); /* FirmSync's own release: the same press, one more request */
     }
@@ -507,20 +509,28 @@ void fs_app_check(fs_app *app)
         answered = true;
         updates += fs_app_self_available(app);
     }
+    char self_line[300];
+    const fs_self_line_kind self_kind = fs_self_status_line(app->self.attempted, app->self.checked, app->self.error, app->self.enabled, app->self.off, &app->self.check,
+                                                            app->lang, self_line, sizeof(self_line));
+    const bool self_failed = app->self.attempted && !app->self.checked; /* a failed check is an error like any other */
+    errors += self_failed;
     if (answered) {
         app->last_check = time(NULL);
     }
     if (errors > 0) {
-        say(app, true, "%s", FS_TR(app->lang, "Could not check everything: see the log.", "No se pudo comprobar todo: mira el registro."));
+        if (self_failed && errors == 1) { /* only FirmSync's own check failed: name it */
+            say(app, true, "%s", self_line);
+        } else {
+            say(app, true, "%s", FS_TR(app->lang, "Could not check everything: see the log.", "No se pudo comprobar todo: mira el registro."));
+        }
     } else if (updates > 0) {
         if (updates == 1) {
             say(app, false, "%s", FS_TR(app->lang, "1 update available.", "Hay 1 actualización disponible."));
         } else {
             say(app, false, FS_TR(app->lang, "%d updates available.", "Hay %d actualizaciones disponibles."), updates);
         }
-    } else if (app->self.checked && app->self.check.state == FS_SELF_REFUSED) {
-        say(app, true, FS_TR(app->lang, "FirmSync %s was not offered: %s.", "No se ofrece FirmSync %s: %s."), app->self.check.release.tag,
-            fs_self_why_message(app->self.check.why, app->lang));
+    } else if (self_kind != FS_SELF_LINE_NONE) {
+        say(app, self_kind == FS_SELF_LINE_ERROR, "%s", self_line);
     } else {
         say(app, false, "%s", FS_TR(app->lang, "Everything is up to date.", "Todo está al día."));
     }
@@ -1185,7 +1195,10 @@ static void apply_self(fs_app *app, size_t i)
 
 void fs_app_set_self(fs_app *app, const char *argv0)
 {
-    snprintf(app->self_argv0, sizeof(app->self_argv0), "%s", argv0 != NULL ? argv0 : "");
+    /* argv[0] is normalised here, once: this value is what the apps list, the self-update mode and its destination use */
+    if (!fs_self_normalize_argv0(argv0, app->self_argv0, sizeof(app->self_argv0))) {
+        app->self_argv0[0] = '\0';
+    }
     for (size_t i = 0; i < app->cfg.napps; i++) {
         apply_self(app, i);
     }

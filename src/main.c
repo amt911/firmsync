@@ -337,11 +337,22 @@ static void build_model(session *s)
         const fs_self_rt *sr = &app->self;
         v->self = FS_UV_SELF_NONE;
         v->self_tag = sr->check.release.tag;
-        if (sr->checked && !sr->installed) { /* once installed, the pill and the chip go: restart */
+        v->self_reason = "";
+        if (sr->installed) { /* once installed, the pill and the chip go: restart */
+        } else if (sr->checked && sr->check.state == FS_SELF_DEV) { /* a development build never updates: its latest release is the news */
+            v->self = sr->check.have_release ? FS_UV_SELF_DEV : FS_UV_SELF_DEV_NONE;
+        } else if (!sr->enabled) { /* off for this run: say why, never a bare "refused" */
+            v->self = FS_UV_SELF_OFF;
+            v->self_reason = sr->off;
+        } else if (sr->checked) {
             switch (sr->check.state) {
-            case FS_SELF_AVAILABLE: v->self = sr->enabled ? FS_UV_SELF_AVAILABLE : FS_UV_SELF_REFUSED; break;
-            case FS_SELF_DEV: v->self = sr->check.have_release ? FS_UV_SELF_DEV : FS_UV_SELF_DEV_NONE; break;
-            case FS_SELF_REFUSED: v->self = FS_UV_SELF_REFUSED; break;
+            case FS_SELF_AVAILABLE: v->self = FS_UV_SELF_AVAILABLE; break;
+            case FS_SELF_PUBLISHING: v->self = FS_UV_SELF_PUBLISHING; break;
+            case FS_SELF_REFUSED:
+                v->self = FS_UV_SELF_REFUSED;
+                v->self_reason = fs_self_why_message(sr->check.why, app->lang);
+                break;
+            case FS_SELF_DEV:
             case FS_SELF_NO_RELEASE:
             case FS_SELF_UP_TO_DATE:
             default: break;
@@ -1005,16 +1016,22 @@ int main(int argc, char **argv)
         a0 = "sdmc:/3ds/FirmSync.3dsx";
     }
 #endif
-    fs_app_set_self(&app, strncmp(a0, "sdmc:/", 6) == 0 ? a0 : NULL);
-    /* A .3dsx is told apart by the Homebrew Launcher's service list or, for loaders that give none, by an argv[0] that names
-     * a .3dsx file; anything else is the installed CIA (a CIA started from HOME gets no argv). */
+    fs_app_set_self(&app, a0); /* normalises argv[0] once: the apps list and the self-update both use that value */
     {
-        size_t an = strlen(a0);
-        bool dsx = envIsHomebrew() || (an >= 5 && strcasecmp(a0 + an - 5, ".3dsx") == 0);
-#if defined(FIRMSYNC_FAKE_SELF_RELEASE) && defined(FIRMSYNC_FAKE_SELF_RELEASE_AS_CIA)
-        dsx = false; /* test the CIA path from an emulator-run .3dsx */
+        /* A CIA run needs positive proof: the program ID the system gives this process is FirmSync's own title ID.
+         * Anything else is a .3dsx if argv[0] says so, and otherwise self-update is off. */
+        bool have_title = false;
+        uint64_t title = 0;
+#ifdef FIRMSYNC_FAKE_SELF_RELEASE
+        /* Emulator tests: the program ID of a .3dsx run there is not ours, so the CIA case is made up. */
+#ifdef FIRMSYNC_FAKE_SELF_RELEASE_AS_CIA
+        have_title = true;
+        title = fs_self_title_id(FS_SELF_UNIQUE_ID);
 #endif
-        fs_app_self_init(&app, FIRMSYNC_SELF_REPO, FIRMSYNC_VERSION, !dsx);
+#else
+        have_title = R_SUCCEEDED(APT_GetProgramID(&title));
+#endif
+        fs_app_self_init(&app, FIRMSYNC_SELF_REPO, FIRMSYNC_VERSION, have_title, title);
     }
     if (R_FAILED(rc)) {
         snprintf(app.message, sizeof(app.message),

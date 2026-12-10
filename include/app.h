@@ -89,7 +89,10 @@ typedef struct {
     char version[24];  /* the running build's version */
     char repo[FS_REPO_MAX];
     char off[260];     /* why it is off, "" when it is not */
+    bool attempted;    /* a request was made this check (the repository is valid and GitHub was not already limited) */
     bool checked;      /* GitHub answered for FirmSync's repository this run */
+    bool romfs_lost;   /* romfs did not reopen after the write over the running .3dsx: restart FirmSync */
+    char romfs_error[160];
     char error[200];   /* the check failed: why */
     fs_self_check check;
     bool installed;    /* an update was installed during this run: restart FirmSync */
@@ -168,10 +171,12 @@ void fs_app_cia_discard(fs_app *app, int i); /* drops the downloaded CIA */
 
 /* ---- FirmSync's own update (docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md § 2) ---- */
 
-/* Call once after fs_app_set_self: `repo` is the build's FIRMSYNC_SELF_REPO, `version` FIRMSYNC_VERSION, `as_cia` true
- * when the running copy is the installed CIA. A bad repository, or a .3dsx whose own path may not be replaced, turns the
- * update off (app->self.off says why; the log too); nothing else changes. */
-void fs_app_self_init(fs_app *app, const char *repo, const char *version, bool as_cia);
+/* Call once after fs_app_set_self: `repo` is the build's FIRMSYNC_SELF_REPO, `version` FIRMSYNC_VERSION. `have_title`
+ * and `title_id` are the program ID the system reports for the running process (have_title false = it could not be
+ * read): only FirmSync's own title ID makes it a CIA run; otherwise a .3dsx argv[0] is needed; otherwise self-update is
+ * off. A bad repository, or a .3dsx whose own path may not be replaced, turns it off too (app->self.off says why; the
+ * log too). Decided by fs_self_plan_make. */
+void fs_app_self_init(fs_app *app, const char *repo, const char *version, bool have_title, uint64_t title_id);
 /* One request (GET /releases/latest) for FirmSync's repository, decided by fs_self_decide. fs_app_check calls it with the
  * other checks; it never runs at start-up. */
 void fs_app_self_check(fs_app *app);

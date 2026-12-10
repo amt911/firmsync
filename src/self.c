@@ -1,6 +1,7 @@
 /* FirmSync updating itself (spec § 2). The decisions are pure (src/core/selfupdate.c); this file asks GitHub once,
  * downloads the one allowed asset and hands it to the safe-write function (.3dsx) or to AM (CIA, own title only).
  * It is the single place that may write over the running FirmSync, and only through those two doors. */
+#include <3ds.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,32 +24,25 @@ static void off(fs_app *app, const char *why)
     fs_log(FS_TR(app->lang, "Self-update is off: %s", "La autoactualización está desactivada: %s"), why);
 }
 
-void fs_app_self_init(fs_app *app, const char *repo, const char *version, bool as_cia)
+void fs_app_self_init(fs_app *app, const char *repo, const char *version, bool have_title, uint64_t title_id)
 {
     fs_self_rt *s = &app->self;
     memset(s, 0, sizeof(*s));
-    s->as_cia = as_cia;
     snprintf(s->version, sizeof(s->version), "%s", version != NULL ? version : "");
-    if (!fs_github_repo_valid(repo)) {
-        off(app, FS_TR(app->lang, "this build's update repository is not valid", "el repositorio de actualización de esta compilación no es válido"));
+    fs_self_plan plan;
+    fs_self_plan_make(&plan, repo, have_title, title_id, FS_SELF_UNIQUE_ID, app->self_argv0, app->cfg_ok ? &app->cfg : NULL, app->lang);
+    s->repo_ok = fs_github_repo_valid(repo);
+    if (s->repo_ok) {
+        snprintf(s->repo, sizeof(s->repo), "%s", repo);
+    }
+    s->as_cia = plan.mode == FS_SELF_MODE_CIA;
+    s->enabled = plan.enabled;
+    if (!plan.enabled) {
+        off(app, plan.off);
         return;
     }
-    s->repo_ok = true;
-    snprintf(s->repo, sizeof(s->repo), "%s", repo);
-    if (!as_cia) {
-        fs_config_error_t e = {0, ""};
-        if (!app->cfg_ok) {
-            off(app, FS_TR(app->lang, "config.ini did not load", "config.ini no se cargó"));
-            return;
-        }
-        if (!fs_config_check_self_destination(&app->cfg, app->self_argv0, app->lang, &e)) {
-            off(app, e.message);
-            return;
-        }
-    }
-    s->enabled = true;
-    fs_log(FS_TR(app->lang, "Self-update: running as %s, repository %s%s%s", "Autoactualización: se ejecuta como %s, repositorio %s%s%s"), as_cia ? "CIA" : ".3dsx", repo,
-           as_cia ? "" : FS_TR(app->lang, ", file ", ", archivo "), as_cia ? "" : app->self_argv0);
+    fs_log(FS_TR(app->lang, "Self-update: running as %s, repository %s%s%s", "Autoactualización: se ejecuta como %s, repositorio %s%s%s"), s->as_cia ? "CIA" : ".3dsx", repo,
+           s->as_cia ? "" : FS_TR(app->lang, ", file ", ", archivo "), s->as_cia ? "" : app->self_argv0);
 }
 
 bool fs_app_self_available(const fs_app *app)
@@ -117,11 +111,13 @@ void fs_app_self_check(fs_app *app)
 {
     fs_self_rt *s = &app->self;
     s->checked = false;
+    s->attempted = false;
     s->error[0] = '\0';
     memset(&s->check, 0, sizeof(s->check));
     if (!s->repo_ok) {
         return;
     }
+    s->attempted = true;
     bool none = false;
     char *json = fetch_release(app, &none, s->error, sizeof(s->error));
     if (json == NULL && !none) {
@@ -151,6 +147,10 @@ void fs_app_self_check(fs_app *app)
         break;
     case FS_SELF_NO_RELEASE:
         fs_log(FS_TR(app->lang, "FirmSync: no release published", "FirmSync: sin versión publicada"));
+        break;
+    case FS_SELF_PUBLISHING:
+        fs_log(FS_TR(app->lang, "FirmSync: release %s has no %s yet (still being published)", "FirmSync: la versión %s aún no tiene %s (se está publicando)"), s->check.release.tag,
+               fs_self_asset_name(s->as_cia));
         break;
     case FS_SELF_REFUSED:
         fs_log(FS_TR(app->lang, "FirmSync: release %s refused: %s", "FirmSync: versión %s rechazada: %s"), s->check.release.tag, fs_self_why_message(s->check.why, app->lang));
@@ -183,6 +183,28 @@ static bool failf(fs_app *app, const char *fmt, const char *why)
     return fail(app, msg);
 }
 
+/* romfs keeps the running .3dsx open: it is closed for the write over it and opened again afterwards. TLS needs
+ * cacert.pem from romfs, so the download is finished before this runs. Not proven on hardware yet (docs/FINDINGS.md). */
+static bool write_over_running(fs_app *app, const fs_write_req *req, char *err, size_t errlen)
+{
+    const bool real = !req->dry_run;
+    if (real) {
+        romfsExit();
+    }
+    bool ok = fs_safe_write(req, err, errlen); /* on a failure after the backup, it has put the .bak back */
+    if (real) {
+        Result rc = romfsInit();
+        if (R_FAILED(rc)) {
+            app->self.romfs_lost = true;
+            fs_log("ERROR romfsInit 0x%08lX after the self-update write", (unsigned long)rc);
+            snprintf(app->self.romfs_error, sizeof(app->self.romfs_error),
+                     FS_TR(app->lang, "FirmSync could not reopen its resources (0x%08lX): restart FirmSync now.", "FirmSync no pudo reabrir sus recursos (0x%08lX): reinicia FirmSync ahora."),
+                     (unsigned long)rc);
+        }
+    }
+    return ok;
+}
+
 /* .3dsx: asset in memory (size and digest checked), then the safe write over the running file. */
 static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
 {
@@ -198,12 +220,13 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
 #ifdef FIRMSYNC_FAKE_SELF_RELEASE
     (void)progress;
     (void)ctx;
-    if (!fs_read_file(FAKE_DIR "/" FS_SELF_ASSET_3DSX, FS_ASSET_MAX_SIZE, &body, &len)) {
-        return fail(app, FS_TR(app->lang, "FirmSync was not updated: no test asset file.", "FirmSync no se actualizó: no hay archivo de prueba."));
+    if (!fs_read_file(FAKE_DIR "/" FS_SELF_ASSET_3DSX, fs_self_download_cap(r), &body, &len)) {
+        return fail(app, FS_TR(app->lang, "FirmSync was not updated: no test asset file (or larger than the listed size).", "FirmSync no se actualizó: no hay archivo de prueba (o pesa más que el tamaño publicado)."));
     }
 #else
     fs_net_response resp;
-    if (!fs_net_get(r->asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
+    /* the cap is the listed size: a server that sends more is cut off, not stored */
+    if (!fs_net_get(r->asset_url, NULL, false, fs_self_download_cap(r), progress, ctx, &resp, app->lang, err, sizeof(err))) {
         return failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), err);
     }
     if (resp.status != 200) {
@@ -215,15 +238,12 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
     len = resp.len;
 #endif
     bool ok = false;
-    uint8_t digest[FS_SHA256_SIZE];
-    fs_sha256(body, len, digest);
-    if (len != r->asset_size) {
-        fail(app, FS_TR(app->lang, "FirmSync was not updated: the downloaded size does not match GitHub's.", "FirmSync no se actualizó: el tamaño descargado no coincide con el de GitHub."));
-    } else if (memcmp(digest, r->asset_sha256, FS_SHA256_SIZE) != 0) {
-        fail(app, FS_TR(app->lang, "FirmSync was not updated: the downloaded SHA-256 does not match GitHub's.", "FirmSync no se actualizó: el SHA-256 descargado no coincide con el de GitHub."));
+    fs_self_verify_result v = fs_self_verify_buffer(body, len, r);
+    if (v != FS_SELF_VERIFY_OK) {
+        failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), fs_self_verify_message(v, app->lang));
     } else {
         fs_write_req req = {dest, body, len, FS_KIND_3DSX, r->asset_sha256, app->cfg.dry_run, app->lang};
-        ok = fs_safe_write(&req, err, sizeof(err));
+        ok = write_over_running(app, &req, err, sizeof(err));
         if (!ok) {
             failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), err);
         }
@@ -253,14 +273,14 @@ static bool update_cia(fs_app *app, fs_net_progress progress, void *ctx)
     (void)ctx;
     uint8_t *data = NULL;
     size_t dlen = 0;
-    bool ok = fs_read_file(FAKE_DIR "/" FS_SELF_ASSET_CIA, FS_CIA_MAX_SIZE, &data, &dlen) && sink_write(&sink, data, dlen);
+    bool ok = fs_read_file(FAKE_DIR "/" FS_SELF_ASSET_CIA, fs_self_download_cap(r), &data, &dlen) && sink_write(&sink, data, dlen);
     got = dlen;
     free(data);
     if (!ok) {
         snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "no test asset file", "no hay archivo de prueba"));
     }
 #else
-    bool ok = fs_net_download(r->asset_url, fs_asset_size_cap(r->asset_name), progress, ctx, sink_write, &sink, &got, app->lang, err, sizeof(err));
+    bool ok = fs_net_download(r->asset_url, fs_self_download_cap(r), progress, ctx, sink_write, &sink, &got, app->lang, err, sizeof(err));
 #endif
     if (!fs_chunk_close(sink.w, ok) && ok) {
         ok = false;
@@ -271,17 +291,13 @@ static bool update_cia(fs_app *app, fs_net_progress progress, void *ctx)
     }
     uint8_t digest[FS_SHA256_SIZE];
     fs_sha256_final(&sink.sha, digest);
-    const char *why = NULL;
-    if (got != r->asset_size) {
-        why = FS_TR(app->lang, "the downloaded size does not match GitHub's.", "el tamaño descargado no coincide con el de GitHub.");
-    } else if (memcmp(digest, r->asset_sha256, FS_SHA256_SIZE) != 0) {
-        why = FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub.");
-    }
-    if (why != NULL) {
+    fs_self_verify_result v = fs_self_verify_digest(got, digest, r);
+    if (v != FS_SELF_VERIFY_OK) {
         fs_remove_tmp_file(SELF_TMP_CIA);
-        return failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), why);
+        return failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), fs_self_verify_message(v, app->lang));
     }
-    fs_cia_install_req req = {SELF_TMP_CIA, app->cfg.dry_run, false, app->lang, true}; /* never delete-first; own title only */
+    /* never delete-first; own title only; and the bytes streamed to AM must hash to GitHub's SHA-256 too */
+    fs_cia_install_req req = {SELF_TMP_CIA, app->cfg.dry_run, false, app->lang, true, r->asset_sha256};
     fs_cia_install_result res;
     ok = fs_cia_install(&req, &res, err, sizeof(err));
     fs_remove_tmp_file(SELF_TMP_CIA);
@@ -303,6 +319,9 @@ bool fs_app_self_update(fs_app *app, fs_net_progress progress, void *ctx)
     s->installed = false;
     bool ok = s->as_cia ? update_cia(app, progress, ctx) : update_3dsx(app, progress, ctx);
     if (!ok) {
+        if (s->romfs_lost) { /* the write failed (and was undone), and the resources did not come back: say what matters most */
+            fs_app_notice(app, true, s->romfs_error);
+        }
         return false;
     }
     char msg[240];
@@ -313,6 +332,9 @@ bool fs_app_self_update(fs_app *app, fs_net_progress progress, void *ctx)
     }
     s->installed = true;
     snprintf(msg, sizeof(msg), FS_TR(app->lang, "FirmSync %s installed. Restart FirmSync to use it.", "FirmSync %s instalado. Reinicia FirmSync para usarlo."), s->check.release.tag);
-    fs_app_notice(app, false, msg);
+    if (s->romfs_lost) { /* installed, but this run lost its resources: no more network until it restarts */
+        snprintf(msg, sizeof(msg), "FirmSync %s: %s", s->check.release.tag, s->romfs_error);
+    }
+    fs_app_notice(app, s->romfs_lost, msg);
     return true;
 }
