@@ -136,6 +136,32 @@ typedef struct {
 int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *title, size_t tcap,
                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
+/* The confirmation for a zip app ("format = zip"): the CIA inside, the files it unpacks and where they go. Up to
+ * FS_UI_CONFIRM_MAX_LINES lines; returns how many. Counts come from the plan; nothing here reads the SD. */
+typedef struct {
+    bool update;
+    const char *name, *tag, *site;
+    fs_ui_integrity integrity;
+    const uint8_t *sha256;
+    bool has_cia;
+    uint64_t title_id;
+    uint16_t title_version;
+    uint64_t cia_size;
+    unsigned nwrite, nreplace, nconflict, nidentical;
+    const char *first_dest;         /* the first destination, "" = none */
+    const char *conflict_names[2];  /* a few of the files that go to .new */
+    unsigned nconflict_names;
+    const char *note;               /* one last line (e.g. a hint for a known app), NULL = none */
+} fs_ui_zip_confirm;
+int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *title, size_t tcap,
+                            char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* The several-files picker's texts. */
+void fs_ui_build_pick_title(fs_lang lang, const char *app, char *out, size_t n);
+void fs_ui_build_pick_row(fs_lang lang, const char *name, uint64_t size, bool has_size, bool marked, char *out, size_t n);
+void fs_ui_build_pick_marked(fs_lang lang, int marked, char *out, size_t n);
+void fs_ui_build_pick_more(fs_lang lang, char *out, size_t n);
+
 /* The second question when AM says that version, or a newer one, is installed: five lines. */
 void fs_ui_build_reinstall_confirm(fs_lang lang, const char *name, uint64_t title_id, uint16_t title_version, char *title,
                                    size_t tcap, char lines[5][FS_UI_CONFIRM_LINE_MAX]);

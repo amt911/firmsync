@@ -325,8 +325,8 @@ static void build_model(session *s)
         fs_uv_app *va = &v->apps[i];
         va->enabled = e->enabled;
         va->name = e->name;
-        va->source = fs_ui_source_format_label(fs_source_label(e->source.kind), e->format != FS_APP_FMT_3DSX && (rt->has_cia || !rt->checked),
-                                               e->format != FS_APP_FMT_CIA && (rt->has_3dsx || !rt->checked), s->source_label[i],
+        va->source = fs_ui_source_format_label(fs_source_label(e->source.kind), (e->format == FS_APP_FMT_CIA || e->format == FS_APP_FMT_BOTH) && (rt->has_cia || !rt->checked),
+                                               (e->format == FS_APP_FMT_3DSX || e->format == FS_APP_FMT_BOTH) && (rt->has_3dsx || !rt->checked), s->source_label[i],
                                                sizeof(s->source_label[i]));
         va->present = rt->present;
         va->installed_tag = rt->installed_tag;
@@ -740,19 +740,105 @@ static inst_result failed_result(const fs_app *app)
 /* The CIA left in tmp after an app ended without installing it goes away (except the one kept on purpose for a retry). */
 static void drop_cia(session *s, int i)
 {
-    if (s->app->apps[i].cia_ready && !fs_app_cia_kept(s->app, i)) {
+    if (fs_app_zip_ready(s->app, i) || (s->app->apps[i].cia_ready && !fs_app_cia_kept(s->app, i))) {
         fs_app_cia_discard(s->app, i);
     }
+}
+
+static void discard_input(void);
+
+/* The several-files picker for app `i`: asks the release for the candidates, lets the user mark, writes apps.ini and checks again.
+ * True when apps.ini was changed. */
+static bool ui_pick(session *s, int i)
+{
+    fs_app *app = s->app;
+    begin_busy(s, FS_TR(app->lang, "Asking the release for its files…", "Preguntando a la versión por sus archivos…"), -1);
+    bool ok = fs_app_pick_prepare(app, i);
+    end_busy(s);
+    if (!ok) {
+        return false;
+    }
+    fs_pick_state st;
+    fs_pick_init(&st, (int)app->pick->n);
+    build_model(s);
+    bool yes = fs_ui_pick_files(s->ui, &s->model, app->cfg.apps[i].name, app->pick, &st);
+    discard_input();
+    if (!yes) {
+        fs_app_pick_free(app);
+        return false;
+    }
+    fs_pick_mark marks[FS_APPSLIST_PICK_MAX];
+    size_t n = fs_pick_marks(&st, app->pick, marks, FS_APPSLIST_PICK_MAX);
+    begin_busy(s, FS_TR(app->lang, "Saving apps.ini and checking again…", "Guardando apps.ini y comprobando de nuevo…"), -1);
+    ok = fs_app_pick_apply(app, i, marks, n);
+    end_busy(s);
+    if (ok) {
+        char msg[200];
+        snprintf(msg, sizeof(msg),
+                 n > 1 ? FS_TR(app->lang, "apps.ini updated: %zu files chosen. The extra ones are sections of their own: press X on each.",
+                               "apps.ini actualizado: %zu archivos elegidos. Los demás son secciones propias: pulsa X en cada una.")
+                       : FS_TR(app->lang, "apps.ini updated: the file is chosen.", "apps.ini actualizado: el archivo está elegido."),
+                 n);
+        fs_app_notice(app, false, msg);
+    }
+    return ok;
+}
+
+/* A zip app: the zip is downloaded and planned before the question, so the question can say what goes where. */
+static inst_result ui_install_zip(session *s, int i)
+{
+    const fs_app_entry_t *e = &s->app->cfg.apps[i];
+    progress_ctx p = {s, e->name, 0};
+    snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s (zip)…", "Descargando %s (zip)…"), p.name);
+    begin_busy(s, FS_TR(s->app->lang, "Downloading the zip. Do not turn off the console.", "Descargando el zip. No apagues la consola."), 0);
+    bool ok = fs_app_prepare_zip(s->app, i, on_ui_progress, &p);
+    end_busy(s);
+    if (!ok) {
+        return failed_result(s->app); /* the reason is on screen and in the log */
+    }
+    char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    fs_ui_zip_confirm c;
+    if (!fs_app_zip_confirm_fill(s->app, i, &c)) {
+        fs_app_cia_discard(s->app, i);
+        return INST_FAILED;
+    }
+    int n = fs_ui_build_zip_confirm(s->app->lang, &c, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    build_model(s);
+    if (fs_ui_confirm(s->ui, &s->model, title, shown, n, false)) {
+        if (ui_install(s, i)) {
+            return INST_DONE;
+        }
+        drop_cia(s, i);
+        return failed_result(s->app);
+    }
+    fs_app_cia_discard(s->app, i);
+    return INST_DECLINED;
 }
 
 /* Install or update app `i`. With a CIA (or `ask`) the confirmation comes first: app, tag, path, title ID, version, checksum,
  * extras; an app with a CIA is downloaded and validated before the question so that it can show what the CIA is. */
 static inst_result ui_install_app(session *s, int i, bool ask)
 {
+    if (fs_app_needs_pick(s->app, i)) {
+        /* Several files match: never choose one. Ask when someone is there to answer (X), otherwise say so and go on. */
+        if (fs_pick_decide(FS_GH_MANY_ASSETS, ask) != FS_PICK_ASK) {
+            return INST_FAILED;
+        }
+        if (!ui_pick(s, i)) {
+            return INST_DECLINED;
+        }
+    }
     if (!fs_app_install_offered(s->app, i)) {
         return INST_FAILED;
     }
     const fs_app_entry_t *e = &s->app->cfg.apps[i];
+    if (e->format == FS_APP_FMT_ZIP) {
+        return ui_install_zip(s, i);
+    }
     const fs_app_rt *rt = &s->app->apps[i];
     bool with_cia = fs_app_cia_offered(s->app, i);
     bool with_3dsx = fs_app_part_offered(rt->part3, rt->part_cia);
@@ -951,6 +1037,12 @@ static void ui_install_all(session *s)
     static unsigned char flags[FS_APPS_MAX];
     fs_app *app = s->app;
     size_t idx[FS_APPS_MAX];
+    for (size_t k = 0; k < app->cfg.napps; k++) {
+        if (app->cfg.apps[k].enabled && fs_app_needs_pick(app, (int)k) && fs_pick_decide(FS_GH_MANY_ASSETS, false) == FS_PICK_SKIP) {
+            fs_log(FS_TR(app->lang, "Install everything missing: %s skipped: %s", "Instalar lo que falta: %s omitida: %s"), app->cfg.apps[k].name,
+                   fs_pick_needed_message(app->lang));
+        }
+    }
     size_t n = fs_app_missing(app, idx, FS_APPS_MAX);
     if (n == 0) {
         return;
@@ -961,7 +1053,7 @@ static void ui_install_all(session *s)
         int i = (int)idx[k];
         names[k] = app->cfg.apps[i].name;
         flags[k] = 0;
-        if (fs_app_cia_offered(app, i)) {
+        if (fs_app_cia_offered(app, i) || app->cfg.apps[i].format == FS_APP_FMT_ZIP) { /* a zip may hold a CIA: it asks its own question too */
             flags[k] |= FS_UI_ALL_CIA;
         }
         fs_app_plan_extras(app, i);

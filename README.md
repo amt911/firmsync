@@ -105,7 +105,7 @@ Notas:
 Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y deja las apps que quieras. Una sección `[Nombre]` por
 app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre` o `https://github.com/propietario/nombre`,
 `https://codeberg.org/...`, `https://gitlab.com/...` o `https://db.universal-team.net/3ds/<nombre>`. Opcionales: `asset`, `path`,
-`format = 3dsx | cia | both`, `cia_asset`, `enabled`. Otra dirección, `http://` o una con `?` se rechaza.
+`format = 3dsx | cia | zip | both`, `cia_asset`, `zip_asset`, `enabled`. Otra dirección, `http://` o una con `?` se rechaza.
 
 - En la página **Apps** (cruceta izquierda/derecha o tocar la pestaña): **A** comprueba, **X** instala o actualiza la app marcada
   (antes pregunta con el archivo, la ruta y el SHA-256).
@@ -116,6 +116,23 @@ app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre
   lo que reemplaza deja `.bak`; al actualizar solo se escribe lo que falta y si ya existe uno distinto queda al lado como
   `<archivo>.new`. Bajo `gm9/` nunca se reemplaza nada. Nunca se escribe en `boot.firm`, `boot.3dsx`, `luma/config.ini`,
   `luma/payloads/` ni en `3ds/firmsync/`. Límites por app: 64 archivos, 4 MiB cada uno, 16 MiB en total.
+
+- **Apps en un `.zip`** (`format = zip`, `zip_asset`, por defecto `*.zip`): para versiones que traen un CIA y archivos para la SD
+  en un mismo zip, como Nimbus (`cias/nimbus.cia` y `3ds/nimbus/update/...`). El zip se baja a memoria (máximo 16 MiB), se
+  comprueba su tamaño y su SHA-256 cuando el sitio lo da, y se miran **todos** los nombres antes de sacar un byte: una ruta con
+  `..`, absoluta, con `\` o `:`, dos entradas con el mismo nombre o un archivo que también es carpeta se rechazan enteros. Solo
+  se admite **un** `.cia` por zip (más de uno: se rechaza, no se elige). El CIA se saca a `tmp/`, se valida como cualquier otro
+  y pasa por el instalador del sistema; el resto de archivos van a la raíz de la SD con las mismas reglas que los extras
+  (64 archivos, 4 MiB cada uno, 16 MiB en total; nunca `boot.firm`, `luma/config.ini`, `3ds/firmsync/`...). Un archivo que
+  FirmSync escribió y no has tocado se reemplaza dejando `.bak`; uno que cambiaste tú, o que ya estaba antes, se queda y el nuevo
+  va a `<archivo>.new`. En `gm9/` nunca se reemplaza. `state.json` guarda el hash de cada archivo escrito (hasta 256 entre todas
+  las apps). `format = zip` no admite `asset`, `path` ni `cia_asset`, y `zip_asset` no vale con otro formato.
+- **Varios archivos que coinciden** (por ejemplo `ftpd.cia` y `ftpd-classic.cia`): FirmSync **no elige**. La app queda con
+  `Choose a file first…` y **X** abre una lista en la pantalla de abajo (tocar o **A** marca, **START** u **OK** guarda, **B**
+  cancela). El primer archivo marcado queda como `asset`, `cia_asset` o `zip_asset` de la sección; cada otro se añade como
+  sección propia (`[ftpd-classic]`) y `apps.ini` se guarda con la escritura segura. Con **L** (instalar lo que falta) esas apps
+  se saltan y queda una línea en el registro. Dos secciones del mismo repo (si una instala un CIA o un zip) tienen que nombrar
+  cada una su archivo exacto, sin `*`; y si un CIA tiene el ID de título de otra sección, no se instala (reemplazaría esa app).
 
 ### Buscador de Universal-DB
 

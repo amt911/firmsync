@@ -318,6 +318,18 @@ they exist, which is the normal case (FBI never calls it). Azahar returns succes
 was written (the call comes before `AM_StartCiaInstall`). `fs_cia_install` now asks `AM_QueryAvailableExternalTitleDatabase`
 first and creates the database only when AM says it is not available; never with overwrite. Sources in `docs/RESEARCH.md` § A1.
 
+## Zip apps and the several-files picker (feat/zip-apps, 2026-12-10)
+
+- `fs_state_set_cia` used to drop every other record of the same repo with a different title ID ("one record per repo"). With two sections of one repo (the point of the picker) that made the second install erase the first's record. `fs_state_set_cia_for` drops only records of the same file or with no recorded file; each CIA record also remembers the release file it came from (`asset`), and a record without it means "owner unknown" (never a reason to refuse).
+- Two files of one release can share a title ID (`ftpd.cia` and `ftpd-classic.cia`): AM would replace the first app with the second. The check is by the record's `asset` against the other sections' pinned file, made when the CIA is validated and again right before AM; it names both sections.
+- The "dest check and the SD is as planned" rule that runs before each write now lives in core (`fs_extras_prewrite`) so it can be seen failing on the host; `fs_extras_apply` and the zip apply share it (`fs_extras_apply_from` takes a callback for the bytes).
+- Memory of a zip install: the zip (at most 16 MiB) stays in memory for the whole install; a read cursor goes through its entries once for the plan and once for the writes; each file is unpacked, hashed and freed in turn (at most 4 MiB, plus the 4 MiB the safe write reads back); the CIA is streamed to `tmp/` in libarchive's blocks through the chunk writer, never held whole, then AM streams it from the SD. Every entry is capped by the bytes that actually inflate, not by the size its header claims. A zip is downloaded again for each install attempt.
+- A CIA kept after a failed reinstall is not kept for a zip app: the next X downloads the zip again (the plan has to be made from the SD as it is then).
+- Files that were identical on the SD are recorded in `zip_files` too, so a later update can replace them (with `.bak`) when the release changes; files that went to `.new` are not recorded (the user's file stays theirs).
+- The L pass cannot ask: apps that wait for a choice are not "missing" (they are failed checks), and the pass logs each one it skips.
+- Not done: no note about Nimbus's Luma settings (Plugin Loader) is shown in the confirmation; the design left it optional.
+- The `.cia` head cache (`cia_heads`, from fix/app-status) keeps one entry per repo: with two CIA sections of one repo (ftpd and ftpd-classic) each check replaces the other's entry, so each of them reads its 64 KiB head again on every check. Correct, only slower; such sections share a title ID anyway, so only one of them can be installed.
+
 ## A new optional key in state.json locks out older FirmSync versions (2026-12-10)
 
 - The state.json reader refuses unknown keys (no silent "last one wins"), so a FirmSync older than the one that added a key reads

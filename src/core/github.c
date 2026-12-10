@@ -200,14 +200,8 @@ fs_github_result fs_github_parse_release(const char *json, const char *asset_pat
 /* A list of releases: choose by tag first (never list order or dates, which GM9 proves unreliable),
  * then read only the chosen release's files. GitLab has no draft or prerelease flag, only
  * `upcoming_release`. */
-static fs_github_result pick(const char *json, const fs_source_t *src, shape_t shape, const char *asset_pattern,
-                             bool include_prereleases, fs_release_t *out)
+static const cJSON *choose_release(const cJSON *root, shape_t shape, bool include_prereleases)
 {
-    cJSON *root = json ? cJSON_Parse(json) : NULL;
-    if (!cJSON_IsArray(root)) {
-        cJSON_Delete(root);
-        return FS_GH_BAD_JSON;
-    }
     const cJSON *best = NULL, *first = NULL;
     fs_version_t best_v = {0, 0, 0, 0};
     const cJSON *rel;
@@ -238,10 +232,19 @@ static fs_github_result pick(const char *json, const fs_source_t *src, shape_t s
             best_v = v;
         }
     }
-    fs_github_result r = FS_GH_NO_RELEASE;
-    if (best != NULL || first != NULL) {
-        r = read_release(best != NULL ? best : first, src, shape, asset_pattern, out);
+    return best != NULL ? best : first;
+}
+
+static fs_github_result pick(const char *json, const fs_source_t *src, shape_t shape, const char *asset_pattern,
+                             bool include_prereleases, fs_release_t *out)
+{
+    cJSON *root = json ? cJSON_Parse(json) : NULL;
+    if (!cJSON_IsArray(root)) {
+        cJSON_Delete(root);
+        return FS_GH_BAD_JSON;
     }
+    const cJSON *chosen = choose_release(root, shape, include_prereleases);
+    fs_github_result r = chosen != NULL ? read_release(chosen, src, shape, asset_pattern, out) : FS_GH_NO_RELEASE;
     cJSON_Delete(root);
     return r;
 }
@@ -381,6 +384,95 @@ fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const
         }
     }
     return entry == NULL ? FS_GH_NO_ENTRY : udb_entry(entry, src, asset_pattern, out);
+}
+
+/* Appends `name` (when it is a safe asset name) to `out`; a 17th match only sets `more`. */
+static void choices_add(fs_asset_choices *out, const char *name, bool has_size, double size)
+{
+    if (!safe_asset_name(name)) {
+        return;
+    }
+    if (out->n >= FS_CHOICES_MAX) {
+        out->more = true;
+        return;
+    }
+    fs_asset_choice *c = &out->items[out->n++];
+    strcpy(c->name, name);
+    c->has_size = has_size;
+    c->size = has_size && size >= 0 && size <= (double)UINT32_MAX ? (uint32_t)size : 0;
+}
+
+fs_github_result fs_release_list_matches(const char *json, const fs_source_t *src, bool list, bool include_prereleases,
+                                         const char *pattern, fs_asset_choices *out)
+{
+    cJSON *root = json ? cJSON_Parse(json) : NULL;
+    shape_t shape = src->kind == FS_SRC_GITLAB ? SHAPE_GITLAB : SHAPE_GITHUB;
+    const cJSON *rel = NULL;
+    fs_github_result r = FS_GH_OK;
+    if (list) {
+        if (!cJSON_IsArray(root)) {
+            r = FS_GH_BAD_JSON;
+        } else {
+            rel = choose_release(root, shape, include_prereleases);
+            r = rel != NULL ? FS_GH_OK : FS_GH_NO_RELEASE;
+        }
+    } else if (cJSON_IsObject(root)) {
+        rel = root;
+    } else {
+        r = FS_GH_BAD_JSON;
+    }
+    if (r == FS_GH_OK) {
+        const cJSON *assets = cJSON_GetObjectItemCaseSensitive(rel, "assets");
+        if (shape == SHAPE_GITLAB) {
+            assets = cJSON_IsObject(assets) ? cJSON_GetObjectItemCaseSensitive(assets, "links") : NULL;
+        }
+        if (!cJSON_IsArray(assets)) {
+            r = FS_GH_BAD_JSON;
+        }
+        const cJSON *asset;
+        cJSON_ArrayForEach(asset, assets)
+        {
+            const cJSON *name = cJSON_GetObjectItemCaseSensitive(asset, "name");
+            const cJSON *size = cJSON_GetObjectItemCaseSensitive(asset, "size");
+            if (cJSON_IsString(name) && fs_glob_match(pattern, name->valuestring)) {
+                bool has = shape != SHAPE_GITLAB && cJSON_IsNumber(size);
+                choices_add(out, name->valuestring, has, has ? size->valuedouble : 0);
+            }
+        }
+    }
+    cJSON_Delete(root);
+    return r;
+}
+
+fs_github_result fs_udb_list_matches(const fs_udb_t *db, const fs_source_t *src, const char *pattern, fs_asset_choices *out)
+{
+    const cJSON *entry = NULL, *e;
+    cJSON_ArrayForEach(e, db->root)
+    {
+        const cJSON *slug = cJSON_GetObjectItemCaseSensitive(e, "slug");
+        if (cJSON_IsString(slug) && strcmp(slug->valuestring, src->path) == 0) {
+            if (entry != NULL) {
+                return FS_GH_DUP_ENTRY;
+            }
+            entry = e;
+        }
+    }
+    if (entry == NULL) {
+        return FS_GH_NO_ENTRY;
+    }
+    if (!fs_udb_systems_include_3ds(cJSON_GetObjectItemCaseSensitive(entry, "systems"))) {
+        return FS_GH_NOT_3DS;
+    }
+    const cJSON *downloads = cJSON_GetObjectItemCaseSensitive(entry, "downloads"), *d;
+    cJSON_ArrayForEach(d, downloads)
+    {
+        if (d->string != NULL && fs_glob_match(pattern, d->string)) {
+            const cJSON *size = cJSON_GetObjectItemCaseSensitive(d, "size");
+            bool has = cJSON_IsNumber(size);
+            choices_add(out, d->string, has, has ? size->valuedouble : 0);
+        }
+    }
+    return FS_GH_OK;
 }
 
 fs_github_result fs_udb_find_release(const char *json, const fs_source_t *src, const char *asset_pattern,

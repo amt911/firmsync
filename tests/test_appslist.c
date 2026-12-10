@@ -182,6 +182,11 @@ static void test_remove(void)
     /* the last one: to the end of the file */
     CHECK(rem(three, "Three", out, sizeof(out), &n, &err));
     CHECK_EQ_STR(out, "; header\n[One]\nrepo = a/one\n\n[Two]\nrepo = a/two\nenabled = false\n# note in two\n\n");
+    /* the last one, with comments and a blank line after its keys: those are not its own, they stay (as before a next header) */
+    CHECK(rem("[One]\nrepo = a/one\n[Two]\nrepo = a/two\n\n# end note\n", "Two", out, sizeof(out), &n, &err));
+    CHECK_EQ_STR(out, "[One]\nrepo = a/one\n\n# end note\n");
+    CHECK(rem("[One]\nrepo = a/one\n[Two]\nrepo = a/two\n; mid\nenabled = false\n; end", "Two", out, sizeof(out), &n, &err));
+    CHECK_EQ_STR(out, "[One]\nrepo = a/one\n; end"); /* a comment inside the section goes with it; the one after the last key stays */
     /* the name ignores case; spaces inside the brackets, CRLF and a BOM are read as the parser does */
     CHECK(rem("\xEF\xBB\xBF[ One ]\r\nrepo = a/one\r\n[Two]\r\nrepo = a/two\r\n", "one", out, sizeof(out), &n, &err));
     CHECK_EQ_STR(out, "\xEF\xBB\xBF[Two]\r\nrepo = a/two\r\n"); /* the BOM stays */

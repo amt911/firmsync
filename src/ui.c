@@ -12,6 +12,7 @@
 #include "core/logwrap.h"
 #include "core/ui_layout.h"
 #include "core/ui_text.h"
+#include "core/ui_view.h"
 #include "icon_t3x.h"
 
 /* The pure layer's key bits must be libctru's. */
@@ -775,6 +776,62 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
         C3D_FrameEnd(0);
     }
     return -1;
+}
+
+static void draw_pick_button(fs_ui *ui, fs_ui_rect r, const char *label, bool on)
+{
+    rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, on ? C_OK : C_DISABLED, C_CARD_LINE, 1);
+    text(ui, label, (float)r.x + (float)r.w / 2, (float)r.y + (float)r.h / 2, 11, on ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)r.w - 6);
+}
+
+bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, const fs_pick_set *set, fs_pick_state *st)
+{
+    bool confirmed = false;
+    char buf[160];
+    while (aptMainLoop()) {
+        hidScanInput();
+        u32 held = hidKeysHeld();
+        bool begun = (hidKeysDown() & KEY_TOUCH) != 0;
+        touchPosition tp = {0, 0};
+        if (held & KEY_TOUCH)
+            hidTouchRead(&tp);
+        fs_pick_event ev = fs_pick_step(st, hidKeysDown(), hidKeysDownRepeat(), begun, tp.px, tp.py);
+        if (ev == FS_PICK_EV_CANCEL)
+            break;
+        if (ev == FS_PICK_EV_CONFIRM) {
+            confirmed = true;
+            break;
+        }
+        frame_begin(ui);
+        scene(ui->top);
+        draw_header(ui, m);
+        rrect_outline(8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
+        fs_ui_build_pick_title(m->lang, app_name, buf, sizeof(buf));
+        text(ui, buf, 200, 70, 14, C_TEXT, ALIGN_CENTER, true, 360);
+        text(ui, fs_ui_text(m->lang, FS_STR_PICK_HINT), 200, 100, 10, C_MUTED, ALIGN_CENTER, false, 360);
+        fs_ui_build_pick_marked(m->lang, fs_pick_marked(st), buf, sizeof(buf));
+        text(ui, buf, 200, 122, 11, C_TEXT, ALIGN_CENTER, false, 360);
+        if (set->more) {
+            fs_ui_build_pick_more(m->lang, buf, sizeof(buf));
+            text(ui, buf, 200, 168, 10, C_WARN, ALIGN_CENTER, false, 380);
+        }
+        scene(ui->bottom);
+        text(ui, app_name, 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 296);
+        for (int k = 0; k < FS_PICK_VISIBLE && st->scroll + k < st->n; k++) {
+            int idx = st->scroll + k;
+            fs_ui_rect r = fs_pick_row_rect(k);
+            fs_ui_build_pick_row(m->lang, set->items[idx].name, set->items[idx].size, set->items[idx].has_size, st->mark_seq[idx] != 0, buf, sizeof(buf));
+            rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, st->mark_seq[idx] != 0 ? C_CARD_LINE : C_CARD, idx == st->cursor ? C_OK : C_CARD_LINE,
+                          idx == st->cursor ? 2 : 1);
+            text(ui, buf, (float)r.x + 10, (float)r.y + (float)r.h / 2, 11, C_TEXT, ALIGN_LEFT, false, (float)r.w - 20);
+        }
+        draw_pick_button(ui, fs_pick_up_rect(), "^", st->cursor > 0);
+        draw_pick_button(ui, fs_pick_down_rect(), "v", st->cursor < st->n - 1);
+        draw_pick_button(ui, fs_pick_ok_rect(), fs_ui_text(m->lang, FS_STR_PICK_OK), fs_pick_marked(st) > 0);
+        draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_PICK_BAR), NULL);
+        C3D_FrameEnd(0);
+    }
+    return confirmed;
 }
 
 bool fs_ui_text_input(fs_ui *ui, const char *hint, char *out, size_t cap)
