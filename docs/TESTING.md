@@ -155,14 +155,15 @@ Mismas reglas de escritura (solo `sdmc:/`). Haz una copia de la SD antes.
    `3ds/firmsync/extras/Anemone3DS/3ds/Anemone3DS/config.json` y
    `3ds/firmsync/extras/Anemone3DS/gm9/scripts/extra.gm9` (el contenido da igual), y en `apps.ini`
    `[Anemone3DS]` con `repo = astronautlevel2/Anemone3DS` y `format = 3dsx`. Borra `sdmc:/3ds/Anemone3DS.3dsx` si existe.
-2. **Instalar (A, X).** La confirmación añade `Extras: 2 files (0 conflicts)`.
+2. **Instalar (A, X).** La confirmación añade `Extras: 2 files, 0 replace (old kept as .bak), 0 conflicts`.
    - PASS: tras **Yes** el mensaje dice `extras: 2 written`; `sdmc:/3ds/Anemone3DS/config.json` y `sdmc:/gm9/scripts/extra.gm9`
      existen con el mismo SHA-256 que sus originales de `extras/`; `log.txt` tiene una línea `extras Anemone3DS: written …` por archivo.
 3. **Actualizar con un archivo cambiado.** Edita `sdmc:/3ds/Anemone3DS/config.json` a mano, borra `sdmc:/gm9/scripts/extra.gm9`
-   y cambia en `state.json` la etiqueta de la app a una antigua (`v1.0.0`); pulsa **A** y **X**. La confirmación dice `Extras: 2 files (1 conflict)`.
+   y cambia en `state.json` la etiqueta de la app a una antigua (`v1.0.0`); pulsa **A** y **X**. La confirmación dice `Extras: 2 files, 0 replace (old kept as .bak), 1 conflict`.
    - PASS: `config.json` sigue con tu edición, aparece `config.json.new` con el contenido de `extras/`, `extra.gm9` vuelve a escribirse,
      y el mensaje dice `1 written, 1 kept as .new (config.json.new)`.
 4. **Rechazo.** Pon `extras/Anemone3DS/boot.firm` y repite: la confirmación dice `Extras: boot.firm not allowed; none copied.`, la app se
    actualiza igualmente y no se copia ningún extra; `log.txt` da el motivo completo. Bórralo después.
-5. **`dry_run = true`**: no se escribe nada de los extras; `log.txt` tiene `dry-run extras …: would be …` por archivo.
+5. **`dry_run = true`**: no se escribe nada de los extras; `log.txt` tiene `dry-run extras …: … would be written / replaced / kept as .new` por archivo (en español `se escribiría`, `se reemplazaría`, `se guardaría como .new`).
+6. **Bajo `gm9/` nunca se reemplaza.** Con la app desinstalada, deja un `sdmc:/gm9/scripts/extra.gm9` distinto del de `extras/` y reinstala: el tuyo queda intacto y aparece `extra.gm9.new`.
 - Me mandas: foto de cada confirmación y del mensaje final, `log.txt`, y el SHA-256 de los archivos de la SD y de `extras/`.

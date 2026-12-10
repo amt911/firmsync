@@ -74,6 +74,7 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 ## Extras
 
 - Azahar: an app with extras installed (`extras: 2 written`), updated (`1 written, 1 kept as .new`; the edited file kept its SHA-256) and dry-run (nothing written) as in `docs/TESTING.md` § extras. *(verified: autorun builds on the emulated SD, 2026-12-10)*
+- Under `gm9/` an extra never replaces a different file: it goes to `<file>.new` even on install; a file GodMode9's release tracks in `state.json` is refused. Extras names: ASCII only, no `~` + digit, no leading space; at most 4 MiB per file; peak memory about 8 MiB per extra (`docs/FINDINGS.md`).
 
 ## Commands that work here
 

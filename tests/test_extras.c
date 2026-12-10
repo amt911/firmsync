@@ -460,6 +460,18 @@ static void test_collisions(void)
         expect_plan_error(s, false, FS_EXTRAS_COLLISION, suffixes[i], &d);
         free(s);
     }
+    /* the rule does not depend on what is on the SD: x skipped as identical, its work-file names stay refused */
+    for (size_t i = 0; i < 4; i++) {
+        char rel[64];
+        snprintf(rel, sizeof(rel), "3ds/A/x.txt%s", suffixes[i]);
+        s = new_scan();
+        scan_add(s, "3ds/A/x.txt", "1");
+        scan_add(s, rel, "2");
+        fake_disk same = {0};
+        disk_add(&same, "sdmc:/3ds/A/x.txt", "1");
+        expect_plan_error(s, false, FS_EXTRAS_COLLISION, suffixes[i], &same);
+        free(s);
+    }
     /* unrelated names that merely share a prefix are fine */
     s = new_scan();
     scan_add(s, "3ds/A/x.txt", "1");

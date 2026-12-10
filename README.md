@@ -36,13 +36,18 @@ contra el TMD); si esa versión ya está instalada, te lo pregunta una segunda v
 **Extras por app** (opcional): si existe `sdmc:/3ds/firmsync/extras/<nombre de la app>/`, su contenido se copia
 con la app y refleja la raíz de la SD: `extras/Anemone3DS/3ds/Anemone3DS/config.json` va a
 `sdmc:/3ds/Anemone3DS/config.json` (también valen `gm9/` y `luma/plugins/`). Al **instalar** una app que no estaba
-instalada, cada extra se escribe (uno distinto que ya estuviera se reemplaza y su versión anterior queda en `.bak`);
+instalada, cada extra se escribe (uno distinto que ya estuviera se reemplaza y su versión anterior queda en `.bak`),
+salvo bajo `gm9/`: allí un extra nunca reemplaza un archivo distinto, ni al instalar, y queda al lado como `<archivo>.new`
+(y un archivo de la versión de GodMode9 que `state.json` registra se rechaza);
 al **actualizar**, solo se escriben los que faltan, y si el archivo ya existe y es distinto no se toca: el extra
-queda al lado como `<archivo>.new` y se avisa. Los idénticos se omiten. Nunca se escribe en `boot.firm`, `boot.3dsx`,
+queda al lado como `<archivo>.new` y se avisa (si ese `.new` ya tiene justo esos bytes, no se reescribe). Los idénticos se omiten. Nunca se escribe en `boot.firm`, `boot.3dsx`,
 `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`, ni en archivos que Luma o GodMode9 gestionan
-según `config.ini`, ni en la ruta de instalación de ninguna app. Límites por app: 64 archivos, 16 MiB en total y 8
-niveles de carpetas; si algo los supera o una ruta no es válida (`..`, absoluta, caracteres raros) no se copia nada
-y la confirmación dice por qué. La confirmación muestra `Extras: N files (M conflicts)`; con `dry_run = true` solo
+según `config.ini`, ni en la ruta de instalación de ninguna app. Límites por app: 64 archivos, 4 MiB por archivo,
+16 MiB en total y 8 niveles de carpetas; si algo los supera, una ruta no es válida (`..`, absoluta, caracteres raros;
+solo ASCII, sin `~` seguido de un dígito ni componentes que empiecen por espacio), hay un enlace o entrada especial en la
+carpeta, o algo en la SD estorba (una carpeta donde va un archivo, un archivo donde va una carpeta) no se copia nada
+y la confirmación dice por qué. La confirmación muestra, por ejemplo, `Extras: 3 files, 1 replaces (old kept as .bak), 1 conflict`;
+si la copia se corta por un error, el aviso dice `N of M extras copied before the error`; con `dry_run = true` solo
 se anota en `log.txt` lo que se haría.
 
 Si `apps.ini`

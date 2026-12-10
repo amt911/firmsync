@@ -160,7 +160,8 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **Per-app extras are plain SD files from `3ds/firmsync/extras/<app>/`**, planned by `core/extras.c` (limits, entry-style
   path rules, `fs_extras_dest_check` twice: at plan time and right before each write) and written only through
   `fs_safe_write`; never `boot.firm`, `boot.3dsx`, `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`,
-  a Luma/GodMode9 file or an app path. Update never overwrites a different file: it writes `<file>.new`.
+  a Luma/GodMode9 file (nor one GodMode9's release tracks in `state.json`) or an app path. Update never overwrites a different
+  file: it writes `<file>.new`; under `gm9/` neither does install. Names ASCII only, no `~digit`, no leading space; apply re-checks the SD.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: if the running Luma is older than the SD

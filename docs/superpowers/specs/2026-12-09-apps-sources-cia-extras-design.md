@@ -114,25 +114,56 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
 - On **install** every extra is written (an existing file is replaced, its old version kept as
   `.bak` by the safe-write function). On **update** only missing extras are written; an existing
   one that differs is left alone and the extra goes next to it as `<file>.new`, listed on screen.
-  Identical files are skipped.
+  Identical files are skipped; so is an extra whose `<file>.new` already holds exactly its bytes (an
+  earlier update left it): no new conflict, nothing rewritten.
+- **Under `gm9/` an extra never replaces a different file, even on install**: it goes to
+  `<file>.new`, as in the `gm9/` policy of the spec (never overwrite what the user may have changed).
+  A destination that GodMode9's release tracks in `state.json` (the per-file hashes of `gm9_release`,
+  and the files FirmSync wrote under `gm9/`) is refused as "GodMode9's file", so an extra can never
+  stand in for a file of the release: `fs_extras_dest_check` takes the state for this.
 - Allowed anywhere on the SD (including `3ds/` and `gm9/`) except: `boot.firm`, `boot.3dsx`,
   `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`, and the files Luma, GodMode9
   or another app own (same rules as an app path). Relative paths go through the archive-entry
-  checks (no `..`, no absolute, no odd characters).
-- Limits: 64 files, 16 MiB in total and 8 folder levels per app; over any of them, or with any bad
-  path, nothing is copied for that app and the reason is shown (the app itself is still installed).
-  The listing is bounded while it walks (65 files, no folder past depth 8, 4096 entries, hashing only
-  inside the byte limit), so it never reads more than the limits allow.
+  checks (no `..`, no absolute, no odd characters) and three FAT rules: **ASCII only** (FAT folds
+  other letters its own way, so two names could be one file), **no component with `~` followed by a
+  digit** (it can be a short-name alias such as `NINTEN~1`), **no component starting with a space**
+  (FAT drops it). An app name in `apps.ini` may not end in `.` or a space either, for the same reason.
+- Limits: 64 files, 16 MiB in total, **4 MiB per file** (each extra is read whole into memory to be
+  written; `docs/FINDINGS.md` has the peak) and 8 folder levels per app; over any of them, or with
+  any bad path, nothing is copied for that app and the reason is shown (the app itself is still
+  installed). The listing is bounded while it walks (65 files, no folder past depth 8, 4096 entries,
+  hashing only inside the byte limits), so it never reads more than the limits allow. The listing
+  uses `lstat`: an entry that is neither a regular file nor a folder (a link, a special file) refuses
+  the whole plan with a message naming it, it is never dropped silently; a folder past depth 8
+  refuses it too, even when empty, and the message names the folder.
+- **Length budget:** the safe write makes `<target>.tmp`, `.bak` and `.bak.old`; a plain destination
+  needs `dest + ".bak.old"` under 256 bytes, a `.new` target needs `dest + ".new.bak.old"`. It is
+  refused when the plan is made, never in the middle of the copy.
 - **Install vs update:** install = the app's status was Not installed before this install; update =
-  anything else. Install replaces a different file (the safe write keeps its `.bak`); update writes
-  only the missing ones and puts a different one next to it as `<file>.new`.
-- Two extras for one destination (case-insensitive), or one that is another's `.tmp`, `.bak`,
-  `.bak.old` or `.new`, are refused: the safe write would trample the neighbour.
+  anything else. Install replaces a different file (the safe write keeps its `.bak`), except under
+  `gm9/`; update writes only the missing ones and puts a different one next to it as `<file>.new`.
+- **Collisions:** two extras for one destination (case-insensitive), or one that is another's `.tmp`,
+  `.bak`, `.bak.old` or `.new`, are refused; so is an extra that is a work file (`.tmp`, `.bak`,
+  `.bak.old`) of any target the plan writes, where the target is the destination, or `<dest>.new`
+  for a conflict (`x.new.bak` next to `x`). The safe write would trample the neighbour.
+- **What the plan looks at on the SD** (through one callback, so the core stays testable): the
+  destination and its `.new`, with SHA-256; whether the destination, the target or any work file of
+  the target is a **folder**; whether a parent component of the path exists as a **file**. Any of
+  these refuses the plan with a message, before anything is written.
 - The destination rules are one pure function (`fs_extras_dest_check`), used when the plan is made and
   again right before each write; the bytes must still have the planned SHA-256 when they are written.
-  `docs/FINDINGS.md` has the rest.
-- The confirmation adds `Extras: N files (M conflicts)` (or the one-line refusal); the result message
-  lists the first conflicts and `log.txt` every file. `dry_run` logs the plan and writes nothing.
+  **Apply re-checks the SD:** the plan stores the state it saw for each file (absent, or SHA-256; for
+  a `.new` the destination and the target); right before each write the apply reads it again and,
+  if anything changed, refuses that file and stops (EN/ES message). A replacement never replaces
+  bytes it did not plan for. `docs/FINDINGS.md` has the rest.
+- The confirmation adds one line, e.g. `Extras: 3 files, 1 replaces (old kept as .bak), 1 conflict`
+  (or the one-line refusal); the result message lists the first conflicts and `log.txt` every file.
+  If the copy stops on an error the on-screen note says `N of M extras copied before the error`
+  with the reason (the failing file is in `log.txt`, which lists every file). `dry_run` logs the plan
+  in the conditional (`would be written`, `would be replaced`, `would be kept as .new`; in Spanish
+  `se escribiría`, `se reemplazaría`, `se guardaría como .new`) and writes nothing.
   Extras are copied only after the app's install finished (not when a CIA reinstall question is
-  declined), and an app without an extras folder behaves as before. The folder is read with a
-  read-only directory listing in `src/fsutil.c`; the writes go through `fs_safe_write`.
+  declined), and an app without an extras folder behaves as before. Whether the install is fresh is a
+  parameter of that install; the one flag kept between the install and the reinstall question is
+  cleared when the install ends or the question is declined. The folder is read with a read-only
+  directory listing in `src/fsutil.c`; the writes go through `fs_safe_write`.
