@@ -8,10 +8,11 @@
   tools/audit-strings.py --selftest runs the real check over planted source trees and requires the right exit codes
 
 Hard flags: SPEC (EN and ES printf specifiers differ, compared in order, `%%` included), PCT (a lone `%` that is not `%%`),
-ES? (a Spanish question or exclamation mark opened and not closed), COUNT (parsed pairs != FS_TR( calls).
+ES? (a Spanish question or exclamation mark opened and not closed), COUNT (parsed pairs != FS_TR( calls, over the same text), WRAPPER (a #define other than FS_TR's own that contains FS_TR).
 Soft flags: LONG (over 64 characters with each specifier counted as 12: does not fit the one-line message), NOWHAT (error-like,
 no specifier and no mention of the log), SPACE (a double space: layout text does it on purpose).
-It does not judge the wording: that is a human review (docs/superpowers/plans/2026-12-10-error-strings-audit.md).
+Limit of the ES ? check: only a "?" that follows a letter, digit or ")" counts as a closing mark, so a "?" inside a list of
+characters (such as "< > ? |") is ignored, and a Spanish question that is closed by such a "?" is not seen. It does not judge the wording: that is a human review (docs/superpowers/plans/2026-12-10-error-strings-audit.md).
 """
 import re, sys, pathlib, tempfile, subprocess
 
@@ -19,8 +20,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIT = r'"(?:[^"\\]|\\.)*"'
 # a string may be literals and upper-case macros side by side ("..." FIRMSYNC_DIR "..."); the macro text carries no specifier
 PART = r'(?:' + LIT + r'|[A-Z][A-Z0-9_]*)'
-PAIR = re.compile(r'FS_TR\(\s*[^,]+,\s*(' + PART + r'(?:\s*' + PART + r')*),\s*(' + PART + r'(?:\s*' + PART + r')*)\)', re.S)
-CALL = re.compile(r'\bFS_TR\(')
+PAIR = re.compile(r'\bFS_TR\s*\(\s*[^,]+,\s*(' + PART + r'(?:\s*' + PART + r')*),\s*(' + PART + r'(?:\s*' + PART + r')*)\)', re.S)
+CALL = re.compile(r'\bFS_TR\s*\(')
+DEF = re.compile(r'^[ \t]*#[ \t]*define[ \t]+FS_TR\b')
+DEFINE_WITH = re.compile(r'^[ \t]*#[ \t]*define\b')
 ERRWORD = re.compile(r'could not|cannot|can\'t|error|failed|refus|not (a|an|valid|found|allowed|enough)|no se pudo|falló|rechaz|no es|no hay|inválid|demasiado', re.I)
 # one printf conversion: %%, or flags (no space flag), width / *, precision, length, conversion
 SPEC = re.compile(r'%(?:%|[-#0+]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|j|t|L)?[diouxXeEgGcsp])')
@@ -39,6 +42,18 @@ def lone_percent(t):
     return "%" in SPEC.sub("", t)
 
 
+def blank_definition(text):
+    """Blanks the definition of FS_TR itself (and its continuation lines); every other line stays, so calls and pairs see the same text."""
+    out, skipping = [], False
+    for line in text.split("\n"):
+        if skipping or DEF.match(line):
+            skipping = line.rstrip().endswith("\\")
+            out.append("")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def sources(root):
     files = sorted(list((root / "src").rglob("*.c")) + list((root / "include").rglob("*.h")))
     return files
@@ -49,8 +64,12 @@ def audit(root, show_all=False, check=False, out=sys.stdout, err=sys.stderr):
     rows = []
     calls = 0
     for f in sources(root):
-        text = f.read_text()
-        calls += sum(len(CALL.findall(line)) for line in text.split("\n") if not line.lstrip().startswith("#define"))
+        text = blank_definition(f.read_text())
+        calls += len(CALL.findall(text))  # the same text the pairs come from, so a #define cannot cancel a bad call
+        for i, line in enumerate(text.split("\n")):
+            if DEFINE_WITH.match(line) and CALL.search(line):
+                bad += 1  # a wrapper macro hides its strings from this audit
+                print(f"WRAPPER: {f.relative_to(root)}:{i + 1}: a #define that contains FS_TR is never audited: {line.strip()[:100]}", file=err)
         for m in PAIR.finditer(text):
             en, es = join(m.group(1)), join(m.group(2))
             line = text.count("\n", 0, m.start()) + 1
@@ -93,6 +112,11 @@ def selftest():
         ("length modifier and star", 'x = FS_TR(l, "%08lX %*d %.*s", "%08lX %*d %.*s");\n', 0),
         ("unclosed Spanish ?", 'x = FS_TR(l, "ok?", "¿ok");\n', 1),
         ("macro between literals", 'x = FS_TR(l, "in " DIR_X ", own %s", "en " DIR_X ", propio %s");\n', 0),
+        ("a #define cannot cancel an unparsable call", '#define OTHER(x) (x)\nx = FS_TR(l, en_text, "b");\n', 1),
+        ("FS_TR with a space before the paren", 'x = FS_TR (l, en_text, "b");\n', 1),
+        ("FS_TR with a space, clean", 'x = FS_TR (l, "a %s", "b %s");\n', 0),
+        ("a wrapper macro", '#define MY_TR(a, b) FS_TR(l, a, b)\nx = MY_TR("a", "b");\n', 1),
+        ("a multi-line definition of FS_TR", '#define FS_TR(lang, en, es) \\\n    ((lang) ? (es) : (en))\nx = FS_TR(l, "a", "b");\n', 0),
         ("a definition is not a call", '#define FS_TR(lang, en, es) ((lang) ? (es) : (en))\nx = FS_TR(l, "a", "b");\n', 0),
     ]
     failed = 0

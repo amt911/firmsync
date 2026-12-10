@@ -129,6 +129,8 @@ ROWS = [
     ("msg-same-form", "path and path.tmp are shown in one shortened form", "src/core/msgfmt.c", "strlen(path + bl) <= 8", "strlen(path + bl) <= 0", "test-msgfmt"),
     ("msg-utf8-head", "a shortened path is not cut inside a UTF-8 character", "src/core/msgfmt.c", "while (head > 0 && IS_CONT(path[head])) {", "while (0) {", "test-msgfmt"),
     ("msg-tiny-cap", "a tiny buffer gets just the dots", "src/core/msgfmt.c", "if (cap < 16) {", "if (cap < 1) {", "test-msgfmt"),
+    ("audit-define-count", "the call count and the parsed pairs come from the same text", "tools/audit-strings.py", "calls += len(CALL.findall(text))", "calls += len(CALL.findall(text)) - 1", "audit-strings"),
+    ("audit-space", "FS_TR followed by a space is still found", "tools/audit-strings.py", "CALL = re.compile(r'\\bFS_TR\\s*\\(')", "CALL = re.compile(r'\\bFS_TR\\(')", "audit-strings"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---
