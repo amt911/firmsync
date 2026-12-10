@@ -29,3 +29,8 @@ void fs_msg_stopped(fs_lang lang, const char *path, const char *tmp, const char 
                    "PARADA: FALTA %s. Renombra %s a %s (GodMode9 o un PC). Archivo viejo: %s."),
              p, t, p, b);
 }
+
+bool fs_msg_show_long(bool is_error, size_t len, unsigned seq, unsigned shown_seq)
+{
+    return is_error && len > FS_MSG_LINE_MAX && seq != shown_seq;
+}

@@ -32,6 +32,8 @@ void fs_log(const char *fmt, ...)
     fclose(f);
 }
 
+#define LOG_LINE_MAX 1024
+
 /* The last `max_lines` lines of one file (each malloc'd). */
 static int read_tail(FILE *f, char **lines, int max_lines)
 {
@@ -42,8 +44,13 @@ static int read_tail(FILE *f, char **lines, int max_lines)
         return 0;
     }
     int n = 0;
-    char buf[512];
+    char buf[LOG_LINE_MAX]; /* the longest line FirmSync writes is about 700 bytes: a message of 384 plus a path of 255 */
     while (fgets(buf, sizeof(buf), f) != NULL) {
+        if (strchr(buf, '\n') == NULL && !feof(f)) { /* longer than the buffer: keep its start, drop the rest, never a second entry */
+            int ch;
+            while ((ch = fgetc(f)) != EOF && ch != '\n') {
+            }
+        }
         buf[strcspn(buf, "\r\n")] = '\0';
         size_t blen = strlen(buf) + 1;
         char *copy = malloc(blen);

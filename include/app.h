@@ -123,6 +123,7 @@ typedef struct {
     int rate_remaining; /* -1 unknown */
     time_t last_check;  /* when the last check got an answer, 0 = never */
     bool net_ready;
+    unsigned message_seq; /* bumped by every say(): the UI shows a long error once per message, even when the text repeats */
     char message[400];
     bool message_is_error;
     bool state_ok;         /* state.json absent or parsed; false = unreadable: never written */

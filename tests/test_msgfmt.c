@@ -56,5 +56,12 @@ int main(void)
     char msg[384];
     fs_msg_stopped(FS_LANG_EN, "sdmc:/boot.firm", "sdmc:/boot.firm.tmp", "sdmc:/boot.firm.bak", msg, sizeof(msg));
     CHECK_EQ_STR(msg, "STOPPED: sdmc:/boot.firm is MISSING. Rename sdmc:/boot.firm.tmp to sdmc:/boot.firm (GodMode9 or a PC). Old file: sdmc:/boot.firm.bak.");
+    /* when the long copy is shown: errors over the line length, once per message (sequence number), even if the text repeats */
+    CHECK(fs_msg_show_long(true, FS_MSG_LINE_MAX + 1, 5, 4));
+    CHECK(!fs_msg_show_long(true, FS_MSG_LINE_MAX + 1, 5, 5)); /* already shown */
+    CHECK(fs_msg_show_long(true, FS_MSG_LINE_MAX + 1, 6, 5));  /* the same text said again: a new seq */
+    CHECK(!fs_msg_show_long(true, FS_MSG_LINE_MAX, 6, 5));     /* fits the line */
+    CHECK(!fs_msg_show_long(false, 300, 6, 5));                /* not an error */
+    CHECK(!fs_msg_show_long(true, 0, 6, 5));
     return CHECK_DONE();
 }

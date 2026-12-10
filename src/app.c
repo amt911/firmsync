@@ -31,7 +31,15 @@ static void say(fs_app *app, bool error, const char *fmt, ...)
     vsnprintf(app->message, sizeof(app->message), fmt, ap);
     va_end(ap);
     app->message_is_error = error;
+    app->message_seq++;
     fs_log("%s%s", error ? "ERROR: " : "", app->message);
+}
+
+/* "errno 2", "larger than allowed", ...: why fs_read_file_ex failed, in the app's language. */
+static const char *why_text(const fs_app *app, const fs_io_fail *f, char *buf, size_t n)
+{
+    fs_io_fail_text(f, app->lang, buf, n);
+    return buf;
 }
 
 static void read_sd_versions(fs_app *app)
@@ -59,8 +67,10 @@ static void load_config(fs_app *app)
         }
         fs_log(FS_TR(app->lang, "created %s with the defaults", "creado %s con los valores por defecto"), FS_CONFIG_PATH);
     }
-    if (!fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
-        snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not read %s (missing, too big or the SD card is unreadable).", "No se pudo leer %s (falta, es demasiado grande o la SD no se lee)."), FS_CONFIG_PATH);
+    fs_io_fail why;
+    char wbuf[48];
+    if (!fs_read_file_ex(FS_CONFIG_PATH, 64 * 1024, &text, &len, &why)) {
+        snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not read %s (%s). Check the SD card.", "No se pudo leer %s (%s). Revisa la SD."), FS_CONFIG_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
         return;
     }
     app->lang = fs_config_peek_language((const char *)text, len); /* errors below already in it */
@@ -83,8 +93,10 @@ static void load_apps(fs_app *app)
     if (!fs_file_exists(FS_APPS_PATH)) {
         return;
     }
-    if (!fs_read_file(FS_APPS_PATH, 64 * 1024, &text, &len)) {
-        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "Could not read %s (too big or the SD card is unreadable).", "No se pudo leer %s (es demasiado grande o la SD no se lee)."), FS_APPS_PATH);
+    fs_io_fail why;
+    char wbuf[48];
+    if (!fs_read_file_ex(FS_APPS_PATH, 64 * 1024, &text, &len, &why)) {
+        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "Could not read %s (%s). Check the SD card.", "No se pudo leer %s (%s). Revisa la SD."), FS_APPS_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
         fs_log("ERROR %s", app->apps_error);
         return;
     }
@@ -114,8 +126,10 @@ static void load_state(fs_app *app)
         return;
     }
     app->state_ok = false;
-    if (!fs_read_file(FS_STATE_PATH, 256 * 1024, &text, &len)) {
-        fs_log(FS_TR(app->lang, "WARNING: could not read %s (or it is too big); state.json will not be written", "AVISO: no se pudo leer %s (o es demasiado grande); no se escribirá state.json"), FS_STATE_PATH);
+    fs_io_fail why;
+    char wbuf[48];
+    if (!fs_read_file_ex(FS_STATE_PATH, 256 * 1024, &text, &len, &why)) {
+        fs_log(FS_TR(app->lang, "WARNING: could not read %s (%s); state.json will not be written", "AVISO: no se pudo leer %s (%s); no se escribirá state.json"), FS_STATE_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
         return;
     }
     char *json = malloc(len + 1);
@@ -897,7 +911,10 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
         char src[FS_PATH_MAX];
         if (snprintf(src, sizeof(src), "%s/%s", dir, fs_luma_file_rel((fs_luma_file)f)) < (int)sizeof(src) &&
             fs_file_exists(src)) {
-            if (!fs_read_file(src, cap[f], &job->data[f], &job->len[f])) {
+            fs_io_fail why;
+            if (!fs_read_file_ex(src, cap[f], &job->data[f], &job->len[f], &why)) {
+                char wbuf[48];
+                fs_log(FS_TR(app->lang, "Luma3DS: could not read %s (%s)", "Luma3DS: no se pudo leer %s (%s)"), src, why_text(app, &why, wbuf, sizeof(wbuf)));
                 job->data[f] = NULL; /* too big or unreadable: the plan says "missing" */
             }
         }
@@ -1077,12 +1094,16 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
 
     /* The payload and its .sha (capped reads). */
     char src[FS_PATH_MAX];
+    fs_io_fail why;
+    char wbuf[48];
     if (snprintf(src, sizeof(src), "%s/GodMode9.firm", dir) < (int)sizeof(src) && fs_file_exists(src) &&
-        !fs_read_file(src, FS_FIRM_MAX_SIZE, &job->firm, &job->firm_len)) {
+        !fs_read_file_ex(src, FS_FIRM_MAX_SIZE, &job->firm, &job->firm_len, &why)) {
+        fs_log(FS_TR(app->lang, "GodMode9: could not read %s (%s)", "GodMode9: no se pudo leer %s (%s)"), src, why_text(app, &why, wbuf, sizeof(wbuf)));
         job->firm = NULL; /* too big or unreadable: the plan says "missing" */
     }
     if (snprintf(src, sizeof(src), "%s/GodMode9.firm.sha", dir) < (int)sizeof(src) && fs_file_exists(src) &&
-        !fs_read_file(src, 4096, &job->sha, &job->sha_len)) {
+        !fs_read_file_ex(src, 4096, &job->sha, &job->sha_len, &why)) {
+        fs_log(FS_TR(app->lang, "GodMode9: could not read %s (%s)", "GodMode9: no se pudo leer %s (%s)"), src, why_text(app, &why, wbuf, sizeof(wbuf)));
         job->sha = NULL;
     }
     in.firm = job->firm;
@@ -1824,12 +1845,15 @@ bool fs_app_set_browser(fs_app *app, bool on)
     size_t len = 0;
     char *out = NULL;
     char err[384] = "";
+    fs_io_fail why;
     bool saved = false;
     fs_config_t *check = malloc(sizeof(*check)); /* the parse-before-write copy: 64 apps do not fit on the stack */
     if (check == NULL) {
         snprintf(err, sizeof(err), "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
-    } else if (!fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
-        snprintf(err, sizeof(err), FS_TR(lang, "Could not read %s.", "No se pudo leer %s."), FS_CONFIG_PATH);
+    } else if (!fs_read_file_ex(FS_CONFIG_PATH, 64 * 1024, &text, &len, &why)) {
+        char wbuf[48];
+        fs_io_fail_text(&why, lang, wbuf, sizeof(wbuf));
+        snprintf(err, sizeof(err), FS_TR(lang, "Could not read %s (%s).", "No se pudo leer %s (%s)."), FS_CONFIG_PATH, wbuf);
     } else {
         size_t need = fs_config_set_browser((const char *)text, len, on, NULL, 0);
         out = malloc(need + 1);
@@ -1891,8 +1915,10 @@ static bool read_apps_text(fs_app *app, size_t extra, uint8_t **text, size_t *le
     *text = NULL;
     *len = 0;
     if (fs_file_exists(FS_APPS_PATH)) {
-        if (!fs_read_file(FS_APPS_PATH, 64 * 1024, text, len)) {
-            say(app, true, FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_APPS_PATH);
+        fs_io_fail why;
+        char wbuf[48];
+        if (!fs_read_file_ex(FS_APPS_PATH, 64 * 1024, text, len, &why)) {
+            say(app, true, FS_TR(app->lang, "Could not read %s (%s).", "No se pudo leer %s (%s)."), FS_APPS_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
             return false;
         }
     }

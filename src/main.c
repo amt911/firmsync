@@ -11,6 +11,7 @@
 
 #include "app.h"
 #include "core/ctrnand_text.h"
+#include "core/msgfmt.h"
 #include "core/text.h"
 #include "core/udb_search.h"
 #include "core/ui_layout.h"
@@ -226,7 +227,7 @@ typedef struct {
     char sd[2][24];
     char running[24];
     char ctrnand[2][64]; /* the CTRNAND line of each card (milestone 6) */
-    char shown_msg[400]; /* the last long error already shown in full */
+    unsigned shown_seq; /* app->message_seq of the last long error already shown in full */
     char source_label[FS_UI_MAX_APPS][24]; /* "GitHub 3DSX+CIA" per app row */
     char label[64];
     const char *busy_msg; /* shown instead of app->message while an operation runs */
@@ -1082,19 +1083,14 @@ static void discard_input(void)
 }
 
 /* The message line is one short line: an error that does not fit it (the renderer would shrink it to nothing) is also shown in
- * full, wrapped, on the log screen (B returns). Once per message. */
-#define LONG_MESSAGE 64
+ * full, wrapped, on the log screen (B returns). Once per message: fs_msg_show_long decides from the message sequence number. */
 static void show_long_error(session *s)
 {
     const fs_app *app = s->app;
-    if (!app->message_is_error || strlen(app->message) <= LONG_MESSAGE) {
-        s->shown_msg[0] = '\0'; /* another message: the same long one later is new again */
+    if (!fs_msg_show_long(app->message_is_error, strlen(app->message), app->message_seq, s->shown_seq)) {
         return;
     }
-    if (strcmp(app->message, s->shown_msg) == 0) {
-        return;
-    }
-    snprintf(s->shown_msg, sizeof(s->shown_msg), "%s", app->message);
+    s->shown_seq = app->message_seq;
     char lines[16][FS_UI_CONFIRM_LINE_MAX];
     const char *shown[16];
     int n = fs_cn_wrap(app->message, 46, 16, lines);
@@ -1163,19 +1159,6 @@ static void run_ui(fs_ui *ui, fs_app *app)
         }
         build_model(&s);
         const fs_ui_action act = fs_ui_poll(&s.model, down, touched, tp.px, tp.py);
-        switch (act) { /* an action that can say something starts: its message, even equal to the last one, is shown anew */
-        case FS_UI_ACT_CHECK:
-        case FS_UI_ACT_UPDATE_LUMA:
-        case FS_UI_ACT_UPDATE_GM9:
-        case FS_UI_ACT_SYNC_CTRNAND:
-        case FS_UI_ACT_TOGGLE_BROWSER:
-        case FS_UI_ACT_SELF_UPDATE:
-        case FS_UI_ACT_REMOVE:
-            s.shown_msg[0] = '\0';
-            break;
-        default:
-            break;
-        }
         switch (act) {
         case FS_UI_ACT_EXIT:
             exiting = true; /* never mid-operation: those run inside the calls below */
