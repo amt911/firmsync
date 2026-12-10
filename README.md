@@ -10,8 +10,8 @@ Aplicación homebrew para Nintendo 3DS que mantiene al día el CFW de la consola
 
 Hace:
 
-- Comprueba la última versión de **Luma3DS** y de **GodMode9** (GitHub) y te la enseña; **nunca descarga ni escribe nada sin
-  que tú pulses y confirmes**.
+- Comprueba la última versión de **Luma3DS** y de **GodMode9** (GitHub) y te la enseña; **nunca descarga nada ni escribe en la NAND
+  ni en archivos instalados sin que tú pulses y confirmes**. Al arrancar solo crea `config.ini` y `log.txt` en `sdmc:/3ds/firmsync/`.
 - Instala **Luma3DS** en la SD (`boot.firm`, `boot.3dsx`, `config/ssl/cacert.pem`) y lo **sincroniza con CTRNAND**
   (`nand:/boot.firm`), para que la consola arranque también sin SD.
 - Actualiza **GodMode9**: su payload `.firm` y la carpeta `gm9/`, sin tocar tus scripts ni los archivos que hayas cambiado.
@@ -24,7 +24,7 @@ No hace:
 
 - No instala Luma3DS ni un CFW desde cero (necesitas ya un 3DS con Luma que arranque), ni toca la NAND de otro modo que no sea el
   `boot.firm` de Luma y el payload de GodMode9 de `/rw/luma/payloads/`.
-- No envía ninguna petición a internet hasta que tú lo pides (la red se prepara al abrir, pero no se envía nada), ni datos personales; solo consulta las APIs de las webs de las apps.
+- No envía ninguna petición hasta que pulsas un botón; entonces consulta las APIs de las releases y descarga los archivos de la release. No envía datos personales.
 - No hace copias de la NAND (eso lo hace GodMode9, ver Seguridad).
 - Cualquier escritura fuera de las rutas permitidas se rechaza, diga lo que diga la configuración.
 
@@ -152,7 +152,7 @@ La carpeta `gm9/` (`gm9_folder_path`) sigue esta política, archivo por archivo,
 
 No instala `GodMode9_dev.firm` ni `ntrboot/`. Para saber qué has tocado, FirmSync guarda los hashes de lo que instaló en
 `sdmc:/3ds/firmsync/state.json`: si borras ese archivo, todo lo que difiera se trata como conflicto (nada se pisa). Con
-`dry_run = true` solo se anota en `log.txt` lo que se haría.
+`dry_run = true` escribe un `.tmp`, lo verifica y lo borra; no coloca nada (ver `dry_run`).
 
 ### Sincronizar con CTRNAND (Y) — escribe en la NAND
 

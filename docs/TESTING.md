@@ -385,5 +385,14 @@ archivo de `sdmc:/3ds/firmsync/fake-self/` (`release.json`, `FirmSync.3dsx` o `F
 2. **Error largo.** Rompe una línea de `config.ini` (por ejemplo `sd_path = sdmc:/boot.bin`) y abre la app. PASS: sale la pantalla de
    registro con el mensaje entero, partido en líneas legibles (B vuelve), y la línea de estado sigue diciendo el error.
    (Azahar: escenarios `Q` en inglés y `Q2` en español.)
-3. **Errores de escritura.** Los mensajes de escritura en la SD llevan `errno` y qué hacer (SD llena o bloqueada); cada rechazo
+3. **GodMode9 con rutas propias.** Con `gm9_*` de `config.ini` apuntando a rutas propias (Azahar: escenarios `P` y `P2` de
+   `tools/azahar/gm9-scenarios.sh`), instala con `dry_run = true` y luego `false`. PASS: los archivos aparecen en esas rutas y
+   no en las de por defecto; la confirmación y `log.txt` nombran esas rutas.
+4. **Rotación del registro.** Con un `log.txt` de más de ~1 MiB, abre la app y pulsa el botón del registro (Azahar: escenario `R`).
+   PASS: existe `log.old.txt`, `log.txt` empieza nuevo, y la pantalla de registro muestra las últimas líneas de ambos.
+5. **Texto PARADA/STOPPED completo.** Si un reemplazo falla tras mover el original (no hay escenario de manipulación en el
+   emulador; en consola, solo si ocurre), el mensaje dice qué falta, qué renombrar y el archivo viejo, y termina con
+   "Full paths: log.txt." / "Rutas completas: log.txt.". PASS: el final del texto no está cortado y `log.txt` lleva la línea
+   `ERROR: restoring ...` con las tres rutas completas, sin abreviar. (El texto y su longitud máxima los prueba `make test-msgfmt`.)
+6. **Errores de escritura.** Los mensajes de escritura en la SD llevan `errno` y qué hacer (SD llena o bloqueada); cada rechazo
    antes de escribir deja `NOT WRITTEN <ruta>: <motivo>` en `log.txt`.
