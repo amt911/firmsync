@@ -135,7 +135,7 @@ static bool net_perform(const char *url, const char *accept, bool gzip, size_t m
     memset(resp, 0, sizeof(*resp));
     CURL *c = curl_easy_init();
     if (c == NULL) {
-        snprintf(err, errlen, "%s", FS_TR(lang, "Could not set up the connection.", "No se pudo preparar la conexión."));
+        snprintf(err, errlen, "%s", FS_TR(lang, "Could not set up the connection (out of memory). Close other apps and try again.", "No se pudo preparar la conexión (sin memoria). Cierra otras apps e inténtalo de nuevo."));
         return false;
     }
     sink body = {NULL, 0, 0, max_len, false, chunk, chunk_ctx};
@@ -187,7 +187,7 @@ static bool net_perform(const char *url, const char *accept, bool gzip, size_t m
         } else if (cc == CURLE_HTTP_RETURNED_ERROR) {
             snprintf(err, errlen, FS_TR(lang, "The download answered HTTP %ld.", "La descarga respondió HTTP %ld."), resp->status);
         } else if (cc == CURLE_WRITE_ERROR && chunk != NULL) {
-            snprintf(err, errlen, "%s", FS_TR(lang, "Could not write the download to the SD card.", "No se pudo escribir la descarga en la tarjeta SD."));
+            snprintf(err, errlen, FS_TR(lang, "Could not write the download to the SD card (curl %d). Is it full or locked?", "No se pudo escribir la descarga en la tarjeta SD (curl %d). ¿Está llena o bloqueada?"), (int)cc);
         } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
             snprintf(err, errlen, "%s", FS_TR(lang, "Cancelled.", "Cancelado."));
         } else if (cc == CURLE_PEER_FAILED_VERIFICATION || cc == CURLE_SSL_CACERT_BADFILE) {

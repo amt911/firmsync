@@ -58,7 +58,7 @@ typedef struct {
 static void cn_env(fs_cn_input *now, void *vctx)
 {
     const fs_app *app = ((const env_ctx *)vctx)->app;
-    now->sync_enabled = now->comp == FS_CN_LUMA ? app->cfg.luma.ctrnand_sync : app->cfg.gm9.ctrnand_payload_sync;
+    now->sync_enabled = fs_cn_paths_from_config(&app->cfg, now->comp).sync_enabled;
     now->min_battery_percent = app->cfg.min_battery_percent;
     now->luma_running = fs_luma_running_version(&now->running);
     now->running_valid = now->luma_running;
@@ -75,17 +75,17 @@ static void cn_env(fs_cn_input *now, void *vctx)
 
 static const char *cn_src(const fs_app *app, int i)
 {
-    return i == 0 ? app->cfg.luma.sd_path : app->cfg.gm9.sd_payload_path;
+    return fs_cn_paths_from_config(&app->cfg, i == 0 ? FS_CN_LUMA : FS_CN_GM9).sd_src;
 }
 
 static const char *cn_dest(const fs_app *app, int i)
 {
-    return i == 0 ? app->cfg.luma.ctrnand_path : app->cfg.gm9.ctrnand_payload_path;
+    return fs_cn_paths_from_config(&app->cfg, i == 0 ? FS_CN_LUMA : FS_CN_GM9).dest;
 }
 
 static bool cn_wanted(const fs_app *app, int i)
 {
-    return app->comps[i].enabled && (i == 0 ? app->cfg.luma.ctrnand_sync : app->cfg.gm9.ctrnand_payload_sync);
+    return app->comps[i].enabled && fs_cn_paths_from_config(&app->cfg, i == 0 ? FS_CN_LUMA : FS_CN_GM9).sync_enabled;
 }
 
 static void cn_check_one(fs_app *app, int i)

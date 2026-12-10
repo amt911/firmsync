@@ -3,6 +3,7 @@
 #ifndef FIRMSYNC_FSUTIL_H
 #define FIRMSYNC_FSUTIL_H
 
+#include "core/ioreason.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -25,12 +26,15 @@
 
 /* Whole file into a malloc'd buffer (free it). False if missing, unreadable or over max_len. */
 bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len);
+/* The same, and says why it failed (a code only when a system call set one). `why` may be NULL. */
+bool fs_read_file_ex(const char *path, size_t max_len, uint8_t **data, size_t *len, fs_io_fail *why);
 bool fs_file_exists(const char *path);
 /* SHA-256 of a file of any size, read in chunks. False when it cannot be read. */
 bool fs_file_sha256(const char *path, uint8_t out[FS_SHA256_SIZE]);
 
 /* Creates every missing directory of `path`'s parent; `path` must pass fs_path_check_sd. */
 bool fs_make_parents(const char *path);
+bool fs_make_parents_ex(const char *path, fs_io_fail *why);
 
 typedef struct {
     const char *path;        /* sdmc:/... (CTRNAND comes with milestone 6) */

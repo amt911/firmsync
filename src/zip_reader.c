@@ -130,7 +130,8 @@ bool fs_zip_extract(const uint8_t *zip, size_t zip_len, size_t index, uint32_t e
         break;
     }
     if (!ok && err[0] == '\0') {
-        snprintf(err, errlen, FS_TR(lang, "Could not unpack entry %zu.", "No se pudo descomprimir la entrada %zu."), index);
+        snprintf(err, errlen, FS_TR(lang, "Could not unpack entry %zu (libarchive %d: %s). The download may be corrupt: try again.", "No se pudo descomprimir la entrada %zu (libarchive %d: %s). La descarga puede estar dañada: inténtalo de nuevo."), index,
+                 archive_errno(a), archive_error_string(a) ? archive_error_string(a) : "?");
     }
     archive_read_free(a);
     return ok;

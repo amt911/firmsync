@@ -14,6 +14,7 @@ steps (one per line, '#' starts a comment):
                              steps that are safe to repeat (never a confirmation's Yes).
   untilframe [TIMEOUT_S]     wait until the emulator window shows something other than black, then 3 s more (input before that is lost)
   untilfile PATH [TIMEOUT_S] the same for a file that must exist
+  dismiss                   click OK on Azahar's crash dialog (also done before every shot)
   pause SECONDS              a short fixed pause (a key repeat, an animation); not for waiting on the program
   sh COMMAND                 a shell command (FS_SD = the emulated SD root)
 """
@@ -62,6 +63,13 @@ def log_has(text):
         return False
 
 
+def dismiss_crash_dialog():
+    """Azahar's "Unfortunately, Azahar seems to have crashed" box (its crash handler, seen in most runs although the emulated
+    app keeps running) covers the screens. Its OK button is at 1069 577 on the 1280x960 display, outside both emulated screens,
+    so the click is harmless when the box is absent."""
+    click(1069, 577)
+
+
 for ln in open(STEPS).read().splitlines():
     line = ln.split("#")[0].strip()
     if not line:
@@ -71,7 +79,10 @@ for ln in open(STEPS).read().splitlines():
         key(p[1], float(p[2]) if len(p) > 2 else 0.25)
     elif p[0] == "click":
         click(int(p[1]), int(p[2]))
+    elif p[0] == "dismiss":
+        dismiss_crash_dialog()
     elif p[0] == "shot":
+        dismiss_crash_dialog()  # a capture is never covered by Azahar's crash dialog
         subprocess.run(["import", "-window", "root", os.path.join(OUT, p[1] + ".png")], check=False)
     elif p[0] == "until":
         rest = line.split(None, 1)[1]

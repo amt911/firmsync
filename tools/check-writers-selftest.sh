@@ -7,7 +7,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 fails=0
 
-fresh() { rm -rf "$work/t"; mkdir -p "$work/t"; cp -r src include tools "$work/t/"; }
+fresh() { rm -rf "$work/t"; mkdir -p "$work/t/tests"; cp -r src include tools "$work/t/"; cp Makefile "$work/t/"; cp tests/host.mk "$work/t/tests/"; }
 # plant FILE LINE... : appends the line to FILE of the scratch copy
 plant() { printf '%s\n' "$2" >>"$work/t/$1"; }
 run() { (cd "$work/t" && NM="${NM:-}" bash tools/check-writers.sh "$@" 2>&1); }
@@ -53,6 +53,55 @@ fresh; plant src/ui.c 'static void t(void){ FSUSER_GetArchiveResource(0, 0); }'
 expect_fail "FSUSER_GetArchiveResource outside fsutil.c" "FSUSER_ outside src/fsutil.c"
 fresh; plant src/ui.c 'static void t(void){ FSUSER_OpenDirectory(0, 0, 0); }'
 expect_fail "FSUSER_OpenDirectory outside fsutil.c" "FSUSER_ outside src/fsutil.c"
+
+# log.c may append to log.txt and read both logs, nothing else
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_OLD_PATH, "r");
+    (void)f; }'
+expect_pass "log.c reads log.old.txt"
+for mode in w a wb r+ ; do
+    fresh; plant src/log.c "static void t(void){ FILE *f = fopen(FS_LOG_OLD_PATH, \"$mode\"); (void)f; }"
+    expect_fail "log.c opens log.old.txt with \"$mode\"" "not allowed in log.c"
+done
+fresh; plant src/log.c 'static void t(void){ FILE *f = fopen(FS_LOG_PATH, "w"); (void)f; }'
+expect_fail "log.c truncates log.txt" "not allowed in log.c"
+
+# the log paths cannot be redefined to point somewhere else
+fresh; plant src/app.c '#define FS_LOG_PATH "sdmc:/boot.firm"'
+expect_fail "FS_LOG_PATH redefined in app.c" "log path redefined or changed"
+fresh; plant src/log.c '#define FS_LOG_OLD_PATH "sdmc:/boot.firm"'
+expect_fail "FS_LOG_OLD_PATH redefined in log.c" "log path redefined or changed"
+fresh; plant include/log.h '#undef FS_LOG_PATH'
+expect_fail "FS_LOG_PATH undefined in log.h" "log path redefined or changed"
+fresh; plant include/fsutil.h '#define FS_LOG_PATH "sdmc:/x"'
+expect_fail "FS_LOG_PATH defined in fsutil.h" "log path redefined or changed"
+# the expected literals, and no command-line definition
+fresh; sed -i 's#"sdmc:/3ds/firmsync/log.txt"#"sdmc:/boot.firm"#' "$work/t/include/log.h"
+expect_fail "FS_LOG_PATH pointing at boot.firm in log.h" "log path redefined or changed"
+fresh; sed -i 's#"sdmc:/3ds/firmsync/log.old.txt"#"sdmc:/boot.firm"#' "$work/t/include/fsutil.h"
+expect_fail "FS_LOG_OLD_PATH pointing at boot.firm in fsutil.h" "log path redefined or changed"
+fresh; printf 'CFLAGS += -DFS_LOG_PATH=\\"sdmc:/boot.firm\\"\n' >>"$work/t/Makefile"
+expect_fail "FS_LOG_PATH set with -D in the Makefile" "log path defined on a compiler command line"
+fresh; printf 'HOST_FLAGS += -DFS_LOG_OLD_PATH=x\n' >>"$work/t/tests/host.mk"
+expect_fail "FS_LOG_OLD_PATH set with -D in host.mk" "log path defined on a compiler command line"
+# FS_LOG_PATH with "a" and "r" is what log.c does: it passes, alone on its line
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "a");
+    (void)f; }'
+expect_pass "log.c appends to log.txt"
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "r");
+    (void)f; }'
+expect_pass "log.c reads log.txt"
+# one call per line: a second open, or any other call, on the same line is refused
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "a"); FILE *g = fopen("sdmc:/x", "w");
+    (void)f; (void)g; }'
+expect_fail "log.c: a second fopen on the log line" "not allowed in log.c"
+fresh; plant src/log.c 'static void t(void){
+    FILE *f = fopen(FS_LOG_PATH, "a"); remove("sdmc:/x");
+    (void)f; }'
+expect_fail "log.c: remove on the log line" "not allowed in log.c"
 
 fresh; plant src/fsutil.c 'static void t(FS_ArchiveID id){ FS_Archive a; FSUSER_OpenArchive(&a, id, fsMakePath(PATH_EMPTY, "")); }'
 expect_fail "archive id in a variable" "FSUSER_OpenArchive not in the form"

@@ -1,0 +1,4 @@
+untilframe 120
+until ERROR: @60
+pause 2
+shot Q2-error-es

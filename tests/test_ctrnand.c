@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/config.h"
 #include "core/ctrnand.h"
 
 #define MB (1024ull * 1024ull)
@@ -679,6 +680,96 @@ static void test_free_with_tmp_and_postcheck(void)
     CHECK_EQ_INT(fs_cn_postcheck(false, true, false), FS_CN_POST_UNKNOWN); /* a failed read never counts as equal */
 }
 
+/* Configurable CTRNAND paths: a custom payload name from config.ini is accepted, reaches the decision, the siblings and the
+ * parent folder, and everything outside the whitelist is refused at load and again by fs_cn_dest_check. */
+static void test_configured_ctrnand_paths(void)
+{
+    static const char *names[] = {"/rw/luma/payloads/GodMode9.firm", "/rw/luma/payloads/start_GodMode9.firm",
+                                  "/rw/luma/payloads/x_GodMode9.firm", "/rw/luma/payloads/up.firm"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        char text[200];
+        snprintf(text, sizeof(text), "[godmode9]\nctrnand_payload_path = %s\n", names[i]);
+        fs_config_t c;
+        fs_config_error_t e;
+        CHECK(fs_config_parse(text, strlen(text), FS_LANG_EN, &c, &e));
+        CHECK_EQ_STR(c.gm9.ctrnand_payload_path, names[i]);
+        fs_cn_input in = base();
+        in.comp = FS_CN_GM9;
+        fs_cn_config_paths cp = fs_cn_paths_from_config(&c, FS_CN_GM9); /* what src/app_ctrnand.c reads */
+        CHECK_EQ_STR(cp.dest, names[i]);
+        CHECK_EQ_STR(cp.sd_src, "sdmc:/luma/payloads/GodMode9.firm");
+        CHECK(cp.sync_enabled);
+        snprintf(in.dest, sizeof(in.dest), "%s", cp.dest);
+        in.ctr.read = FS_CN_READ_ABSENT;
+        CHECK_EQ_INT(fs_cn_decide(&in).action, FS_CN_OFFER);
+        char sib[FS_PATH_MAX], dir[FS_PATH_MAX];
+        CHECK(fs_cn_sibling(FS_CN_GM9, in.dest, FS_CN_TMP, sib, sizeof(sib)));
+        char want[FS_PATH_MAX];
+        snprintf(want, sizeof(want), "%s.tmp", names[i]);
+        CHECK_EQ_STR(sib, want);
+        CHECK(fs_cn_sibling(FS_CN_GM9, in.dest, FS_CN_BAK, sib, sizeof(sib)));
+        snprintf(want, sizeof(want), "%s.bak", names[i]);
+        CHECK_EQ_STR(sib, want);
+        CHECK(fs_cn_parent_dir(FS_CN_GM9, in.dest, dir, sizeof(dir)));
+        CHECK_EQ_STR(dir, "/rw/luma/payloads");
+        /* the confirmed path must be the one written: another one is a changed destination */
+        fs_cn_input other = in;
+        snprintf(other.dest, sizeof(other.dest), "%s", names[(i + 1) % 4]);
+        CHECK_EQ_INT(fs_cn_recheck(&in, &other, false), FS_CN_RECHECK_DEST_CHANGED);
+    }
+    /* refused at load and by the whitelist itself */
+    static const char *bad_gm9[] = {"/boot.firm", "/rw/luma/payloads/GodMode9.bin", "/rw/other/GodMode9.firm", "/rw/luma/../boot.firm",
+                                    "/rw/lumax/GodMode9.firm", "/title/00040138/GodMode9.firm"};
+    for (size_t i = 0; i < sizeof(bad_gm9) / sizeof(bad_gm9[0]); i++) {
+        char text[200];
+        snprintf(text, sizeof(text), "[godmode9]\nctrnand_payload_path = %s\n", bad_gm9[i]);
+        fs_config_t c;
+        fs_config_error_t e;
+        CHECK(!fs_config_parse(text, strlen(text), FS_LANG_EN, &c, &e));
+        CHECK(fs_cn_dest_check(FS_CN_GM9, bad_gm9[i]) != FS_PATH_OK);
+    }
+    /* the Luma side: SD source and CTRNAND destination come from their own keys */
+    fs_config_t c;
+    fs_config_error_t e;
+    const char *custom = "[luma]\nsd_path = sdmc:/backup/Luma.firm\nctrnand_sync = false\n";
+    CHECK(fs_config_parse(custom, strlen(custom), FS_LANG_EN, &c, &e));
+    fs_cn_config_paths lp = fs_cn_paths_from_config(&c, FS_CN_LUMA);
+    CHECK_EQ_STR(lp.sd_src, "sdmc:/backup/Luma.firm");
+    CHECK_EQ_STR(lp.dest, "/boot.firm");
+    CHECK(!lp.sync_enabled);
+    /* Luma's file can only be /boot.firm, whatever the config says */
+    const char *moved = "[luma]\nctrnand_path = /rw/luma/boot.firm\n";
+    CHECK(!fs_config_parse(moved, strlen(moved), FS_LANG_EN, &c, &e));
+    CHECK(strstr(e.message, "/boot.firm") != NULL);
+    CHECK(fs_cn_dest_check(FS_CN_LUMA, "/rw/luma/boot.firm") != FS_PATH_OK);
+    /* a payload is never allowed at Luma's file, and Luma's name never under /rw/luma */
+    CHECK(fs_cn_dest_check(FS_CN_GM9, "/boot.firm") != FS_PATH_OK);
+}
+
+/* fs_cn_paths_from_config, every field of both components, with the two sync flags different both ways round. */
+static void test_paths_from_config_fields(void)
+{
+    for (int variant = 0; variant < 2; variant++) {
+        bool l = variant == 0, g = !l;
+        char text[500];
+        snprintf(text, sizeof(text),
+                 "[luma]\nsd_path = sdmc:/l.firm\nctrnand_sync = %s\n[godmode9]\nsd_payload_path = sdmc:/g.firm\n"
+                 "ctrnand_payload_path = /rw/luma/payloads/g.firm\nctrnand_payload_sync = %s\n",
+                 l ? "true" : "false", g ? "true" : "false");
+        fs_config_t c;
+        fs_config_error_t e;
+        CHECK(fs_config_parse(text, strlen(text), FS_LANG_EN, &c, &e));
+        fs_cn_config_paths lp = fs_cn_paths_from_config(&c, FS_CN_LUMA);
+        fs_cn_config_paths gp = fs_cn_paths_from_config(&c, FS_CN_GM9);
+        CHECK_EQ_STR(lp.sd_src, "sdmc:/l.firm");
+        CHECK_EQ_STR(lp.dest, "/boot.firm");
+        CHECK_EQ_INT(lp.sync_enabled, l);
+        CHECK_EQ_STR(gp.sd_src, "sdmc:/g.firm");
+        CHECK_EQ_STR(gp.dest, "/rw/luma/payloads/g.firm");
+        CHECK_EQ_INT(gp.sync_enabled, g);
+    }
+}
+
 int main(void)
 {
     test_dest_check();
@@ -700,5 +791,7 @@ int main(void)
     test_recheck();
     test_messages();
     test_free_with_tmp_and_postcheck();
+    test_configured_ctrnand_paths();
+    test_paths_from_config_fields();
     return CHECK_DONE();
 }

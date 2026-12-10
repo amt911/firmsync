@@ -47,8 +47,8 @@ while IFS= read -r hit; do
     case "$file" in
         src/fsutil.c) ;;
         src/log.c)
-            # Only fopen(FS_LOG_PATH, "a") (append) and fopen(FS_LOG_PATH, "r") (tail), alone on the line.
-            if ! grep -qE '^[^:]*:[0-9]+:[^(]*\bfopen\(FS_LOG_PATH, "[ar]"\);' <<<"$hit" ||
+            # Only fopen(FS_LOG_PATH, "a") (append), fopen(FS_LOG_PATH, "r") and fopen(FS_LOG_OLD_PATH, "r") (tail), alone on the line.
+            if ! grep -qE '^[^:]*:[0-9]+:[^(]*\bfopen\((FS_LOG_PATH, "[ar]"|FS_LOG_OLD_PATH, "r")\);' <<<"$hit" ||
                 [[ $(grep -oE "\b($all_fns)\(" <<<"$hit" | wc -l) -ne 1 ]]; then
                 echo "not allowed in log.c (open the log to append or read only): $hit"
                 bad=1
@@ -60,6 +60,30 @@ while IFS= read -r hit; do
             ;;
     esac
 done < <(scan "\b($all_fns)[[:space:]]*\(" "${files[@]}")
+
+# --- 1a. The log paths log.c may open have one definition each, with the expected value ------------------------------------
+# FS_LOG_PATH: include/log.h, FS_LOG_OLD_PATH: include/fsutil.h; a second #define, an #undef, another value, or a -D on a
+# command line (Makefile, tests/host.mk) could point the log somewhere else.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    file="${hit%%:*}"
+    body="${hit#*:*:}"
+    name="$(grep -oE 'FS_LOG_(OLD_)?PATH' <<<"$body" | head -1)"
+    if [[ "$name" == FS_LOG_PATH && "$file" == include/log.h ]] && grep -qE '^[[:space:]]*#[[:space:]]*define[[:space:]]+FS_LOG_PATH[[:space:]]+"sdmc:/3ds/firmsync/log\.txt"[[:space:]]*(/\*.*)?$' <<<"$body"; then
+        continue
+    fi
+    if [[ "$name" == FS_LOG_OLD_PATH && "$file" == include/fsutil.h ]] && grep -qE '^[[:space:]]*#[[:space:]]*define[[:space:]]+FS_LOG_OLD_PATH[[:space:]]+"sdmc:/3ds/firmsync/log\.old\.txt"[[:space:]]*(/\*.*)?$' <<<"$body"; then
+        continue
+    fi
+    echo "log path redefined or changed (FS_LOG_PATH = \"sdmc:/3ds/firmsync/log.txt\" only in include/log.h, FS_LOG_OLD_PATH = \"sdmc:/3ds/firmsync/log.old.txt\" only in include/fsutil.h): $hit"
+    bad=1
+done < <(grep -nHE '^[[:space:]]*#[[:space:]]*(define|undef)[[:space:]]+FS_LOG_(OLD_)?PATH\b' "${files[@]}" || true)
+# A command-line definition would win over the header: none anywhere in the build files.
+while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "log path defined on a compiler command line: $hit"
+    bad=1
+done < <(grep -nHE -- '-D[[:space:]]*FS_LOG' Makefile tests/host.mk tools/*.sh 2>/dev/null | grep -v '^tools/check-writers' || true)
 
 # --- 1b. AM rules that hold in fsutil.c too ---------------------------------------------------------
 # No grep -v anywhere here: a line that names MEDIATYPE_SD must not excuse another name on the same line.

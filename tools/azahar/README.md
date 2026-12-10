@@ -29,3 +29,7 @@ tools/azahar/run.sh --3dsx FirmSync.3dsx --out /tmp/run1 --seed seed-dir --steps
   is an **emulator-only build: it must never go on a console** (it draws TEST BUILD, `make cia` refuses it, CI never builds it).
   The emulator proves the screens and the failure path at the archive open, nothing about the real NAND.
 
+- **Azahar's crash dialog** ("Unfortunately, Azahar seems to have crashed") appears in most runs while the emulated app keeps
+  running (cause not found; `azahar.log` only shows the abort at shutdown, when Xvfb dies before the emulator). It covers the
+  screens, so `drive.py` clicks its OK button (`1069 577`, outside both emulated screens) before every `shot`; `dismiss` does it
+  on its own.

@@ -1,0 +1,9 @@
+untilframe 120
+clickuntil 563 552 v13.5,  @120
+clickuntil 716 552 plan verdict @120
+pause 2
+shot P-confirm-en
+click 566 691
+until Luma3DS: 3 of 3 written @60
+pause 1
+shot P-result-en

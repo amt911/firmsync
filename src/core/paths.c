@@ -194,8 +194,8 @@ const char *fs_path_result_message(fs_path_result r, fs_lang lang)
         return FS_TR(lang, "The path is too long (255 characters at most).",
                      "La ruta es demasiado larga (máximo 255 caracteres).");
     case FS_PATH_BAD_CHAR:
-        return FS_TR(lang, "The path has a forbidden character (control, \\ : \" * < > ? |) or a name ending in a dot or space.",
-                     "La ruta tiene un carácter no permitido (control, \\ : \" * < > ? |) o un nombre que acaba en punto o espacio.");
+        return FS_TR(lang, "Forbidden character in the path (control, \\ : \" * < > ? |) or a name ending in a dot or space.",
+                     "Carácter no permitido en la ruta (control, \\ : \" * < > ? |) o nombre que acaba en punto o espacio.");
     case FS_PATH_NOT_SD:
         return FS_TR(lang, "SD paths must start with sdmc:/",
                      "Las rutas de la SD tienen que empezar por sdmc:/");

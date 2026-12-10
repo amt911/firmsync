@@ -355,3 +355,11 @@ fs_cn_post fs_cn_postcheck(bool read_ok, bool hash_equal, bool target_existed)
     }
     return target_existed ? FS_CN_POST_RESTORE : FS_CN_POST_REMOVE_NEW;
 }
+
+fs_cn_config_paths fs_cn_paths_from_config(const fs_config_t *cfg, fs_cn_comp comp)
+{
+    if (comp == FS_CN_LUMA) {
+        return (fs_cn_config_paths){cfg->luma.sd_path, cfg->luma.ctrnand_path, cfg->luma.ctrnand_sync};
+    }
+    return (fs_cn_config_paths){cfg->gm9.sd_payload_path, cfg->gm9.ctrnand_payload_path, cfg->gm9.ctrnand_payload_sync};
+}

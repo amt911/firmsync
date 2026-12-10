@@ -1,187 +1,221 @@
 # FirmSync
 
-Aplicación homebrew para Nintendo 3DS que mantiene al día el CFW de la consola:
+Aplicación homebrew para Nintendo 3DS que mantiene al día el CFW de la consola desde la propia consola.
 
-- **Luma3DS**: actualiza el `boot.firm` de la SD y lo **sincroniza con CTRNAND**, para que la consola
-  arranque también sin SD.
-- **GodMode9**: actualiza el payload `.firm` **y la carpeta `gm9/`**, sin tocar nunca los scripts ni
-  los archivos que hayas modificado.
+> **Aviso:** FirmSync escribe en la tarjeta SD y, si tú lo pides, en la **NAND** de la consola. Todavía no se ha probado en una
+> consola real: haz una copia de la NAND (ver [Seguridad](#seguridad-antes-de-escribir-nada)) y empieza siempre con
+> `dry_run = true`. Software con licencia GPLv3, **sin ninguna garantía**.
 
-**Instalar Luma3DS en la SD (hito 5):** el botón **X** descarga la release, valida cada archivo (FIRM completo,
-3DSX, PEM) y, tras una confirmación (dos si es más antigua, la misma versión con otro archivo o una etiqueta que no se
-entiende), escribe `boot.3dsx`, `config/ssl/cacert.pem` y, el último, `boot.firm`, cada uno con su `.bak`. Un `boot.firm`
-de la SD que no sea Luma se rechaza salvo que lo fuerces. **Sincronizar con CTRNAND (hito 6):** cada comprobación compara en solo lectura `/boot.firm` y el payload de GodMode9 de CTRNAND con los de la SD
-(la tarjeta dice si son iguales); **Y** copia lo que difiera, con una confirmación por archivo (dos si hay que forzar), `.bak` y verificación por hash.
-**Escribe en la NAND**: necesita una copia de la NAND hecha con GodMode9 y una SD con un Luma que arranque. Prueba primero con `dry_run = true`;
-pasos en [`docs/TESTING.md`](docs/TESTING.md).
+## Qué hace y qué no
 
-**Instalar GodMode9 en la SD (hito 7):** el botón **L** descarga la release, comprueba el FIRM y su `.sha` y, tras una
-confirmación, escribe primero los archivos de `gm9/` y el último el payload (`GodMode9.firm`, con su `.bak`). En `gm9/`: lo
-que no está se copia, lo que no has tocado se sobrescribe, lo que has modificado (o si no hay estado previo) se deja y la
-versión nueva va a `<archivo>.new`, que se lista como conflicto. Nunca borra nada de `gm9/`, nunca instala
-`GodMode9_dev.firm` ni `ntrboot/`. La copia del payload a CTRNAND es el hito 6.
+Hace:
 
-> ⚠️ **En desarrollo. Todavía no hace nada útil: no la uses en tu consola.** Escribir en la NAND es
-> delicado; la seguridad va por delante de las funciones. El estado de cada hito está en
-> [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- Comprueba la última versión de **Luma3DS** y de **GodMode9** (GitHub) y te la enseña; **nunca descarga nada ni escribe en la NAND
+  ni en archivos instalados sin que tú pulses y confirmes**. Al arrancar solo crea `config.ini` y `log.txt` en `sdmc:/3ds/firmsync/`.
+- Instala **Luma3DS** en la SD (`boot.firm`, `boot.3dsx`, `config/ssl/cacert.pem`) y lo **sincroniza con CTRNAND**
+  (`nand:/boot.firm`), para que la consola arranque también sin SD.
+- Actualiza **GodMode9**: su payload `.firm` y la carpeta `gm9/`, sin tocar tus scripts ni los archivos que hayas cambiado.
+- Instala y actualiza otras apps homebrew (`.3dsx` o `.cia`) de una lista tuya (`apps.ini`), con un buscador de **Universal-DB**.
+- Se actualiza a sí misma.
+- Verifica todo: TLS con certificados propios, SHA-256 cuando el sitio lo da, estructura del FIRM, y relee cada archivo escrito
+  comparando su hash. Cada archivo que se reemplaza deja una copia `.bak`.
 
-## Descargas
+No hace:
 
-Cada [release](../../releases) publicada lleva `FirmSync.3dsx` (para el Homebrew Launcher) y
-`FirmSync.cia` (para instalar), compilados por GitHub Actions
-([`.github/workflows/build.yml`](.github/workflows/build.yml)). Cada push a `main` y cada pull request
-dejan también los dos archivos como *artifacts* del workflow.
+- No instala Luma3DS ni un CFW desde cero (necesitas ya un 3DS con Luma que arranque), ni toca la NAND de otro modo que no sea el
+  `boot.firm` de Luma y el payload de GodMode9 de `/rw/luma/payloads/`.
+- No envía ninguna petición hasta que pulsas un botón; entonces consulta las APIs de las releases y descarga los archivos de la release. No envía datos personales.
+- No hace copias de la NAND (eso lo hace GodMode9, ver Seguridad).
+- Cualquier escritura fuera de las rutas permitidas se rechaza, diga lo que diga la configuración.
 
-## Más apps (`apps.ini`)
+## Instalar
 
-FirmSync también puede instalar y mantener al día otras apps homebrew (Anemone3DS, FBI, Checkpoint…)
-a partir de una lista tuya. Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y
-deja las apps que quieras: una sección `[Nombre]` por app, con `repo =` de dónde salen las versiones
-(lo demás es opcional: `asset`, `path`, `enabled`). `repo` admite `propietario/nombre` o
-`https://github.com/propietario/nombre` (GitHub), `https://codeberg.org/propietario/nombre`,
-`https://gitlab.com/grupo/nombre` y `https://db.universal-team.net/3ds/<nombre>` (Universal-DB); cualquier
-otra dirección, `http://` o una dirección con `?` se rechaza. En la app, pasa a la página
-**Apps** con la cruceta (izquierda/derecha) o tocando su pestaña, pulsa **A** para comprobar y **X**
-para instalar o actualizar la app marcada; antes te pregunta con el archivo, la ruta y el SHA-256.
-Cada app puede instalarse como `.3dsx` (Homebrew Launcher), como `.cia` (aparece en el menú HOME) o ambos:
-clave `format = 3dsx | cia | both` (por defecto `both`) y `cia_asset` (por defecto `*.cia`). Un CIA se valida antes
-de dárselo al instalador del sistema (tamaño máximo 64 MiB, solo aplicaciones normales, contenido comprobado
-contra el TMD); si esa versión ya está instalada, te lo pregunta una segunda vez antes de quitarla y reinstalar.
-**Extras por app** (opcional): si existe `sdmc:/3ds/firmsync/extras/<nombre de la app>/`, su contenido se copia
-con la app y refleja la raíz de la SD: `extras/Anemone3DS/3ds/Anemone3DS/config.json` va a
-`sdmc:/3ds/Anemone3DS/config.json` (también valen `gm9/` y `luma/plugins/`). Al **instalar** una app que no estaba
-instalada, cada extra se escribe (uno distinto que ya estuviera se reemplaza y su versión anterior queda en `.bak`),
-salvo bajo `gm9/`: allí un extra nunca reemplaza un archivo distinto, ni al instalar, y queda al lado como `<archivo>.new`
-(y un archivo de la versión de GodMode9 que `state.json` registra se rechaza);
-al **actualizar**, solo se escriben los que faltan, y si el archivo ya existe y es distinto no se toca: el extra
-queda al lado como `<archivo>.new` y se avisa (si ese `.new` ya tiene justo esos bytes, no se reescribe). Los idénticos se omiten. Nunca se escribe en `boot.firm`, `boot.3dsx`,
-`luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`, ni en archivos que Luma o GodMode9 gestionan
-según `config.ini`, ni en la ruta de instalación de ninguna app. Límites por app: 64 archivos, 4 MiB por archivo,
-16 MiB en total y 8 niveles de carpetas; si algo los supera, una ruta no es válida (`..`, absoluta, caracteres raros;
-solo ASCII, sin `~` seguido de un dígito ni componentes que empiecen por espacio), hay un enlace o entrada especial en la
-carpeta, o algo en la SD estorba (una carpeta donde va un archivo, un archivo donde va una carpeta) no se copia nada
-y la confirmación dice por qué. La confirmación muestra, por ejemplo, `Extras: 3 files, 1 replaces (old kept as .bak), 1 conflict`;
-si la copia se corta por un error, el aviso dice `N of M extras copied before the error`; con `dry_run = true` solo
-se anota en `log.txt` lo que se haría.
+Descarga de la [página de releases](../../releases) uno de estos archivos (ambos tienen su SHA-256 en la release):
 
-**Buscar en Universal-DB desde la app** (opcional, apagado por defecto). En la página **Apps**, toca el interruptor
-`Universal-DB: off` de arriba a la derecha (o pon `universal_db_browser = true` en `[apps]` de `config.ini`: la app
-reescribe ese archivo al tocarlo, conservando el resto). Con él encendido, **Y** abre el teclado del sistema: escribe parte
-del nombre, del autor o del identificador y sale la lista (solo apps de 3DS con `.3dsx` o `.cia`; las que empiezan por
-tu texto, primero; máximo 50 y un aviso de cuántas más hay; las que ya tienes en la lista salen marcadas). **A** abre la
-ficha (autor, versión, formatos y tamaños, las primeras líneas de la descripción); **Yes (A)** añade la app a `apps.ini`
-(sección con el nombre de la app, `repo = https://db.universal-team.net/3ds/<nombre>`) y sigue con la pregunta normal de
-instalación. **B** sobre una app de la lista (página Apps) la quita de `apps.ini` tras preguntar: la app **sigue instalada**,
-solo deja de comprobarse. **L** (`Install all missing apps`) pregunta una vez con la lista de las apps de `apps.ini` que
-no están instaladas (útil tras reinstalar la consola, con el mismo `apps.ini`) y las instala una tras otra (las que son CIA se marcan en la pregunta y piden su propia confirmación antes de instalarse: **B**
-la omite). Para si falla algo que afectaría a todas (red, límite del sitio, SD, batería baja, HOME); si falla solo una, sigue con
-las demás. Cada una deja su resultado en el registro (SELECT). La lista de Universal-DB (unos 2,3 MB) se descarga al buscar y se libera al salir de
-la búsqueda. Las ediciones de `apps.ini` y `config.ini` son acciones tuyas explícitas: se guardan aunque `dry_run = true`
-(la instalación sí respeta `dry_run`). Antes de escribir se comprueba que el archivo resultante se carga; si no, no se toca.
-Límite: 64 apps en `apps.ini`.
+- **`FirmSync.3dsx`**: cópialo a `sdmc:/3ds/` (o a `sdmc:/3ds/firmsync/`) y ábrelo desde el Homebrew Launcher.
+- **`FirmSync.cia`**: instálalo con FBI u otro instalador; sale en el menú HOME.
 
-Si `apps.ini`
-tiene un error, la página Apps lo dice y Luma3DS/GodMode9 siguen funcionando.
+## Primer arranque
+
+1. Abre FirmSync. Crea `sdmc:/3ds/firmsync/config.ini` con los valores por defecto (en inglés) y `log.txt`.
+2. Pulsa **R** (o toca `EN | ES`) para cambiar el idioma; se guarda en `config.ini`.
+3. Pon **`dry_run = true`** en `config.ini` para la primera prueba: se hace todo menos el último paso de escritura.
+4. Pulsa **A** para comprobar versiones. Nada se escribe todavía.
+5. Con **X** instalas la versión nueva de Luma3DS; con **Y** sincronizas la SD con CTRNAND. Cada acción pregunta antes.
+
+## Los botones
+
+| Botón | Qué hace |
+| --- | --- |
+| **A** | Comprueba Luma3DS, GodMode9 y tus apps (y la versión de FirmSync). |
+| **X** | Descarga e instala la versión comprobada en la SD (Luma3DS) o la app marcada. |
+| **Y** | Sincroniza la SD con CTRNAND (Luma y payload de GodMode9). En la página Apps, busca en Universal-DB si lo has activado. |
+| **L** | En Apps, instala todo lo que falte de `apps.ini`. |
+| **R** | Cambia el idioma EN / ES. |
+| **SELECT** | Ver el registro (`log.txt`). |
+| **B** | Atrás o cancelar. En Apps, quita la app marcada de la lista (sigue instalada). |
+
+Todos los botones también se tocan con el lápiz.
+
+## `config.ini`
+
+Está en `sdmc:/3ds/firmsync/config.ini`. Lo que falte toma el valor por defecto. Una línea mal escrita no se ignora: la app dice
+el archivo, la línea y qué corregir, y no hace nada hasta que lo arregles. Las rutas se validan al cargar y otra vez antes de cada
+escritura.
+
+```ini
+[general]
+language = en                 ; en | es
+include_prereleases = false   ; true: acepta versiones preliminares de GitHub
+min_battery_percent = 20      ; 0-100: por debajo, no escribe en la NAND (salvo que cargues)
+dry_run = false               ; true: ensayo, ver más abajo
+
+[luma]
+enabled = true
+sd_path = sdmc:/boot.firm                   ; debe acabar en .firm
+ctrnand_sync = true                         ; sincronizar con CTRNAND
+ctrnand_path = /boot.firm                   ; solo puede ser /boot.firm
+update_boot3dsx = true
+boot3dsx_path = sdmc:/boot.3dsx
+update_cacert = true
+cacert_path = sdmc:/config/ssl/cacert.pem
+
+[godmode9]
+enabled = true
+sd_payload_path = sdmc:/luma/payloads/GodMode9.firm   ; debe acabar en .firm
+update_gm9_folder = true
+gm9_folder_path = sdmc:/gm9
+ctrnand_payload_sync = true
+ctrnand_payload_path = /rw/luma/payloads/GodMode9.firm  ; un .firm dentro de /rw/luma/
+
+[apps]
+universal_db_browser = false  ; true: activa el buscador de Universal-DB
+```
+
+Notas:
+
+- Puedes **renombrar** los payloads (por ejemplo `start_GodMode9.firm` o `x_GodMode9.firm`)
+  y mover `sd_path` o `gm9_folder_path`. FirmSync escribe exactamente donde dice el archivo, y en ningún otro sitio.
+- Se rechaza una ruta con `..`, una ruta de la NAND en una clave de la SD (y al revés), dos claves que apunten al mismo archivo, o un
+  destino fuera de la lista permitida (`/boot.firm` y `.firm` dentro de `/rw/luma/`).
+- En la NAND, FirmSync **nunca** escribe fuera de esa lista, aunque `config.ini` diga otra cosa.
+
+## `apps.ini`: tus otras apps
+
+Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y deja las apps que quieras. Una sección `[Nombre]` por
+app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre` o `https://github.com/propietario/nombre`,
+`https://codeberg.org/...`, `https://gitlab.com/...` o `https://db.universal-team.net/3ds/<nombre>`. Opcionales: `asset`, `path`,
+`format = 3dsx | cia | both`, `cia_asset`, `enabled`. Otra dirección, `http://` o una con `?` se rechaza.
+
+- En la página **Apps** (cruceta izquierda/derecha o tocar la pestaña): **A** comprueba, **X** instala o actualiza la app marcada
+  (antes pregunta con el archivo, la ruta y el SHA-256).
+- Un **CIA** se valida antes de dárselo al instalador del sistema: máximo 64 MiB, solo aplicaciones normales, contenido
+  comprobado contra su TMD. Si esa versión ya está instalada, pregunta otra vez antes de quitarla y reinstalar.
+- **Extras** (opcional): lo que pongas en `sdmc:/3ds/firmsync/extras/<nombre de la app>/` se copia con la app reflejando la raíz
+  de la SD (`extras/Anemone3DS/3ds/Anemone3DS/config.json` va a `sdmc:/3ds/Anemone3DS/config.json`). Al instalar se escribe todo y
+  lo que reemplaza deja `.bak`; al actualizar solo se escribe lo que falta y si ya existe uno distinto queda al lado como
+  `<archivo>.new`. Bajo `gm9/` nunca se reemplaza nada. Nunca se escribe en `boot.firm`, `boot.3dsx`, `luma/config.ini`,
+  `luma/payloads/` ni en `3ds/firmsync/`. Límites por app: 64 archivos, 4 MiB cada uno, 16 MiB en total.
+
+### Buscador de Universal-DB
+
+Apagado por defecto: toca el interruptor `Universal-DB: off` de la página Apps (o `universal_db_browser = true`). Con él encendido,
+**Y** abre el teclado: escribe parte del nombre, del autor o del identificador y sale la lista (solo apps de 3DS con `.3dsx` o
+`.cia`). **A** abre la ficha; **Yes (A)** añade la app a `apps.ini` y sigue con la pregunta de instalación. Quitar una app de la
+lista no la desinstala. La lista (unos 2,3 MB) se baja al buscar y se libera al salir.
+
+## Los tres flujos de escritura
+
+### Luma3DS en la SD (X)
+
+Descarga la release de Luma3DS, valida cada archivo (FIRM completo, 3DSX, PEM) y pregunta una vez (dos si es más antigua que la
+actual, la misma versión con otro archivo, o una etiqueta que no se entiende). Escribe `boot.3dsx`, `config/ssl/cacert.pem` y,
+**el último**, `boot.firm`, cada uno con su `.bak`. Un `boot.firm` de la SD que no sea Luma se rechaza salvo que lo fuerces. Los
+archivos idénticos se omiten.
+
+### GodMode9 en la SD (L)
+
+El botón **L** descarga la release de GodMode9, comprueba el FIRM y su `.sha`, y pregunta una vez (con la lista de lo que hará).
+Escribe **primero** los archivos de `gm9/` y, **el último**, el payload (`GodMode9.firm` en `sd_payload_path`, con su `.bak`). Va
+todo a la SD; **GodMode9 no se escribe nunca en la NAND**, salvo la copia del payload a `/rw/luma/payloads/` del paso de CTRNAND
+(siguiente apartado), que es otra acción tuya con su propia confirmación.
+
+La carpeta `gm9/` (`gm9_folder_path`) sigue esta política, archivo por archivo, y **nunca borra nada**:
+
+| Situación del archivo en la SD | Qué hace FirmSync |
+| --- | --- |
+| No existe | Lo copia. |
+| Existe y es idéntico al nuevo | Lo omite. |
+| Existe y no lo has tocado desde la última instalación de FirmSync | Lo sobrescribe con el nuevo (queda su `.bak`). |
+| Existe y lo has modificado (o FirmSync no tiene registro previo) | Lo deja como está y escribe la versión nueva al lado como `<archivo>.new`; sale en la lista de conflictos. |
+| Está en la SD pero ya no en la release | Lo deja. |
+
+No instala `GodMode9_dev.firm` ni `ntrboot/`. Para saber qué has tocado, FirmSync guarda los hashes de lo que instaló en
+`sdmc:/3ds/firmsync/state.json`: si borras ese archivo, todo lo que difiera se trata como conflicto (nada se pisa). Con
+`dry_run = true` escribe un `.tmp`, lo verifica y lo borra; no coloca nada (ver `dry_run`).
+
+### Sincronizar con CTRNAND (Y) — escribe en la NAND
+
+Cada comprobación **compara en solo lectura** `/boot.firm` y el payload de GodMode9 de CTRNAND con los de la SD; la tarjeta dice
+si son iguales. **Y** copia lo que difiera, con una confirmación por archivo (dos si hay que forzar). Para cada archivo: escribe
+`<archivo>.tmp`, lo relee y compara el hash, rota `.bak` y lo coloca; si algo falla, restaura el anterior. Necesita una copia de la
+NAND hecha con GodMode9 y una SD con un Luma que arranque.
+
+## `dry_run`: el ensayo
+
+Con `dry_run = true` FirmSync hace todo menos el último paso: descarga, valida y escribe y verifica el `.tmp`, pero **no
+renombra** ni reemplaza nada, y lo borra. Puede dejar carpetas vacías (por ejemplo `config/ssl/`), nunca un archivo. En CTRNAND el
+ensayo escribe un único archivo temporal de prueba y lo borra. `log.txt` dice qué se habría hecho (`dry-run ...`). Las ediciones de
+`config.ini` y `apps.ini` que haces tú desde la app se guardan siempre.
+
+## Seguridad antes de escribir nada
+
+1. **Copia de la NAND con GodMode9** (`Scripts` o *NAND backup*) a un lugar seguro, y **verifica** que se creó.
+2. Ten **una SD con un Luma3DS que arranque** (copia de `boot.firm` aparte): si la NAND se estropea, la SD es tu salida.
+3. **Batería** por encima de `min_battery_percent` o cargador conectado.
+4. **No mantengas pulsado POWER ni apagues la consola mientras escribe.** FirmSync bloquea HOME y el reposo durante la escritura,
+   pero no puede evitar que apagues a mano.
+5. Empieza con `dry_run = true` y mira `log.txt`.
+
+## Recuperar con `.bak`
+
+Cada archivo reemplazado deja al lado su copia anterior: `boot.firm.bak` (y `boot.firm.bak.old` si ya había un `.bak`).
+
+- **SD:** copia el `.bak` sobre el archivo original con GodMode9 o desde el PC (`boot.firm.bak` → `boot.firm`).
+- **CTRNAND (`1:/`):** arranca con la SD (Luma) y abre GodMode9 (como lo tengas configurado en Luma): ve a `1:/`, copia `boot.firm.bak` o
+  `rw/luma/payloads/GodMode9.firm.bak` sobre el archivo y confirma. Si quedó un `.tmp`, bórralo.
+- Si la consola no arranca ni con SD, restaura la copia de la NAND con GodMode9.
+
+## Registro (`log.txt`)
+
+`sdmc:/3ds/firmsync/log.txt`: una línea con hora por cada escritura, omisión, conflicto, rechazo y error, con la ruta, los hashes
+o el código de error. No guarda contraseñas ni datos personales. Al llegar a 256 KiB pasa a `log.old.txt` y empieza otro. Se ve en
+la app con **SELECT**. Si algo falla, **guarda este archivo antes de pedir ayuda**.
 
 ## Autoactualización
 
-FirmSync puede actualizarse a sí mismo. Con la misma pulsación de **A** que comprueba Luma3DS y GodMode9, mira la última
-versión publicada en `amt911/firmsync` (una sola consulta; nada de red al arrancar). Si hay una más nueva aparece abajo una
-píldora «FirmSync vX.Y.Z disponible» y, en la pestaña Firmware, un chip táctil **Update FirmSync**. Al tocarlo pregunta una
-vez (versión actual y nueva, archivo, tamaño, destino y SHA-256) y:
+Con la misma pulsación de **A**, FirmSync mira su última versión publicada en `amt911/firmsync`. Si hay una más nueva sale
+«FirmSync vX.Y.Z disponible» y un chip **Update FirmSync**; al tocarlo pregunta una vez (versiones, archivo, tamaño, destino y
+SHA-256) y sustituye el `.3dsx` desde el que corre (el anterior queda como `FirmSync.3dsx.bak`) o instala su CIA sobre sí mismo.
+Después, reinicia FirmSync. Solo versiones **publicadas** (no borrador ni prerelease), con el SHA-256 que da GitHub, y las
+compilaciones de desarrollo (`0.0.0-dev`) nunca se actualizan. **Volver atrás:** copia `FirmSync.3dsx.bak` sobre `FirmSync.3dsx`;
+con el CIA, reinstala el anterior con FBI.
 
-- Si lo ejecutas como `.3dsx`, descarga `FirmSync.3dsx`, comprueba tamaño, SHA-256 de GitHub y el propio archivo, y sustituye
-  el archivo desde el que se ejecuta con la escritura segura; el anterior queda como `FirmSync.3dsx.bak`. El archivo puede estar en
-  `sdmc:/3ds/` (por ejemplo `sdmc:/3ds/FirmSync.3dsx` o `sdmc:/3ds/Herramientas/FirmSync.3dsx`) o directamente en `sdmc:/3ds/firmsync/`
-  (`sdmc:/3ds/firmsync/FirmSync.3dsx`, la disposición del Homebrew Launcher); **nunca** en una subcarpeta de `sdmc:/3ds/firmsync/`
-  (`tmp/`, `extras/`…), en `gm9/` ni siendo un archivo de Luma o GodMode9. Si el lanzador no da la ruta del archivo, la autoactualización
-  queda desactivada y la píldora dice por qué.
-- Si lo ejecutas instalado (CIA), descarga `FirmSync.cia` y lo instala sobre sí mismo con el instalador del sistema (solo
-  acepta el título de FirmSync; nunca borra primero; si esa versión ya está, termina con un aviso). Solo se considera CIA si el
-  sistema dice que el programa en ejecución es el título de FirmSync; si no hay esa prueba ni una ruta `.3dsx`, no se actualiza.
+## Preguntas frecuentes
 
-Después muestra «Reinicia FirmSync»; el programa en marcha sigue siendo el anterior hasta que lo reinicies.
+**¿Por qué dice «No se pudo ...» y un número?** El número (`0x...`, `errno`, `curl`, `libarchive`) es el código del sistema; el
+texto dice qué archivo y qué hacer. Está también en `log.txt`.
 
-Reglas: solo una versión **publicada**, que no sea borrador ni prerelease, con etiqueta mayor que la que corre y con el SHA-256
-que da GitHub (sin SHA-256 no hay actualización). **Las compilaciones de desarrollo (versión sin etiqueta, como `0.0.0-dev`) nunca
-se actualizan**: solo muestran cuál es la última versión (o «sin versión publicada»). El repositorio se fija al compilar
-(`make SELF_REPO=dueño/nombre`, por defecto `amt911/firmsync`); no existe ninguna clave de `config.ini` para cambiarlo, y con
-`dry_run = true` se descarga y se comprueba todo pero no se escribe nada. Al compilar se quita una `v` inicial de `VERSION` (una compilación
-local sobre la etiqueta exacta `v1.2.3` es una compilación de versión); una etiqueta con una parte mayor que 65535 no es una versión y se rechaza.
-Una versión recién publicada cuyos archivos aún no están (CI los sube unos minutos después) se muestra como «se está publicando», no como error.
+**Dice que mire la fecha y hora.** La conexión segura falla si el reloj de la consola está mal: ponlo bien en Ajustes.
 
-**Volver atrás:** con el `.3dsx`, copia `FirmSync.3dsx.bak` sobre `FirmSync.3dsx`; con el CIA, reinstala el CIA anterior con
-FBI (instalar una versión más antigua encima exige borrar la actual primero).
+**¿Funciona sin Wi-Fi?** Se abre y lee tu SD, pero comprobar y descargar necesitan red.
 
-## Compilar
+**¿Puedo cambiar de dónde se actualiza FirmSync?** Solo al compilar (`make SELF_REPO=dueño/nombre`); no hay clave en `config.ini`.
 
-### Opción A — contenedor (recomendada, no instala nada en el sistema)
+**Mi `apps.ini` tiene un error.** La página Apps lo dice (línea y clave); Luma3DS y GodMode9 siguen funcionando.
 
-Necesitas `podman` o `docker`. El script usa la imagen oficial `devkitpro/devkitarm`, fijada por digest
-(la misma que usa CI):
-
-```bash
-tools/dkp.sh make        # -> FirmSync.3dsx
-tools/dkp.sh make cia    # -> FirmSync.cia
-tools/dkp.sh make clean
-```
-
-`make cia` descarga y prepara `makerom` y `bannertool` en `tools/bin/` la primera vez
-([`tools/setup-cia-tools.sh`](tools/setup-cia-tools.sh)): cada descarga va fijada por SHA-256, y
-`makerom` se compila desde su código fuente (v0.19.0) porque el binario publicado necesita una glibc
-más nueva que la del contenedor.
-
-### Opción B — devkitPro instalado en Linux
-
-La guía oficial está en <https://devkitpro.org/wiki/Getting_Started> y
-<https://devkitpro.org/wiki/devkitPro_pacman>. Resumen de lo que hace la imagen oficial de devkitPro
-([`devkitPro/docker`](https://github.com/devkitPro/docker)), que es la referencia que usamos:
-
-- **Debian / Ubuntu**:
-
-  ```bash
-  wget https://apt.devkitpro.org/install-devkitpro-pacman
-  chmod +x ./install-devkitpro-pacman
-  sudo ./install-devkitpro-pacman
-  sudo dkp-pacman -S 3ds-dev
-  ```
-
-- **Arch Linux**: devkitPro se añade como repositorio de `pacman`. Hay que importar y firmar sus
-  claves siguiendo la guía oficial y añadir a `/etc/pacman.conf`:
-
-  ```ini
-  [dkp-libs]
-  Server = https://pkg.devkitpro.org/packages
-
-  [dkp-linux]
-  Server = https://pkg.devkitpro.org/packages/linux/$arch
-  ```
-
-  y después `sudo pacman -Syu` y `sudo pacman -S 3ds-dev`.
-
-- **Portlibs** que usará FirmSync (red y descompresión): `3ds-curl`, `3ds-mbedtls`,
-  `3ds-libarchive`, `3ds-zlib` — la lista exacta queda fijada en [`docs/RESEARCH.md`](docs/RESEARCH.md).
-  Se instalan con `sudo dkp-pacman -S <paquete>` (en Arch, `sudo pacman -S <paquete>`).
-- El paquete `devkit-env` deja las variables en `/etc/profile.d/devkit-env.sh`
-  (`DEVKITPRO=/opt/devkitpro`, `DEVKITARM=$DEVKITPRO/devkitARM`); abre una sesión nueva tras instalar.
-
-Luego, en la raíz del repo: `make` y `make cia`.
-
-## Tests
-
-La lógica que no necesita la consola (versiones, validación de FIRM, rutas, `config.ini`,
-`state.json`, la política de `gm9/`, el texto para la pantalla) está en `src/core/` y se prueba en el
-PC con el gcc del sistema, sin devkitPro:
-
-```bash
-make test        # todos los tests (con AddressSanitizer y UBSan)
-make venv        # una vez: gcovr y universalmutator en tools/.venv
-make coverage    # mínimo de cobertura
-make mutation    # mínimo de mutación (tarda unos minutos)
-```
-
-`make firmcheck && build/host/firmcheck boot.firm GodMode9.firm` pasa la validación de FIRM de
-FirmSync sobre archivos reales.
+**Quiero compilar o contribuir.** Mira [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) y [`AGENTS.md`](AGENTS.md). El estado de cada
+hito está en [`docs/ROADMAP.md`](docs/ROADMAP.md) y las pruebas en consola en [`docs/TESTING.md`](docs/TESTING.md).
 
 ## Licencia
 

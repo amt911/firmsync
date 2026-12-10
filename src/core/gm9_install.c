@@ -563,3 +563,10 @@ bool fs_gm9_record_outcome(fs_state_t *st, const char *tag, const fs_gm9_plan *p
     *wanted = !dry_run && handled > 0;
     return *wanted && fs_gm9_record_state(st, tag, p, handled);
 }
+
+void fs_gm9_input_from_config(fs_gm9_input *in, const fs_config_t *cfg)
+{
+    in->folder_wanted = cfg->gm9.update_gm9_folder;
+    snprintf(in->folder_dest, sizeof(in->folder_dest), "%s", cfg->gm9.gm9_folder_path);
+    snprintf(in->payload_dest, sizeof(in->payload_dest), "%s", cfg->gm9.sd_payload_path);
+}

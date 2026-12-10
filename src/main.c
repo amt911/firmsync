@@ -10,6 +10,8 @@
 #include <time.h>
 
 #include "app.h"
+#include "core/ctrnand_text.h"
+#include "core/msgfmt.h"
 #include "core/text.h"
 #include "core/udb_search.h"
 #include "core/ui_layout.h"
@@ -225,6 +227,7 @@ typedef struct {
     char sd[2][24];
     char running[24];
     char ctrnand[2][64]; /* the CTRNAND line of each card (milestone 6) */
+    unsigned shown_seq; /* app->message_seq of the last long error already shown in full */
     char source_label[FS_UI_MAX_APPS][24]; /* "GitHub 3DSX+CIA" per app row */
     char label[64];
     const char *busy_msg; /* shown instead of app->message while an operation runs */
@@ -459,16 +462,9 @@ static bool cn_ask(void *vs, const char *title, const char *const *lines, int n,
     return fs_ui_confirm(s->ui, &s->model, title, lines, n, danger);
 }
 
-static void cn_show(void *vs, const char *const *lines, int n)
-{
-    session *s = vs;
-    build_model(s);
-    fs_ui_show_log(s->ui, &s->model, lines, n);
-}
-
 static void ui_sync_ctrnand(session *s)
 {
-    fs_app_cn_sync(s->app, cn_ask, cn_show, s); /* checks again, asks per file, writes, and says the result in the app message */
+    fs_app_cn_sync(s->app, cn_ask, NULL, s); /* checks again, asks per file, writes, and says the result in the app message */
 }
 
 static void ui_download(session *s, int i)
@@ -1086,6 +1082,27 @@ static void discard_input(void)
     hidScanInput();
 }
 
+/* The message line is one short line: an error that does not fit it (the renderer would shrink it to nothing) is also shown in
+ * full, wrapped, on the log screen (B returns). Once per message: fs_msg_show_long decides from the message sequence number. */
+static void show_long_error(session *s)
+{
+    const fs_app *app = s->app;
+    if (!fs_msg_show_long(app->message_is_error, strlen(app->message), app->message_seq, s->shown_seq)) {
+        return;
+    }
+    s->shown_seq = app->message_seq;
+    char lines[16][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[16];
+    int n = fs_cn_wrap(app->message, 46, 16, lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    if (n > 0) {
+        build_model(s);
+        fs_ui_show_log(s->ui, &s->model, shown, n);
+    }
+}
+
 static void run_ui(fs_ui *ui, fs_app *app)
 {
     static session s; /* ~25 KB with 64 app rows: off the stack */
@@ -1106,6 +1123,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
     s.page = FIRMSYNC_START_PAGE;
 #endif
     present(&s);
+    show_long_error(&s); /* a config.ini or apps.ini error from start-up */
 
 #ifdef FIRMSYNC_AUTORUN
     /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without
@@ -1212,6 +1230,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
         default:
             break;
         }
+        show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
     }
     if (s.ptmu) {

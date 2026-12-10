@@ -494,9 +494,9 @@ static void test_messages(void)
     CHECK_EQ_STR(fs_source_result_message(FS_GH_NO_ENTRY, FS_SRC_UDB, FS_LANG_EN), "Universal-DB has no entry with that name.");
     CHECK_EQ_STR(fs_source_result_message(FS_GH_NO_ENTRY, FS_SRC_UDB, FS_LANG_ES), "Universal-DB no tiene ninguna entrada con ese nombre.");
     CHECK_EQ_STR(fs_source_result_message(FS_GH_NO_ASSET, FS_SRC_GITLAB, FS_LANG_EN), "The release does not have the expected file.");
-    CHECK_EQ_STR(fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_CODEBERG, FS_LANG_EN), "Codeberg sent a response that cannot be understood.");
-    CHECK_EQ_STR(fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_GITLAB, FS_LANG_ES), "GitLab ha devuelto una respuesta que no se entiende.");
-    CHECK_EQ_STR(fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_UDB, FS_LANG_EN), "Universal-DB sent a response that cannot be understood.");
+    CHECK_EQ_STR(fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_CODEBERG, FS_LANG_EN), "Codeberg sent a response that cannot be understood. Try again later.");
+    CHECK_EQ_STR(fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_GITLAB, FS_LANG_ES), "GitLab ha devuelto una respuesta que no se entiende. Inténtalo más tarde.");
+    CHECK_EQ_STR(fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_UDB, FS_LANG_EN), "Universal-DB sent a response that cannot be understood. Try again later.");
     CHECK_EQ_STR(fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_GITHUB, FS_LANG_EN), fs_github_result_message(FS_GH_BAD_JSON, FS_LANG_EN));
     CHECK(strlen(fs_github_result_message(FS_GH_NOT_3DS, FS_LANG_EN)) > 5);
     CHECK(strlen(fs_github_result_message(FS_GH_NO_ENTRY, FS_LANG_ES)) > 5);

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "core/msgfmt.h"
 #include "core/appslist.h"
 #include "core/content.h"
 #include "core/extras.h"
@@ -31,7 +32,15 @@ static void say(fs_app *app, bool error, const char *fmt, ...)
     vsnprintf(app->message, sizeof(app->message), fmt, ap);
     va_end(ap);
     app->message_is_error = error;
+    app->message_seq++;
     fs_log("%s%s", error ? "ERROR: " : "", app->message);
+}
+
+/* "errno 2", "larger than allowed", ...: why fs_read_file_ex failed, in the app's language. */
+static const char *why_text(const fs_app *app, const fs_io_fail *f, char *buf, size_t n)
+{
+    fs_io_fail_text(f, app->lang, buf, n);
+    return buf;
 }
 
 static void read_sd_versions(fs_app *app)
@@ -50,7 +59,7 @@ static void load_config(fs_app *app)
     if (!fs_file_exists(FS_CONFIG_PATH)) {
         char buf[2048];
         size_t n = fs_config_default_text(buf, sizeof(buf));
-        char err[160] = "";
+        char err[FS_MSG_MAX] = "";
         fs_write_req req = {FS_CONFIG_PATH, (const uint8_t *)buf, n, FS_KIND_FILE, NULL, false, app->lang};
         if (n >= sizeof(buf) || !fs_safe_write(&req, err, sizeof(err))) {
             snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not create %s: %s", "No se pudo crear %s: %s"),
@@ -59,8 +68,10 @@ static void load_config(fs_app *app)
         }
         fs_log(FS_TR(app->lang, "created %s with the defaults", "creado %s con los valores por defecto"), FS_CONFIG_PATH);
     }
-    if (!fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
-        snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_CONFIG_PATH);
+    fs_io_fail why;
+    char wbuf[48];
+    if (!fs_read_file_ex(FS_CONFIG_PATH, 64 * 1024, &text, &len, &why)) {
+        snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "Could not read %s (%s). Check the SD card.", "No se pudo leer %s (%s). Revisa la SD."), FS_CONFIG_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
         return;
     }
     app->lang = fs_config_peek_language((const char *)text, len); /* errors below already in it */
@@ -83,8 +94,10 @@ static void load_apps(fs_app *app)
     if (!fs_file_exists(FS_APPS_PATH)) {
         return;
     }
-    if (!fs_read_file(FS_APPS_PATH, 64 * 1024, &text, &len)) {
-        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_APPS_PATH);
+    fs_io_fail why;
+    char wbuf[48];
+    if (!fs_read_file_ex(FS_APPS_PATH, 64 * 1024, &text, &len, &why)) {
+        snprintf(app->apps_error, sizeof(app->apps_error), FS_TR(app->lang, "Could not read %s (%s). Check the SD card.", "No se pudo leer %s (%s). Revisa la SD."), FS_APPS_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
         fs_log("ERROR %s", app->apps_error);
         return;
     }
@@ -114,8 +127,10 @@ static void load_state(fs_app *app)
         return;
     }
     app->state_ok = false;
-    if (!fs_read_file(FS_STATE_PATH, 256 * 1024, &text, &len)) {
-        fs_log(FS_TR(app->lang, "WARNING: could not read %s (or it is too big); state.json will not be written", "AVISO: no se pudo leer %s (o es demasiado grande); no se escribirá state.json"), FS_STATE_PATH);
+    fs_io_fail why;
+    char wbuf[48];
+    if (!fs_read_file_ex(FS_STATE_PATH, 256 * 1024, &text, &len, &why)) {
+        fs_log(FS_TR(app->lang, "WARNING: could not read %s (%s); state.json will not be written", "AVISO: no se pudo leer %s (%s); no se escribirá state.json"), FS_STATE_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
         return;
     }
     char *json = malloc(len + 1);
@@ -124,7 +139,7 @@ static void load_state(fs_app *app)
     } else {
         memcpy(json, text, len);
         json[len] = '\0';
-        char err[160] = "";
+        char err[FS_MSG_MAX] = "";
         if (fs_state_parse(json, app->lang, &app->state, err, sizeof(err))) {
             app->state_ok = true;
         } else {
@@ -164,7 +179,7 @@ void fs_app_init(fs_app *app)
     read_sd_versions(app);
     load_apps(app);
     load_state(app);
-    char err[160] = "";
+    char err[FS_MSG_MAX] = "";
     app->net_ready = fs_net_init(app->lang, err, sizeof(err));
     if (!app->net_ready) {
         say(app, true, "%s", err);
@@ -505,7 +520,7 @@ bool fs_app_install_offered(const fs_app *app, int i)
 void fs_app_check(fs_app *app)
 {
     if (!app->cfg_ok || !app->net_ready) {
-        say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available.", "La red no está disponible.") : app->cfg_error);
+        say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available. Turn Wi-Fi on and try again.", "La red no está disponible. Activa el Wi-Fi e inténtalo de nuevo.") : app->cfg_error);
         return;
     }
     /* Once a site says "rate limited", its other requests would only fail the same way; the other sites go on. */
@@ -610,7 +625,7 @@ static bool fail(fs_app *app, fs_comp *c, const char *what)
 bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
 {
     fs_comp *c = &app->comps[i];
-    char err[220] = "";
+    char err[FS_MSG_MAX] = "";
     if (!c->checked) {
         return fail(app, c, FS_TR(app->lang, "check for updates first.", "comprueba antes las actualizaciones."));
     }
@@ -626,10 +641,10 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         char mname[FS_PATH_MAX];
         if (!fs_marker_file_name(mcomp, c->latest.tag, mname, sizeof(mname)) ||
             snprintf(marker_path, sizeof(marker_path), FS_TMP_DIR "/%s", mname) >= (int)sizeof(marker_path)) {
-            return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+            return fail(app, c, FS_TR(app->lang, "the release tag cannot be used in a file name. Press A to check again.", "la etiqueta de la versión no sirve para un nombre de archivo. Pulsa A para comprobar de nuevo."));
         }
         if (fs_file_exists(marker_path) && !fs_remove_tmp_file(marker_path)) {
-            return fail(app, c, FS_TR(app->lang, "could not remove the old ready marker.", "no se pudo quitar la marca de listo anterior."));
+            return fail(app, c, FS_TR(app->lang, "could not delete the old ready marker in sdmc:/3ds/firmsync/tmp/. Is the SD card locked?", "no se pudo borrar la marca de listo anterior de sdmc:/3ds/firmsync/tmp/. ¿La SD está bloqueada?"));
         }
     }
 
@@ -728,7 +743,7 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
             uint8_t h[FS_SHA256_SIZE];
             fs_sha256(data, size, h);
             if (!marker_ok || !fs_marker_add(marker, it->path, h)) {
-                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker.", "no se pudo anotar un archivo en la marca de listo."));
+                snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not record a file in the ready marker (out of memory). Close other apps and try again.", "no se pudo anotar un archivo en la marca de listo (sin memoria). Cierra otras apps e inténtalo de nuevo."));
                 ok = false;
             }
         }
@@ -817,7 +832,7 @@ static bool save_state(fs_app *app, char *err, size_t errlen)
     }
     char *json = fs_state_serialize(&app->state);
     if (json == NULL) {
-        snprintf(err, errlen, "%s", FS_TR(app->lang, "could not build state.json (out of memory).", "no se pudo crear state.json (sin memoria)."));
+        snprintf(err, errlen, "%s", FS_TR(app->lang, "could not build state.json (out of memory). Close other apps and try again.", "no se pudo crear state.json (sin memoria). Cierra otras apps e inténtalo de nuevo."));
         return false;
     }
     fs_write_req sreq = {FS_STATE_PATH, (const uint8_t *)json, strlen(json), FS_KIND_FILE, NULL, false, app->lang};
@@ -856,7 +871,7 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
     if (snprintf(dir, sizeof(dir), FS_TMP_DIR "/luma-%s", tag) >= (int)sizeof(dir) ||
         !fs_marker_file_name("luma", c->latest.tag, mname, sizeof(mname)) ||
         snprintf(mpath, sizeof(mpath), FS_TMP_DIR "/%s", mname) >= (int)sizeof(mpath)) {
-        return luma_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+        return luma_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name. Press A to check again.", "la etiqueta de la versión no sirve para un nombre de archivo. Pulsa A para comprobar de nuevo."));
     }
 
     fs_luma_input in;
@@ -875,7 +890,7 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
         }
         memcpy(z, mtext, mlen);
         z[mlen] = '\0';
-        char err[160] = "";
+        char err[FS_MSG_MAX] = "";
         if (fs_marker_parse(z, app->lang, &job->marker, err, sizeof(err))) {
             in.marker = &job->marker;
         } else {
@@ -886,22 +901,21 @@ bool fs_app_luma_prepare(fs_app *app, bool force_not_luma, fs_luma_job *job)
     }
 
     /* The files of tmp/ (capped reads) and what the SD has at each destination. */
-    const struct { const char *dest; bool wanted; size_t cap; } where[FS_LUMA_NFILES] = {
-        [FS_LUMA_FILE_3DSX] = {app->cfg.luma.boot3dsx_path, app->cfg.luma.update_boot3dsx, FS_ARCHIVE_MAX_FILE},
-        [FS_LUMA_FILE_CACERT] = {app->cfg.luma.cacert_path, app->cfg.luma.update_cacert, 1024 * 1024},
-        [FS_LUMA_FILE_FIRM] = {app->cfg.luma.sd_path, true, FS_FIRM_MAX_SIZE},
-    };
+    fs_luma_input_from_config(&in, &app->cfg); /* wanted and dest of every file, from config.ini */
+    const size_t cap[FS_LUMA_NFILES] = {
+        [FS_LUMA_FILE_3DSX] = FS_ARCHIVE_MAX_FILE, [FS_LUMA_FILE_CACERT] = 1024 * 1024, [FS_LUMA_FILE_FIRM] = FS_FIRM_MAX_SIZE};
     for (int f = 0; f < FS_LUMA_NFILES; f++) {
         fs_luma_file_in *fi = &in.files[f];
-        fi->wanted = where[f].wanted;
-        snprintf(fi->dest, sizeof(fi->dest), "%s", where[f].dest);
         if (!fi->wanted) {
             continue;
         }
         char src[FS_PATH_MAX];
         if (snprintf(src, sizeof(src), "%s/%s", dir, fs_luma_file_rel((fs_luma_file)f)) < (int)sizeof(src) &&
             fs_file_exists(src)) {
-            if (!fs_read_file(src, where[f].cap, &job->data[f], &job->len[f])) {
+            fs_io_fail why;
+            if (!fs_read_file_ex(src, cap[f], &job->data[f], &job->len[f], &why)) {
+                char wbuf[48];
+                fs_log(FS_TR(app->lang, "Luma3DS: could not read %s (%s)", "Luma3DS: no se pudo leer %s (%s)"), src, why_text(app, &why, wbuf, sizeof(wbuf)));
                 job->data[f] = NULL; /* too big or unreadable: the plan says "missing" */
             }
         }
@@ -933,7 +947,7 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
         return luma_fail(app, fs_luma_verdict_message(p->verdict, app->lang));
     }
     unsigned total = (unsigned)fs_luma_plan_writes(p), done = 0;
-    char err[380] = "";
+    char err[FS_MSG_MAX] = "";
     size_t failed_at = 0; /* index of the step that stopped the install */
     for (size_t i = 0; i < p->n; i++) {
         const fs_luma_step *s = &p->steps[i];
@@ -952,9 +966,9 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
             goto stopped;
         }
         fs_write_req req = {s->dest, job->data[s->file], job->len[s->file], s->kind, s->new_sha256, app->cfg.dry_run, app->lang};
-        char werr[300] = "";
+        char werr[FS_MSG_MAX] = "";
         if (!fs_safe_write(&req, werr, sizeof(werr))) {
-            snprintf(err, sizeof(err), "%s: %s", s->dest, werr);
+            fs_msg_write_failed(s->dest, werr, err, sizeof(err)); /* the STOPPED text names its path: shown as it is */
             goto stopped;
         }
         done++;
@@ -1048,16 +1062,14 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
     if (snprintf(dir, sizeof(dir), FS_TMP_DIR "/gm9-%s", tag) >= (int)sizeof(dir) ||
         !fs_marker_file_name("gm9", c->latest.tag, mname, sizeof(mname)) ||
         snprintf(mpath, sizeof(mpath), FS_TMP_DIR "/%s", mname) >= (int)sizeof(mpath)) {
-        return gm9_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name.", "la etiqueta de la versión no sirve para un nombre de archivo."));
+        return gm9_fail(app, FS_TR(app->lang, "the release tag cannot be used in a file name. Press A to check again.", "la etiqueta de la versión no sirve para un nombre de archivo. Pulsa A para comprobar de nuevo."));
     }
 
     fs_gm9_input in;
     memset(&in, 0, sizeof(in));
     in.tag = c->latest.tag;
     in.force_not_gm9 = force_not_gm9;
-    in.folder_wanted = app->cfg.gm9.update_gm9_folder;
-    snprintf(in.folder_dest, sizeof(in.folder_dest), "%s", app->cfg.gm9.gm9_folder_path);
-    snprintf(in.payload_dest, sizeof(in.payload_dest), "%s", app->cfg.gm9.sd_payload_path);
+    fs_gm9_input_from_config(&in, &app->cfg); /* payload_dest, folder_wanted and folder_dest, from config.ini */
     in.prev = app->state_ok ? &app->state : NULL; /* an unreadable state.json is "no previous state": conflicts, never overwrites */
 
     /* The marker: absent or unreadable means "the unpack never finished". */
@@ -1071,7 +1083,7 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
         }
         memcpy(z, mtext, mlen);
         z[mlen] = '\0';
-        char err[160] = "";
+        char err[FS_MSG_MAX] = "";
         if (fs_marker_parse(z, app->lang, &job->marker, err, sizeof(err))) {
             in.marker = &job->marker;
         } else {
@@ -1083,12 +1095,16 @@ bool fs_app_gm9_prepare(fs_app *app, bool force_not_gm9, fs_gm9_job *job)
 
     /* The payload and its .sha (capped reads). */
     char src[FS_PATH_MAX];
+    fs_io_fail why;
+    char wbuf[48];
     if (snprintf(src, sizeof(src), "%s/GodMode9.firm", dir) < (int)sizeof(src) && fs_file_exists(src) &&
-        !fs_read_file(src, FS_FIRM_MAX_SIZE, &job->firm, &job->firm_len)) {
+        !fs_read_file_ex(src, FS_FIRM_MAX_SIZE, &job->firm, &job->firm_len, &why)) {
+        fs_log(FS_TR(app->lang, "GodMode9: could not read %s (%s)", "GodMode9: no se pudo leer %s (%s)"), src, why_text(app, &why, wbuf, sizeof(wbuf)));
         job->firm = NULL; /* too big or unreadable: the plan says "missing" */
     }
     if (snprintf(src, sizeof(src), "%s/GodMode9.firm.sha", dir) < (int)sizeof(src) && fs_file_exists(src) &&
-        !fs_read_file(src, 4096, &job->sha, &job->sha_len)) {
+        !fs_read_file_ex(src, 4096, &job->sha, &job->sha_len, &why)) {
+        fs_log(FS_TR(app->lang, "GodMode9: could not read %s (%s)", "GodMode9: no se pudo leer %s (%s)"), src, why_text(app, &why, wbuf, sizeof(wbuf)));
         job->sha = NULL;
     }
     in.firm = job->firm;
@@ -1203,7 +1219,7 @@ bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
     dir_safe(c->latest.tag, tag, sizeof(tag));
     snprintf(dir, sizeof(dir), FS_TMP_DIR "/gm9-%s", tag);
     unsigned total = (unsigned)fs_gm9_plan_writes(p), done = 0;
-    char err[760] = "", msg[900];
+    char err[FS_MSG_MAX] = "", msg[FS_MSG_MAX];
     size_t failed_at = 0; /* index of the step that stopped the install */
     for (size_t i = 0; i < p->n; i++) {
         const fs_gm9_step *s = &p->steps[i];
@@ -1249,11 +1265,11 @@ bool fs_app_gm9_install(fs_app *app, fs_gm9_job *job)
             bytes = own;
         }
         fs_write_req req = {s->dest, bytes, blen, s->is_payload ? FS_KIND_FIRM : FS_KIND_FILE, s->new_sha256, app->cfg.dry_run, app->lang};
-        char werr[300] = "";
+        char werr[FS_MSG_MAX] = "";
         bool wrote = fs_safe_write(&req, werr, sizeof(werr));
         free(own);
         if (!wrote) {
-            snprintf(err, sizeof(err), "%s: %s", s->dest, werr);
+            fs_msg_write_failed(s->dest, werr, err, sizeof(err)); /* the STOPPED text names its path: shown as it is */
             goto stopped;
         }
         done++;
@@ -1296,7 +1312,7 @@ static part_result install_3dsx(fs_app *app, int i, fs_net_progress progress, vo
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
-    char err[220] = "";
+    char err[FS_MSG_MAX] = "";
     *recorded = true;
 
     fs_config_error_t derr = {0, ""};
@@ -1436,7 +1452,7 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
     const fs_release_t *cr = &rt->latest_cia;
-    char err[220] = "";
+    char err[FS_MSG_MAX] = "";
     fs_app_cia_discard(app, i);
     if (!rt->has_cia || !rt->checked) {
         return app_fail(app, e, FS_TR(app->lang, "there is no CIA to install.", "no hay ningún CIA que instalar."));
@@ -1458,7 +1474,7 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
                               sizeof(err));
     if (!fs_chunk_close(sink.w, ok) && ok) {
         ok = false;
-        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card.", "no se pudo terminar de escribir el CIA en la tarjeta SD."));
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card. Is it full or locked?", "no se pudo terminar de escribir el CIA en la tarjeta SD. ¿Está llena o bloqueada?"));
         sd_failed = true;
     }
     if (!ok) {
@@ -1514,7 +1530,7 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
-    char err[260] = "";
+    char err[FS_MSG_MAX] = "";
     *recorded = true;
     /* an app is never a self-update; the whole-file digest is checked when its source published one */
     fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false, rt->latest.has_digest ? rt->latest.asset_sha256 : NULL};
@@ -1533,7 +1549,7 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
         snprintf(rt->cia_kept_tag, sizeof(rt->cia_kept_tag), "%s", kept);
         rt->cia_needs_reinstall = false;
         rt->part_cia.status = FS_APP_NOT_INSTALLED;
-        char msg[420];
+        char msg[FS_MSG_MAX];
         snprintf(msg, sizeof(msg), FS_TR(app->lang, "the old copy was removed and the install failed (%s). Press X again to retry from the kept file.",
                                          "se quitó la copia anterior y la instalación falló (%s). Pulsa X otra vez para reintentar desde el archivo guardado."), err);
         fs_log("%s: %s", e->name, msg);
@@ -1621,7 +1637,7 @@ static bool apply_extras(fs_app *app, int i, bool fresh, char *notes, size_t cap
     static fs_extras_plan plan;
     const fs_app_entry_t *e = &app->cfg.apps[i];
     int state = 0;
-    char err[320];
+    char err[FS_MSG_MAX];
     plan_extras_for(app, i, fresh, &scan, &plan, &state, err, sizeof(err));
     size_t n = strlen(notes);
     const char *sep = n > 0 ? "; " : "";
@@ -1784,7 +1800,7 @@ void fs_app_set_language(fs_app *app, fs_lang lang)
     uint8_t *text = NULL;
     size_t len = 0;
     char *out = NULL;
-    char err[200] = "";
+    char err[FS_MSG_MAX] = "";
     bool saved = false;
     if (fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
         size_t need = fs_config_set_language((const char *)text, len, lang, NULL, 0);
@@ -1829,13 +1845,16 @@ bool fs_app_set_browser(fs_app *app, bool on)
     uint8_t *text = NULL;
     size_t len = 0;
     char *out = NULL;
-    char err[200] = "";
+    char err[FS_MSG_MAX] = "";
+    fs_io_fail why;
     bool saved = false;
     fs_config_t *check = malloc(sizeof(*check)); /* the parse-before-write copy: 64 apps do not fit on the stack */
     if (check == NULL) {
         snprintf(err, sizeof(err), "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
-    } else if (!fs_read_file(FS_CONFIG_PATH, 64 * 1024, &text, &len)) {
-        snprintf(err, sizeof(err), FS_TR(lang, "Could not read %s.", "No se pudo leer %s."), FS_CONFIG_PATH);
+    } else if (!fs_read_file_ex(FS_CONFIG_PATH, 64 * 1024, &text, &len, &why)) {
+        char wbuf[48];
+        fs_io_fail_text(&why, lang, wbuf, sizeof(wbuf));
+        snprintf(err, sizeof(err), FS_TR(lang, "Could not read %s (%s).", "No se pudo leer %s (%s)."), FS_CONFIG_PATH, wbuf);
     } else {
         size_t need = fs_config_set_browser((const char *)text, len, on, NULL, 0);
         out = malloc(need + 1);
@@ -1873,11 +1892,11 @@ bool fs_app_set_browser(fs_app *app, bool on)
 const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx)
 {
     if (!app->net_ready) {
-        say(app, true, "%s", FS_TR(app->lang, "The network is not available.", "La red no está disponible."));
+        say(app, true, "%s", FS_TR(app->lang, "The network is not available. Turn Wi-Fi on and try again.", "La red no está disponible. Activa el Wi-Fi e inténtalo de nuevo."));
         return NULL;
     }
     fs_source_t src = {FS_SRC_UDB, ""};
-    char err[200] = "";
+    char err[FS_MSG_MAX] = "";
     if (!fetch_udb(app, &src, "Universal-DB", progress, ctx, err, sizeof(err))) {
         say(app, true, "%s", err);
         free_udb(app); /* a failed download is not remembered: the next search tries again */
@@ -1897,8 +1916,10 @@ static bool read_apps_text(fs_app *app, size_t extra, uint8_t **text, size_t *le
     *text = NULL;
     *len = 0;
     if (fs_file_exists(FS_APPS_PATH)) {
-        if (!fs_read_file(FS_APPS_PATH, 64 * 1024, text, len)) {
-            say(app, true, FS_TR(app->lang, "Could not read %s.", "No se pudo leer %s."), FS_APPS_PATH);
+        fs_io_fail why;
+        char wbuf[48];
+        if (!fs_read_file_ex(FS_APPS_PATH, 64 * 1024, text, len, &why)) {
+            say(app, true, FS_TR(app->lang, "Could not read %s (%s).", "No se pudo leer %s (%s)."), FS_APPS_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
             return false;
         }
     }
@@ -1919,7 +1940,7 @@ static void reset_runtime(fs_app *app)
 /* Writes `out` as apps.ini (an explicit user action: also under dry_run) and loads it again. */
 static bool save_apps(fs_app *app, const char *out, size_t n)
 {
-    char err[200] = "";
+    char err[FS_MSG_MAX] = "";
     fs_write_req req = {FS_APPS_PATH, (const uint8_t *)out, n, FS_KIND_FILE, NULL, false, app->lang};
     if (!fs_safe_write(&req, err, sizeof(err))) {
         say(app, true, FS_TR(app->lang, "Could not save apps.ini. %s", "No se pudo guardar apps.ini. %s"), err);

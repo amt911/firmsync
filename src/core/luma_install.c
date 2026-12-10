@@ -287,3 +287,19 @@ bool fs_luma_record_state(fs_state_t *st, const char *tag, const fs_luma_plan *p
     }
     return true;
 }
+
+void fs_luma_input_from_config(fs_luma_input *in, const fs_config_t *cfg)
+{
+    const struct {
+        const char *dest;
+        bool wanted;
+    } map[FS_LUMA_NFILES] = {
+        [FS_LUMA_FILE_3DSX] = {cfg->luma.boot3dsx_path, cfg->luma.update_boot3dsx},
+        [FS_LUMA_FILE_CACERT] = {cfg->luma.cacert_path, cfg->luma.update_cacert},
+        [FS_LUMA_FILE_FIRM] = {cfg->luma.sd_path, true}, /* boot.firm is the point of the install: never optional */
+    };
+    for (int f = 0; f < FS_LUMA_NFILES; f++) {
+        in->files[f].wanted = map[f].wanted;
+        snprintf(in->files[f].dest, sizeof(in->files[f].dest), "%s", map[f].dest);
+    }
+}

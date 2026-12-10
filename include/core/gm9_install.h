@@ -12,6 +12,7 @@
 
 #include "core/firm.h"
 #include "core/gm9_policy.h"
+#include "core/config.h"
 #include "core/hash.h"
 #include "core/i18n.h"
 #include "core/marker.h"
@@ -133,6 +134,10 @@ typedef struct {
 } fs_gm9_plan;
 
 void fs_gm9_plan_build(const fs_gm9_input *in, fs_gm9_plan *out);
+
+/* The part of the input that comes from config.ini: payload_dest (sd_payload_path), folder_wanted (update_gm9_folder) and
+ * folder_dest (gm9_folder_path). src/app.c calls this, and so does the test of "a custom path reaches the plan". */
+void fs_gm9_input_from_config(fs_gm9_input *in, const fs_config_t *cfg);
 
 /* Number of steps that will write something. */
 size_t fs_gm9_plan_writes(const fs_gm9_plan *p);
