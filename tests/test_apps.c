@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "cia_builder.h"
 #include "core/apps.h"
 
 static fs_config_t cfg;
@@ -250,16 +251,22 @@ static fs_am_title am(bool installed, uint16_t version)
 
 static const uint64_t ID = 0x000400000BAFE000ull;
 
-static void cia_expect(fs_app_status want, const char *want_tag, const fs_cia_record_t *rec, const fs_release_t *latest,
-                       fs_am_title a)
+static void cia_expect_head(fs_app_status want, const char *want_tag, const fs_cia_record_t *rec, const fs_release_t *latest,
+                            const fs_cia_head *head, fs_am_title a)
 {
     const char *tag = "unset";
-    fs_app_status got = fs_cia_status_of(&cfg.apps[0], rec, latest, &a, &tag);
+    fs_app_status got = fs_cia_status_of(&cfg.apps[0], rec, latest, head, &a, &tag);
     if (got != want) {
         fprintf(stderr, "  cia status %d, wanted %d\n", (int)got, (int)want);
     }
     CHECK_EQ_INT(got, want);
     CHECK_EQ_STR(tag, want_tag);
+}
+
+static void cia_expect(fs_app_status want, const char *want_tag, const fs_cia_record_t *rec, const fs_release_t *latest,
+                       fs_am_title a)
+{
+    cia_expect_head(want, want_tag, rec, latest, NULL, a);
 }
 
 static void test_cia_status(void)
@@ -298,14 +305,14 @@ static void test_cia_status(void)
     udb.unique_id = 0xBAFE0;
     cia_expect(FS_APP_NOT_INSTALLED, "", NULL, &udb, am(false, 0));
     cia_expect(FS_APP_UNKNOWN_VERSION, "", NULL, &udb, am(true, 3073)); /* installed by someone else: version unknown */
-    CHECK(fs_cia_status_title(NULL, &udb) == ID);
+    CHECK(fs_cia_status_title(NULL, &udb, NULL) == ID);
     /* no record and no unique id: nothing to ask AM, "Version unknown" */
-    CHECK(fs_cia_status_title(NULL, &latest) == 0);
+    CHECK(fs_cia_status_title(NULL, &latest, NULL) == 0);
     cia_expect(FS_APP_UNKNOWN_VERSION, "", NULL, &latest, am(true, 3073));
     cia_expect(FS_APP_UNKNOWN_VERSION, "", NULL, &latest, am(false, 0));
-    CHECK(fs_cia_status_title(rec, &latest) == ID); /* a record wins over unique_ids */
+    CHECK(fs_cia_status_title(rec, &latest, NULL) == ID); /* a record wins over unique_ids */
     udb.unique_id = 0x12345;
-    CHECK(fs_cia_status_title(rec, &udb) == ID);
+    CHECK(fs_cia_status_title(rec, &udb, NULL) == ID);
 
     /* Universal-DB: the date decides, as for a .3dsx, with the version too */
     strcpy(cfg.apps[0].repo, "https://db.universal-team.net/3ds/anemone3ds");
@@ -324,6 +331,105 @@ static void test_cia_status(void)
     CHECK(fs_state_set_cia(&st, ID, 3073, "https://db.universal-team.net/3ds/anemone3ds", "git", ""));
     rec = fs_state_find_cia(&st, ID);
     cia_expect(FS_APP_UPDATE, "git", rec, &same, am(true, 3073)); /* the record has no date: offered */
+}
+
+/* The head of the release's .cia (header, certificates, ticket, TMD) gives its title ID and version without the whole file
+ * (user, 2026-12-10: apps installed with FBI or Universal-Updater showed "Version unknown", and L found nothing missing). */
+static void test_cia_head_bytes(void)
+{
+    static uint8_t buf[0x8000];
+    cia_spec s;
+    memset(&s, 0, sizeof(s));
+    s.tmd_title_id = s.ticket_title_id = 0x000400000BEEF500ull;
+    s.version = 3105;
+    size_t n = cia_build(&s, buf, sizeof(buf));
+    CHECK(n > 0x2A40);
+    fs_cia_head h;
+    CHECK(fs_cia_head_from_bytes(buf, n, n, &h));
+    CHECK(h.known);
+    CHECK(h.title_id == 0x000400000BEEF500ull);
+    CHECK_EQ_INT(h.title_version, 3105);
+    /* only the bytes up to the end of the TMD are needed: the contents may be missing */
+    s.content_size[0] = 0x4000;
+    n = cia_build(&s, buf, sizeof(buf));
+    CHECK(fs_cia_head_from_bytes(buf, n - 0x4000 + 0x10, n, &h));
+    CHECK_EQ_INT(h.title_version, 3105);
+    /* too few bytes, a wrong file length, a broken head: not known */
+    h.known = true;
+    CHECK(!fs_cia_head_from_bytes(buf, 0x100, n, &h));
+    CHECK(!h.known);
+    h.known = true;
+    CHECK(!fs_cia_head_from_bytes(buf, n, n + 1, &h));
+    CHECK(!h.known);
+    s.ticket_title_id = 0x000400000BEEF600ull; /* ticket and TMD disagree */
+    n = cia_build(&s, buf, sizeof(buf));
+    h.known = true;
+    CHECK(!fs_cia_head_from_bytes(buf, n, n, &h));
+    CHECK(!h.known);
+    CHECK(!fs_cia_head_from_bytes(NULL, 10, 10, &h));
+}
+
+static fs_cia_head head(uint64_t id, uint16_t version)
+{
+    fs_cia_head h = {true, id, version};
+    return h;
+}
+
+static void test_cia_status_head(void)
+{
+    setup();
+    fs_release_t latest = cia_release("v3.0.1", "");
+    fs_cia_head h = head(ID, 3073);
+    /* no record, not from Universal-DB: the head gives the ID to ask AM about */
+    CHECK(fs_cia_status_title(NULL, &latest, &h) == ID);
+    cia_expect_head(FS_APP_NOT_INSTALLED, "", NULL, &latest, &h, am(false, 0));
+    cia_expect_head(FS_APP_UP_TO_DATE, "v3.0.1", NULL, &latest, &h, am(true, 3073)); /* installed with FBI, same version */
+    cia_expect_head(FS_APP_UPDATE, "", NULL, &latest, &h, am(true, 3072));
+    cia_expect_head(FS_APP_UP_TO_DATE, "", NULL, &latest, &h, am(true, 3074)); /* newer than the release */
+    fs_am_title none = {false, false, 0};
+    cia_expect_head(FS_APP_UNKNOWN_VERSION, "", NULL, &latest, &h, none);
+    fs_cia_head unknown = {false, ID, 3073};
+    CHECK(fs_cia_status_title(NULL, &latest, &unknown) == 0);
+    cia_expect_head(FS_APP_UNKNOWN_VERSION, "", NULL, &latest, &unknown, am(true, 3073));
+
+    /* a record that AM agrees with still decides by tag */
+    CHECK(fs_state_set_cia(&st, ID, 3073, "astronautlevel2/Anemone3DS", "v3.0.0", ""));
+    const fs_cia_record_t *rec = fs_state_find_cia(&st, ID);
+    fs_cia_head h74 = head(ID, 3074);
+    CHECK(fs_cia_status_title(rec, &latest, &h74) == ID);
+    cia_expect_head(FS_APP_UPDATE, "v3.0.0", rec, &latest, &h74, am(true, 3073));
+    /* the title changed outside FirmSync: the head says what the release has */
+    cia_expect_head(FS_APP_UP_TO_DATE, "v3.0.1", rec, &latest, &h74, am(true, 3074));
+    cia_expect_head(FS_APP_UPDATE, "", rec, &latest, &h74, am(true, 3072));
+    /* a head for another title says nothing about this one */
+    fs_cia_head other = head(0x000400000BEEF500ull, 3074);
+    cia_expect_head(FS_APP_UNKNOWN_VERSION, "", rec, &latest, &other, am(true, 3074));
+
+    /* Universal-DB gives the ID; the head gives the version */
+    fs_release_t udb = cia_release("v3.0.1", "2026-01-01T00:00:00Z");
+    udb.has_unique_id = true;
+    udb.unique_id = 0xBAFE0;
+    cia_expect_head(FS_APP_UP_TO_DATE, "v3.0.1", NULL, &udb, &h, am(true, 3073));
+    cia_expect_head(FS_APP_UPDATE, "", NULL, &udb, &h, am(true, 3000));
+}
+
+/* When the head is worth fetching: no record, or AM has another version than the record. */
+static void test_cia_head_wanted(void)
+{
+    setup();
+    fs_am_title none = {false, false, 0};
+    CHECK(fs_cia_head_wanted(NULL, NULL));
+    CHECK(fs_cia_head_wanted(NULL, &none));
+    CHECK(fs_state_set_cia(&st, ID, 3073, "astronautlevel2/Anemone3DS", "v3.0.0", ""));
+    const fs_cia_record_t *rec = fs_state_find_cia(&st, ID);
+    fs_am_title a = am(true, 3073);
+    CHECK(!fs_cia_head_wanted(rec, &a));
+    a = am(false, 0);
+    CHECK(!fs_cia_head_wanted(rec, &a));
+    a = am(true, 3074);
+    CHECK(fs_cia_head_wanted(rec, &a));
+    CHECK(!fs_cia_head_wanted(rec, &none));
+    CHECK(!fs_cia_head_wanted(rec, NULL));
 }
 
 static fs_part_status part(bool present, fs_app_status s)
@@ -402,6 +508,9 @@ int main(void)
     test_messages();
     test_running_binary();
     test_cia_status();
+    test_cia_head_bytes();
+    test_cia_status_head();
+    test_cia_head_wanted();
     test_combine();
     test_updated();
     test_missing();

@@ -38,13 +38,30 @@ typedef struct {
     uint16_t version;
 } fs_am_title;
 
-/* The title ID to ask AM about: the CIA record's, else the one Universal-DB's `unique_ids` give; 0 for none. */
-uint64_t fs_cia_status_title(const fs_cia_record_t *rec, const fs_release_t *latest);
+/* What the head of the release's .cia says (its first bytes up to the end of the TMD): read without downloading the
+ * whole file, so an app installed by another tool (FBI, Universal-Updater) or not installed at all gets a real status. */
+typedef struct {
+    bool known;
+    uint64_t title_id;
+    uint16_t title_version;
+} fs_cia_head;
 
-/* Status of the app's CIA. `rec` is its record or NULL; `latest` the release's .cia; `am` the answer for
- * fs_cia_status_title(). `installed_tag` as in fs_app_status_of. */
+/* Parses the first `len` bytes of a CIA of `file_len` bytes (fs_cia_parse_head: every check up to the TMD). False, and
+ * out->known false, when they are too few or anything is wrong. */
+bool fs_cia_head_from_bytes(const uint8_t *bytes, size_t len, uint64_t file_len, fs_cia_head *out);
+
+/* Is the head worth fetching? With no record, yes; with a record, only when AM has another version than the record
+ * (the title changed outside FirmSync). Not when AM could not be asked: the head alone decides nothing. */
+bool fs_cia_head_wanted(const fs_cia_record_t *rec, const fs_am_title *am);
+
+/* The title ID to ask AM about: the CIA record's, else the head's (when known), else the one Universal-DB's
+ * `unique_ids` give; 0 for none. `head` may be NULL. */
+uint64_t fs_cia_status_title(const fs_cia_record_t *rec, const fs_release_t *latest, const fs_cia_head *head);
+
+/* Status of the app's CIA. `rec` is its record or NULL; `latest` the release's .cia; `head` what that .cia's head says
+ * (NULL or not known: unknown); `am` the answer for fs_cia_status_title(). `installed_tag` as in fs_app_status_of. */
 fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_release_t *latest,
-                               const fs_am_title *am, const char **installed_tag);
+                               const fs_cia_head *head, const fs_am_title *am, const char **installed_tag);
 
 /* One format of an app (.3dsx or .cia): `present` = the app's format wants it and the release has it. */
 typedef struct {
