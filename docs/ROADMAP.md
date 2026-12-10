@@ -18,8 +18,8 @@ Milestones from the spec ([`superpowers/specs/2026-12-09-firmsync-design.md`](su
 | 5 | Install Luma on the SD through the safe-write function | done (PR open) | `X` downloads and installs (`boot.3dsx`, `cacert.pem`, `boot.firm` last) after one confirmation, a second one for older / same version / unparsed tag, refusal for a non-Luma SD `boot.firm`; ready marker in `tmp/`; `.bak` rotation planned by `core/writeplan`; `log.txt` rotation; no CTRNAND write |
 | 6 | Sync Luma **and the GodMode9 payload** to CTRNAND | done (PR open; untested on hardware) | user's explicit go for NAND writes 2026-12-10; read-only compare on every check, `Y` copies after a confirmation per file (two if forced), `.tmp` -> verify -> `.bak` rotation (`core/writeplan`) -> rename; whitelist `/boot.firm` and `/rw/luma/*.firm`; steps in `docs/TESTING.md` § Hito 6; **the real-console test is the user's** |
 | 7 | GodMode9: SD payload + `gm9/` folder policy | pending | SD only now (the CTRNAND copy moved to 6) |
-| 8 | Polish: configurable paths tested, log, error messages, user README | pending | |
-| 9 | *(optional)* citro2d UI; Universal-Updater DB entry | UI done (#3, #5): style "A · Noche", English/Spanish | UDB entry still pending |
+| 8 | Polish: configurable paths tested, log, error messages, user README | in progress (PR open when merged) | config -> plan tests for Luma and CTRNAND paths (GodMode9 SD paths after milestone 7), error messages with codes and next step, refusals logged, user README in Spanish, build notes in `docs/DEVELOPMENT.md` |
+| 9 | *(optional)* citro2d UI; Universal-Updater DB entry | UI done (#3, #5): style "A · Noche", English/Spanish | UDB entry prepared in `docs/universal-db/`, **not submitted**: waits for a real-console test and for the user (LLM-written text is not allowed in the PR) |
 
 ## Waiting on the user
 

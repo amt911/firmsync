@@ -1,0 +1,9 @@
+{
+	"github": "amt911/firmsync",
+	"systems": ["3DS"],
+	"categories": ["utility"],
+	"unique_ids": [1006871],
+	"llm_generation": "yes",
+	"icon": "https://raw.githubusercontent.com/amt911/firmsync/main/resources/icon.png",
+	"image": "https://raw.githubusercontent.com/amt911/firmsync/main/resources/banner.png"
+}
