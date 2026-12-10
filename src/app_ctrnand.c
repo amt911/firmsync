@@ -193,7 +193,7 @@ static bool ask_lines(fs_cn_ask_fn ask, void *ctx, const char *title, char lines
     return ask(ctx, title, shown, n, true);
 }
 
-void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, void *ctx)
+void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx)
 {
     fs_lang lang = app->lang;
     fs_cn_file_result res[FS_CN_MAX_FILES];
@@ -300,5 +300,16 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, void *ctx)
         failed = failed || res[r].outcome == FS_CN_O_FAILED || res[r].outcome == FS_CN_O_FAILED_RESTORED || res[r].outcome == FS_CN_O_FAILED_RESTORE_FAILED;
     }
     fs_app_notice(app, failed, text);
+    if (failed && show != NULL) { /* the message line is one short line: a failure is also shown in full, wrapped */
+        char lines[16][FS_UI_CONFIRM_LINE_MAX];
+        const char *shown[16];
+        int n = fs_cn_wrap(text, 46, 16, lines); /* the text is at most 400 bytes: it fits; -1 would show nothing extra */
+        for (int k = 0; k < n; k++) {
+            shown[k] = lines[k];
+        }
+        if (n > 0) {
+            show(ctx, shown, n);
+        }
+    }
     fs_app_cn_check(app); /* the cards show what is on CTRNAND now */
 }

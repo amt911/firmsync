@@ -209,3 +209,47 @@ int fs_cn_build_force_confirm(fs_lang lang, const fs_cn_input *in, unsigned mask
     want[w] = '\0';
     return strcmp(joined, want) == 0 ? k : -1;
 }
+
+int fs_cn_wrap(const char *text, size_t width, int max_lines, char lines[][FS_UI_CONFIRM_LINE_MAX])
+{
+    if (width == 0 || width >= FS_UI_CONFIRM_LINE_MAX) {
+        return -1;
+    }
+    int k = 0;
+    const char *p = text;
+    while (*p != '\0') {
+        while (*p == ' ') {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        size_t len = strlen(p), cut = len;
+        if (len > width) {
+            cut = width;
+            while (cut > 0 && p[cut] != ' ') {
+                cut--;
+            }
+            if (cut == 0) { /* one word longer than a line: cut it, never inside a UTF-8 character */
+                cut = width;
+                while (cut > 0 && ((unsigned char)p[cut] & 0xC0) == 0x80) {
+                    cut--;
+                }
+                if (cut == 0) {
+                    return -1;
+                }
+            }
+        }
+        if (k >= max_lines) {
+            return -1;
+        }
+        memcpy(lines[k], p, cut);
+        while (cut > 0 && lines[k][cut - 1] == ' ') {
+            cut--;
+        }
+        lines[k][cut] = '\0';
+        k++;
+        p += cut;
+    }
+    return k;
+}

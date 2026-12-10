@@ -458,9 +458,16 @@ static bool cn_ask(void *vs, const char *title, const char *const *lines, int n,
     return fs_ui_confirm(s->ui, &s->model, title, lines, n, danger);
 }
 
+static void cn_show(void *vs, const char *const *lines, int n)
+{
+    session *s = vs;
+    build_model(s);
+    fs_ui_show_log(s->ui, &s->model, lines, n);
+}
+
 static void ui_sync_ctrnand(session *s)
 {
-    fs_app_cn_sync(s->app, cn_ask, s); /* checks again, asks per file, writes, and says the result in the app message */
+    fs_app_cn_sync(s->app, cn_ask, cn_show, s); /* checks again, asks per file, writes, and says the result in the app message */
 }
 
 static void ui_download(session *s, int i)

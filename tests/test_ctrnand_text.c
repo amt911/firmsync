@@ -288,12 +288,55 @@ static void test_log_line(void)
     CHECK(strstr(out, "simulacro") != NULL);
 }
 
+/* The loud text of a failed restore must reach the screen in full: it carries the 1: path the user has to rename in
+ * GodMode9. fs_cn_wrap loses nothing, and says so (-1) when it cannot keep everything. */
+static void test_restore_failed_fits_the_screen(void)
+{
+    static const char *dests[] = {"/boot.firm", "/rw/luma/payloads/GodMode9.firm"};
+    for (int lang = 0; lang < 2; lang++) {
+        for (size_t d = 0; d < 2; d++) {
+            fs_cn_file_result r = {FS_CN_LUMA, dests[d], FS_CN_O_FAILED_RESTORE_FAILED, lang ? "el archivo falta en CTRNAND" : "the file is missing from CTRNAND"};
+            char text[400], lines[16][FS_UI_CONFIRM_LINE_MAX], joined[800] = "", want[400];
+            fs_cn_build_result((fs_lang)lang, &r, 1, false, text, sizeof(text));
+            int n = fs_cn_wrap(text, 46, 16, lines);
+            CHECK(n >= 1 && n <= 12);
+            size_t w = 0;
+            for (const char *c = text; *c != '\0'; c++) {
+                if (*c != ' ') {
+                    want[w++] = *c;
+                }
+            }
+            want[w] = '\0';
+            for (int i = 0; i < n; i++) {
+                CHECK(strlen(lines[i]) <= 46);
+                for (const char *c = lines[i]; *c != '\0'; c++) {
+                    if (*c != ' ') {
+                        strncat(joined, c, 1);
+                    }
+                }
+            }
+            CHECK_EQ_STR(joined, want); /* nothing cut */
+            CHECK(strstr(text, "1:") != NULL);
+        }
+    }
+    char lines[4][FS_UI_CONFIRM_LINE_MAX];
+    CHECK_EQ_INT(fs_cn_wrap("aaa bbb ccc ddd eee fff ggg", 8, 3, lines), -1); /* needs 4 lines: refused, not cut */
+    CHECK_EQ_INT(fs_cn_wrap("a b", 8, 3, lines), 1);
+    CHECK_EQ_STR(lines[0], "a b");
+    CHECK_EQ_INT(fs_cn_wrap("aaaaaaaaaaaa", 5, 3, lines), 3); /* a long word is cut */
+    CHECK_EQ_INT(fs_cn_wrap("x", 0, 3, lines), -1);
+    CHECK_EQ_INT(fs_cn_wrap("", 8, 3, lines), 0);
+    CHECK_EQ_INT(fs_cn_wrap("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 3, 4, lines), 4); /* never inside a character */
+    CHECK_EQ_STR(lines[0], "\xC3\xA9");
+}
+
 int main(void)
 {
     test_confirm();
     test_result();
     test_restore_outcomes();
     test_force_confirm();
+    test_restore_failed_fits_the_screen();
     test_log_line();
     return CHECK_DONE();
 }

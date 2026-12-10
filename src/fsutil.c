@@ -1305,7 +1305,7 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     if (wr.status == FS_WS_STRANDED) {
         /* The file is MISSING from CTRNAND and the user must act: the verified new file stays as .tmp, the old one is .bak. */
         outcome = FS_CN_O_FAILED_RESTORE_FAILED;
-        snprintf(err, errlen, FS_TR(lang, "restoring %s failed; the original is %s, the verified new file %s", "no se pudo restaurar %s; el original es %s y el nuevo verificado %s"), req->dest, bak, tmp);
+        snprintf(err, errlen, "%s", FS_TR(lang, "the file is missing from CTRNAND", "el archivo falta en CTRNAND"));
         fs_log(FS_TR(lang, "ERROR CTRNAND: restoring %s failed; the original is %s, the verified new file %s", "ERROR CTRNAND: no se pudo restaurar %s; el original es %s y el nuevo verificado %s"), req->dest, bak, tmp);
         goto out;
     }
@@ -1325,7 +1325,7 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     nand_hash(c.arch, req->dest, lang, &back);
     if (!back.hashed || memcmp(back.hash, sd.hash, FS_SHA256_SIZE) != 0) {
         outcome = FS_CN_O_FAILED_RESTORE_FAILED;
-        snprintf(err, errlen, FS_TR(lang, "the file now on CTRNAND (%s) does not match the SD file; the previous one is %s", "el archivo de CTRNAND (%s) no coincide con el de la SD; el anterior es %s"), req->dest, bak);
+        snprintf(err, errlen, "%s", FS_TR(lang, "the new file does not match the SD file", "el archivo nuevo no coincide con el de la SD"));
         fs_log(FS_TR(lang, "ERROR CTRNAND: %s does not match the SD file after the rename; the previous one is %s", "ERROR CTRNAND: %s no coincide con el de la SD tras renombrar; el anterior es %s"), req->dest, bak);
         goto out;
     }

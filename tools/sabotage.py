@@ -88,6 +88,7 @@ ROWS = [
     # --- config.c component mapping ---
     ("config-comp-luma", "config: Luma's key uses Luma's rule", "src/core/config.c", "fs_cn_comp cn_comp = (k->rules & R_BOOT_FIRM) ? FS_CN_LUMA : FS_CN_GM9;", "fs_cn_comp cn_comp = FS_CN_GM9;", "test-config"),
     ("config-comp-gm9", "config: the payload key uses GodMode9's rule", "src/core/config.c", "fs_cn_comp cn_comp = (k->rules & R_BOOT_FIRM) ? FS_CN_LUMA : FS_CN_GM9;", "fs_cn_comp cn_comp = FS_CN_LUMA;", "test-config"),
+    ("wrap-nothing-dropped", "a long result is never cut silently", "src/core/ctrnand_text.c", "        if (k >= max_lines) {\n            return -1;\n        }\n        memcpy(lines[k], p, cut);", "        if (k >= max_lines) {\n            return k;\n        }\n        memcpy(lines[k], p, cut);", "test-ctrnand_text"),
     # --- the cards and the Y action (core/ui_view.c) ---
     ("view-note", "the card shows the CTRNAND line", "src/core/ui_view.c", "    } else if (on && has(c->ctrnand)) {", "    } else if (false) {", "test-ui_view"),
     ("view-err-first", "an error note wins over the CTRNAND line", "src/core/ui_view.c", "    if (on && c->status == FS_UV_ERROR) {\n        PUT(card->note, has(c->error)", "    if (false) {\n        PUT(card->note, has(c->error)", "test-ui_view"),

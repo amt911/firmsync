@@ -277,9 +277,11 @@ bool fs_app_cn_offered(const fs_app *app);
 
 /* Shows one confirmation; true = the user said yes. `danger` marks the dialog as the dangerous kind. */
 typedef bool (*fs_cn_ask_fn)(void *ctx, const char *title, const char *const *lines, int n, bool danger);
+/* Shows a text the user must be able to read in full (a failure that needs action) and waits for B. */
+typedef void (*fs_cn_show_fn)(void *ctx, const char *const *lines, int n);
 
 /* The Y action: per file a fresh check, the confirmation (and a second one when a force is needed), the safe write, the
  * state.json record. Stops at the first failure; every file gets a log line. The result sentence is the app message. */
-void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, void *ctx);
+void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx);
 
 #endif

@@ -60,4 +60,9 @@ void fs_cn_build_result(fs_lang lang, const fs_cn_file_result *r, size_t n, bool
 /* The log line of one file: every file of a run gets one (written, checked, failed, not attempted). */
 void fs_cn_build_log_line(fs_lang lang, const fs_cn_file_result *r, char *out, size_t cap);
 
+/* Word-wraps `text` into at most `max_lines` lines of `width` bytes (a word longer than a line is cut on a character
+ * boundary); returns the lines used, or -1 when the text does not fit (nothing is dropped silently). Used to show a long
+ * result in full where the sentence confirmation's 7 lines are not enough. */
+int fs_cn_wrap(const char *text, size_t width, int max_lines, char lines[][FS_UI_CONFIRM_LINE_MAX]);
+
 #endif
