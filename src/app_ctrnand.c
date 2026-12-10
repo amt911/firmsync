@@ -64,6 +64,13 @@ static void cn_env(fs_cn_input *now, void *vctx)
     now->running_valid = now->luma_running;
     now->optout = fs_file_exists(OPTOUT_PATH);
     read_battery(&now->batt);
+#ifdef FIRMSYNC_FAKE_CTRNAND_ENV
+    /* Emulator test build only (refused by make cia, drawn as TEST BUILD): the emulator has no Luma and no MCU, so the
+     * running version is the SD one and the battery is full. Everything else is the real code. */
+    now->luma_running = fs_file_version(app->cfg.luma.sd_path, "Luma3DS v", &now->running);
+    now->running_valid = now->luma_running;
+    now->batt = (fs_cn_battery){100, 5, true, true};
+#endif
 }
 
 static const char *cn_src(const fs_app *app, int i)
@@ -95,6 +102,13 @@ static void cn_check_one(fs_app *app, int i)
     fs_cn_read_sd(in->comp, it->src, &in->sd);
     if (fs_cn_dest_check(in->comp, in->dest) == FS_PATH_OK && in->sd.present) {
         fs_nand_read(in->comp, in->dest, &in->ctr, &it->ctr_code);
+#ifdef FIRMSYNC_FAKE_CTRNAND_ENV
+        /* Emulator test build only: Azahar cannot open the CTRNAND archive (0xC8804478), so the file is shown as absent to
+         * reach the confirmation screens. The write then fails at the real archive open: the failure path is the real one. */
+        if (in->ctr.read == FS_CN_READ_FAILED) {
+            in->ctr.read = FS_CN_READ_ABSENT;
+        }
+#endif
         if (in->ctr.read != FS_CN_READ_OK && in->ctr.read != FS_CN_READ_ABSENT) {
             fs_log("CTRNAND %s: could not read, code 0x%08lX", in->dest, (unsigned long)it->ctr_code);
         }

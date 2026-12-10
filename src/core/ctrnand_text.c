@@ -69,15 +69,15 @@ int fs_cn_build_confirm(fs_lang lang, const fs_cn_confirm_in *c, char *title, si
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "Battery: %s", "Batería: %s"), batt);
     fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     if (c->dry_run) {
-        fs_ui_sanitize(FS_TR(lang, "Dry run: a temporary file is still written to CTRNAND and deleted.",
-                             "Simulacro: se escribe y se borra igualmente un archivo temporal en CTRNAND."),
+        fs_ui_sanitize(FS_TR(lang, "Dry run: a temp file is written to CTRNAND, then deleted.",
+                             "Simulacro: archivo temporal en CTRNAND, luego se borra."),
                        lines[k++], FS_UI_CONFIRM_LINE_MAX);
     } else {
-        fs_ui_sanitize(FS_TR(lang, "The old file is kept as .bak next to it.", "El archivo actual se guarda como .bak a su lado."),
+        fs_ui_sanitize(FS_TR(lang, "The old file is kept as .bak next to it.", "El actual se guarda como .bak a su lado."),
                        lines[k++], FS_UI_CONFIRM_LINE_MAX);
     }
-    fs_ui_sanitize(FS_TR(lang, "Have a GodMode9 NAND backup and an SD that boots.",
-                         "Ten una copia de seguridad de la NAND (GodMode9) y una SD que arranque."),
+    fs_ui_sanitize(FS_TR(lang, "Keep a NAND backup (GodMode9) and a booting SD.",
+                         "Ten copia de la NAND (GodMode9) y una SD que arranque."),
                    lines[k++], FS_UI_CONFIRM_LINE_MAX);
     return k;
 }

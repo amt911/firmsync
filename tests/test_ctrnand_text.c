@@ -55,7 +55,7 @@ static void test_confirm(void)
     c.dry_run = true;
     n = fs_cn_build_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK(any_line_has(lines, n, "Dry run"));
-    CHECK(any_line_has(lines, n, "temporary file"));
+    CHECK(any_line_has(lines, n, "temp file"));
     CHECK(any_line_has(lines, n, "CTRNAND"));
     n = fs_cn_build_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
     CHECK(any_line_has(lines, n, "Simulacro"));
@@ -74,7 +74,7 @@ static void test_confirm(void)
     n = fs_cn_build_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
     CHECK(any_line_has(lines, n, "15 %"));
     CHECK(any_line_has(lines, n, "cargador"));
-    CHECK(any_line_has(lines, n, "copia de seguridad de la NAND"));
+    CHECK(any_line_has(lines, n, "copia de la NAND"));
     CHECK(any_line_has(lines, n, "no existe"));
 
     /* GodMode9 */

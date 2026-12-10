@@ -1,0 +1,12 @@
+# dry run, English: the cards show the CTRNAND line, Y asks, the dry run writes and deletes the temporary file
+untilframe 120
+until CTRNAND /boot.firm @60
+pause 2
+shot ctrnand-cards-en
+click 563 630
+pause 3
+shot ctrnand-confirm-en
+click 566 691
+until ERROR CTRNAND /boot.firm: @60
+pause 1
+shot ctrnand-result-dry-en
