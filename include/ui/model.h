@@ -76,6 +76,8 @@ typedef struct {
     bool message_is_error;
     int progress_permille;   /* 0-1000; -1 = no progress bar */
     char progress_label[64]; /* "Descargando GodMode9… 1,2 / 3,4 MB" */
+    bool progress_spinner;   /* the check spinner is drawn at the top right of the bar */
+    char progress_hint[24];  /* "B: cancel", "" = none */
     int page;                /* 0 = Firmware (cards), 1 = Apps (rows) */
     int napps;
     fs_ui_app_row apps[FS_UI_MAX_APPS];

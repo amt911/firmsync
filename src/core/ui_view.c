@@ -663,6 +663,8 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
     m->message_is_error = v->message_is_error;
     m->progress_permille = v->progress_permille < 0 ? -1 : (v->progress_permille > 1000 ? 1000 : v->progress_permille);
     PUT(m->progress_label, v->progress_label);
+    m->progress_spinner = v->progress_spinner;
+    PUT(m->progress_hint, v->progress_hint);
 }
 
 int fs_ui_build_self_confirm(fs_lang lang, const char *running, const char *tag, const char *asset, uint64_t size,

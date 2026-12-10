@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "app.h"
+#include "core/check_progress.h"
 #include "core/ctrnand_text.h"
 #include "core/msgfmt.h"
 #include "core/text.h"
@@ -236,6 +237,9 @@ typedef struct {
     int selected; /* Apps page: highlighted row */
     int scroll;   /* Apps page: first visible row */
     int permille;
+    bool spinner;   /* a check is running: spinner and hint */
+    char hint[24];  /* "B: cancel" */
+    u64 check_ms;   /* last redraw from the net callback */
     bool ptmu; /* ptmuInit worked */
     int battery;
     bool charging;
@@ -382,6 +386,8 @@ static void build_model(session *s)
     v->message_is_error = s->busy_msg != NULL ? false : app->message_is_error;
     v->progress_permille = s->busy ? s->permille : -1;
     v->progress_label = s->label;
+    v->progress_spinner = s->busy && s->spinner;
+    v->progress_hint = s->busy && s->spinner ? s->hint : NULL;
     fs_ui_build_model(v, &s->model);
     s->selected = s->model.app_selected; /* the builder clamps and scrolls */
     s->scroll = s->model.app_scroll;
@@ -408,6 +414,8 @@ static void end_busy(session *s)
     s->busy_msg = NULL;
     s->permille = -1;
     s->label[0] = '\0';
+    s->spinner = false;
+    s->hint[0] = '\0';
 }
 
 typedef struct {
@@ -446,10 +454,61 @@ static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
     return aptMainLoop();
 }
 
+/* B or HOME during a check: read the keys now (the main loop is not running). */
+static bool check_wants_cancel(session *s)
+{
+    hidScanInput();
+    if (hidKeysDown() & KEY_B || !aptMainLoop()) {
+        s->app->check_cancelled = true;
+        return true;
+    }
+    return false;
+}
+
+static void show_check_hint(session *s)
+{
+    s->spinner = true;
+    snprintf(s->hint, sizeof(s->hint), "%s", FS_TR(s->app->lang, "B: cancel", "B: cancelar"));
+}
+
+static bool on_check_step(void *ctx, int done, int total, const char *name)
+{
+    session *s = ctx;
+    if (check_wants_cancel(s))
+        return false;
+    fs_check_step_label(s->app->lang, name, done, total, s->label, sizeof(s->label));
+    s->permille = fs_check_permille(done - 1, total);
+    show_check_hint(s);
+    present(s);
+    return true;
+}
+
+static bool on_check_net(void *ctx, uint64_t done, uint64_t total)
+{
+    (void)done;
+    (void)total;
+    session *s = ctx;
+    if (check_wants_cancel(s))
+        return false;
+    u64 now = osGetTime();
+    if (now - s->check_ms >= 100) { /* bounded redraw rate; keeps the spinner turning */
+        s->check_ms = now;
+        present(s);
+    }
+    return true;
+}
+
 static void ui_check(session *s)
 {
     begin_busy(s, FS_TR(s->app->lang, "Checking…", "Comprobando…"), -1);
+    s->app->check_step = on_check_step;
+    s->app->check_net = on_check_net;
+    s->app->check_ctx = s; /* both callbacks take the session */
+    s->check_ms = 0;
     fs_app_check(s->app);
+    s->app->check_step = NULL;
+    s->app->check_net = NULL;
+    s->app->check_ctx = NULL;
     fs_app_cn_check(s->app); /* read-only look at CTRNAND for the card lines */
     end_busy(s);
 }

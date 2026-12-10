@@ -85,6 +85,8 @@ typedef struct {
     bool message_is_error;
     int progress_permille;       /* -1 = no progress bar */
     const char *progress_label;
+    bool progress_spinner;       /* the check spinner is drawn next to the label */
+    const char *progress_hint;   /* "B: cancel", NULL = none */
     int page;                    /* 0 = Firmware, 1 = Apps */
     int napps;
     fs_uv_app apps[FS_UI_MAX_APPS];

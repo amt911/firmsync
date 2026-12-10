@@ -377,6 +377,23 @@ static void test_progress(void)
     CHECK_EQ_INT(build(&v).progress_permille, 0);
 }
 
+static void test_progress_spinner_hint(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    v.busy = true;
+    v.progress_permille = 285;
+    v.progress_spinner = true;
+    v.progress_hint = "B: cancel";
+    fs_ui_model m = build(&v);
+    CHECK(m.progress_spinner);
+    CHECK_EQ_STR(m.progress_hint, "B: cancel");
+    v.progress_spinner = false;
+    v.progress_hint = NULL;
+    m = build(&v);
+    CHECK(!m.progress_spinner);
+    CHECK_EQ_STR(m.progress_hint, "");
+}
+
 static void test_truncation(void)
 {
     fs_ui_view v = base(FS_LANG_EN);
@@ -1219,6 +1236,7 @@ int main(void)
     test_footer();
     test_header_and_passthrough();
     test_progress();
+    test_progress_spinner_hint();
     test_truncation();
     test_control_characters_become_spaces();
     test_app_rows_english();
