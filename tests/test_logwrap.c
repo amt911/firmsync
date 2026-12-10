@@ -79,7 +79,7 @@ static void test_measured_once(void)
     }
     calls = 0;
     CHECK_EQ_INT(fs_wrap_lines(m, 300, &c, R), FS_WRAP_MAX_ROWS);
-    CHECK_EQ_INT(calls, FS_WRAP_MAX_ROWS); /* 256 lines looked at (255 kept + the marker's room), one measure each */
+    CHECK_EQ_INT(calls, FS_WRAP_MAX_ROWS); /* 256 lines wrapped once each: 255 kept, the 256th dropped so its row holds the marker */
 }
 
 /* Degenerate measures still end: zero width takes the whole line; NaN never "fits", so one character per row up to the cap. */
