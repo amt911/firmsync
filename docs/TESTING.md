@@ -378,6 +378,13 @@ archivo de `sdmc:/3ds/firmsync/fake-self/` (`release.json`, `FirmSync.3dsx` o `F
 
 ## Hito 8 — rutas configurables y errores largos
 
+0. **Líneas largas del registro (SELECT).** Abre el registro con una línea larga en `log.txt` (por ejemplo un error con una ruta
+   completa). PASS: la línea se parte en varias filas al tamaño normal (nada se encoge ni acaba en «…»), las filas de continuación
+   salen sangradas, se lee entera al desplazar (cruceta, stick o lápiz), el registro empieza con las últimas líneas abajo, y el
+   texto de abajo dice «Lines a–b of n» contando líneas del log, no filas. Si el log es enorme, la primera fila dice
+   «… older lines not shown» (y una línea de más de unas 15 filas termina en «… rest of the line not shown»): nunca se corta en silencio.
+   (Azahar: `FIRMSYNC_FAKE_LUMA_RELEASE`, un `log.txt` sembrado y `key n`.)
+
 1. **Rutas propias.** En `config.ini` pon `sd_path = sdmc:/backup/start_Luma.firm`, `boot3dsx_path = sdmc:/launcher/boot.3dsx`
    y `cacert_path = sdmc:/certs/ca.pem`, con `dry_run = true` primero. Pulsa A y X: la confirmación y el registro nombran
    exactamente esas rutas. PASS: con `dry_run = false`, los tres archivos aparecen ahí (y `.bak` si ya existían) y **no** se
