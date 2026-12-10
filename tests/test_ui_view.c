@@ -1013,6 +1013,7 @@ static void test_install_all_flags_and_result(void)
     CHECK_EQ_STR(msg, "2 of 5 installed; stopped at Pie3DS: network error.");
     fs_ui_build_install_all_result(FS_LANG_ES, 2, 5, NULL, 0, 0, "Pie3DS", FS_ALL_STOP_RATE, msg, sizeof(msg));
     CHECK_EQ_STR(msg, "2 de 5 instaladas; parada en Pie3DS: el sitio limita las consultas.");
+    CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_RATE, msg, sizeof(msg)), msg), "limiting requests") != NULL);
     CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_SD, msg, sizeof(msg)), msg), "SD card") != NULL);
     CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_MEMORY, msg, sizeof(msg)), msg), "memory") != NULL);
     CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_BATTERY, msg, sizeof(msg)), msg), "battery") != NULL);

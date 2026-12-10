@@ -270,6 +270,28 @@ static void test_review_fixes(void)
     fs_udb_search(db, q, NULL, &r);
     CHECK(r.n >= 1);
     fs_udb_free(db);
+
+    /* a 3-byte character cut by the 63-byte limit is dropped whole: 61 'a' + euro sign + more */
+    char q3[100];
+    memset(q3, 'a', 61);
+    strcpy(q3 + 61, "\xE2\x82\xAC tail");
+    char j3[512];
+    snprintf(j3, sizeof(j3),
+             "[{\"slug\":\"u1\",\"title\":\"%.61szz\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+             "{\"slug\":\"u2\",\"title\":\"nope\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}}]",
+             q3);
+    db = open_db(j3);
+    fs_udb_search(db, q3, NULL, &r);
+    CHECK_EQ_INT((int)r.n, 1);
+    fs_udb_free(db);
+
+    /* a repeated slug whose first entry is unusable: the usable one is kept */
+    db = open_db("[{\"slug\":\"d\",\"title\":\"Broken dd\",\"systems\":[\"3DS\"]},"
+                 "{\"slug\":\"d\",\"title\":\"Good dd\",\"systems\":[\"3DS\"],\"downloads\":{\"a.3dsx\":{\"size\":1}}}]");
+    fs_udb_search(db, "dd", NULL, &r);
+    CHECK_EQ_INT((int)r.n, 1);
+    CHECK_EQ_STR(r.hits[0].title, "Good dd");
+    fs_udb_free(db);
 }
 
 int main(void)

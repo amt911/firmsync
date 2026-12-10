@@ -768,6 +768,15 @@ static void check_language(const char *in, fs_lang lang, const char *expected)
 
 static void test_rewriter_bom_eol_sections(void)
 {
+    /* \v and \f are not blanks to the parser: a header followed by one is no header */
+    {
+        fs_config_t *c = malloc(sizeof(*c));
+        fs_config_error_t e;
+        CHECK(!fs_config_parse("[apps]\v\n", 8, FS_LANG_EN, c, &e));
+        CHECK(!fs_config_parse("[apps]\f\n", 8, FS_LANG_EN, c, &e));
+        CHECK(!fs_config_parse("\f[apps]\n", 8, FS_LANG_EN, c, &e));
+        free(c);
+    }
     /* a BOM before the first header: the header is still found on line 1 */
     check_browser("\xEF\xBB\xBF[apps]\nuniversal_db_browser = false\n", true, "\xEF\xBB\xBF[apps]\nuniversal_db_browser = true\n");
     check_browser("\xEF\xBB\xBF[apps]\n", true, "\xEF\xBB\xBF[apps]\nuniversal_db_browser = true\n");

@@ -246,6 +246,10 @@ static void test_review_fixes(void)
     CHECK(!rem("[One]\nrepo = a/one\n\f[Two]\nrepo = a/two\n", "Two", out, sizeof(out), &n, &err));
     CHECK(strstr(err.message, "[Two]") != NULL);
 
+    /* an unclosed bracket is not a header: the removal runs to the end of the file */
+    CHECK(rem("[One]\nrepo = a/one\n[Two\nrepo = a/two\n", "One", out, sizeof(out), &n, &err));
+    CHECK_EQ_STR(out, "");
+
     /* every " 2".." 999" taken: no name is handed back, and add says so */
     static char big[16 * 1024];
     size_t bn = (size_t)snprintf(big, sizeof(big), "[X]\nrepo = a/x\n");
