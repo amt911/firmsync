@@ -409,9 +409,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     are written to `apps.ini` ("de cara al futuro"); self-update = FirmSync updates itself ("que se
     actualice la propia app"). Design: `docs/superpowers/specs/2026-12-09-udb-browser-self-update-design.md`.
   - **Unattended mode** (user, 2026-12-09, night: "pasa a modo desatendido, puedes hacer push, pr y merge
-    a main, como hasta ahora"): push, PR and merge authorized for the apps follow-ups (CIA, extras,
+    a main, como hasta ahora"): push, PR and merge for the apps follow-ups (CIA, extras,
     browser, self-update). Hard limits unchanged: no milestone 6/7, no force push, no direct push to
     `main`, no release.
+  - **`v0.1.0` published by the agent** (user, 2026-12-10: "Publica tú la primera release"); later releases stay the user's call.
 
 ## Git & GitHub
 
