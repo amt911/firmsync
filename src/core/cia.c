@@ -312,6 +312,11 @@ fs_cia_refusal fs_cia_title_allowed(uint64_t title_id, uint32_t self_unique_id, 
     return FS_CIA_ALLOWED;
 }
 
+bool fs_cia_install_mode_ok(bool self_update, bool delete_first)
+{
+    return !(self_update && delete_first);
+}
+
 fs_cia_refusal fs_cia_title_check(uint64_t title_id, uint32_t self_unique_id, bool self_update)
 {
     if (!self_update) {

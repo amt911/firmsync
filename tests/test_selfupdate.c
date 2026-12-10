@@ -209,6 +209,11 @@ static void test_own_title(void)
     CHECK_EQ_INT(fs_cia_title_check(0x000400000BCFFF00ull, me, false), FS_CIA_ALLOWED);
     CHECK_EQ_INT(fs_cia_title_check(0x000400000F5D1700ull, me, true), FS_CIA_ALLOWED);
     CHECK_EQ_INT(fs_cia_title_check(0x000400000BCFFF00ull, me, true), FS_CIA_NOT_OWN);
+    /* a self-update is never delete-first; an app's reinstall still can be */
+    CHECK(!fs_cia_install_mode_ok(true, true));
+    CHECK(fs_cia_install_mode_ok(true, false));
+    CHECK(fs_cia_install_mode_ok(false, true));
+    CHECK(fs_cia_install_mode_ok(false, false));
     CHECK(strlen(fs_cia_refusal_message(FS_CIA_NOT_OWN, 0x000400000BCFFF00ull, FS_LANG_EN)) > 10);
     CHECK(strcmp(fs_cia_refusal_message(FS_CIA_NOT_OWN, 1, FS_LANG_EN), fs_cia_refusal_message(FS_CIA_NOT_OWN, 1, FS_LANG_ES)) != 0);
 }

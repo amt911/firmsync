@@ -271,3 +271,7 @@ Found: 2026-12-09 · area: ui
 - An Azahar mouse click on the bottom screen (python-xlib XTest, root coordinates: the 320x240 bottom screen sits at x 480, y 472 in a 1280x900 Xvfb) taps the touch chip; keys use the Qt codes of `qt-config.ini` (Y = x, B = s, A = a, X = z, L = q).
 - `dry_run` does not stop the `config.ini` / `apps.ini` edits of the browser: they are explicit user actions (same precedent as the language switch); only the install they lead to is simulated.
 - Universal-DB search ignores case for ASCII letters only (`lower()` on bytes); a non-ASCII letter must match exactly. The query is cut at 63 bytes on a character boundary.
+- Self-update (4g): Azahar starts a `.3dsx` with `argc == 0` and no Homebrew Launcher service list (`envIsHomebrew()` is false), exactly like a CIA started from HOME. A real build therefore tells the two apart by `envIsHomebrew()` or an `argv[0]` ending in `.3dsx`; the `FIRMSYNC_FAKE_SELF_RELEASE` test build supplies `sdmc:/3ds/FirmSync.3dsx` itself. Azahar's AM reinstalls the same CIA version without refusing, so the "already installed" path needs `-DFIRMSYNC_FAKE_AM_REFUSAL` as well.
+- `VERSION` comes from `git describe` in `tools/dkp.sh`, so a development build's version is a hash or `X.Y.Z-N-gHASH`: neither parses as a plain release version, which is what makes it a development build. A release build passes the bare tag.
+- The self-update asks `GET /releases/latest`; GitHub answers 404 when nothing is published (`amt911/firmsync` today), which is "no release", not an error.
+

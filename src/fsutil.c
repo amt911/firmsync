@@ -451,7 +451,7 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
 {
     memset(res, 0, sizeof(*res));
     fs_cia_info info;
-    if (req->self_update && req->delete_first) { /* never delete-first for FirmSync itself: a failure would leave no FirmSync */
+    if (!fs_cia_install_mode_ok(req->self_update, req->delete_first)) { /* never delete-first for FirmSync itself: a failure would leave no FirmSync */
         snprintf(err, errlen, "%s", FS_TR(req->lang, "FirmSync is never removed before its own update.", "FirmSync nunca se quita antes de su propia actualización."));
         return false;
     }

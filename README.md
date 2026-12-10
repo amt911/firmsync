@@ -69,6 +69,29 @@ Límite: 64 apps en `apps.ini`.
 Si `apps.ini`
 tiene un error, la página Apps lo dice y Luma3DS/GodMode9 siguen funcionando.
 
+## Autoactualización
+
+FirmSync puede actualizarse a sí mismo. Con la misma pulsación de **A** que comprueba Luma3DS y GodMode9, mira la última
+versión publicada en `amt911/firmsync` (una sola consulta; nada de red al arrancar). Si hay una más nueva aparece abajo una
+píldora «FirmSync vX.Y.Z disponible» y, en la pestaña Firmware, un chip táctil **Update FirmSync**. Al tocarlo pregunta una
+vez (versión actual y nueva, archivo, tamaño, destino y SHA-256) y:
+
+- Si lo ejecutas como `.3dsx`, descarga `FirmSync.3dsx`, comprueba tamaño, SHA-256 de GitHub y el propio archivo, y sustituye
+  el archivo desde el que se ejecuta (`sdmc:/3ds/….3dsx`) con la escritura segura; el anterior queda como `FirmSync.3dsx.bak`.
+- Si lo ejecutas instalado (CIA), descarga `FirmSync.cia` y lo instala sobre sí mismo con el instalador del sistema (solo
+  acepta el título de FirmSync; nunca borra primero; si esa versión ya está, termina con un aviso).
+
+Después muestra «Reinicia FirmSync»; el programa en marcha sigue siendo el anterior hasta que lo reinicies.
+
+Reglas: solo una versión **publicada**, que no sea borrador ni prerelease, con etiqueta mayor que la que corre y con el SHA-256
+que da GitHub (sin SHA-256 no hay actualización). **Las compilaciones de desarrollo (versión sin etiqueta, como `0.0.0-dev`) nunca
+se actualizan**: solo muestran cuál es la última versión (o «sin versión publicada»). El repositorio se fija al compilar
+(`make SELF_REPO=dueño/nombre`, por defecto `amt911/firmsync`); no existe ninguna clave de `config.ini` para cambiarlo, y con
+`dry_run = true` se descarga y se comprueba todo pero no se escribe nada.
+
+**Volver atrás:** con el `.3dsx`, copia `FirmSync.3dsx.bak` sobre `FirmSync.3dsx`; con el CIA, reinstala el CIA anterior con
+FBI (instalar una versión más antigua encima exige borrar la actual primero).
+
 ## Compilar
 
 ### Opción A — contenedor (recomendada, no instala nada en el sistema)

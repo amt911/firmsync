@@ -100,6 +100,10 @@ fs_cia_refusal fs_cia_title_allowed(uint64_t title_id, uint32_t self_unique_id, 
 /* The rule the installer applies. `self_update` false: any normal application except FirmSync (fs_cia_title_allowed
  * with allow_self false). `self_update` true: ONLY FirmSync's own title (exactly 0x00040000 << 32 | unique << 8);
  * every other title is refused. allow_self is never true anywhere else. */
+/* Whether an install request is allowed at all: FirmSync's own update is never delete-first (a failure after the
+ * removal would leave no FirmSync). */
+bool fs_cia_install_mode_ok(bool self_update, bool delete_first);
+
 fs_cia_refusal fs_cia_title_check(uint64_t title_id, uint32_t self_unique_id, bool self_update);
 /* Why not, in words that name the class of title ("system application", "DSiWare"...). */
 const char *fs_cia_refusal_message(fs_cia_refusal why, uint64_t title_id, fs_lang lang);

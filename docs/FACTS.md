@@ -88,3 +88,5 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
   *(verified: ran them, 2026-12-09)*
 - `python3 -I tools/gen-resources.py` — regenerates `resources/icon.png`, `banner.png`, `audio.wav`
   (needs Pillow on the host). *(verified: ran it, 2026-12-09)*
+- Self-update (4g, 2026-12-10): `fs_self_decide` (src/core/selfupdate.c) is the only place that says a FirmSync release may be installed; `src/self.c` is the only caller allowed to write the running binary, through `fs_safe_write` (.3dsx) or `fs_cia_install` with `self_update` (own title ID `0x00040000 << 32 | 0xF5D17 << 8` only, never delete-first). `fs_cia_title_check(…, self_update=false)` is what the apps path uses and still refuses FirmSync's own title. Emulator run verified: a 0.0.1 `.3dsx` replaced itself with a 0.0.2 one (hash = the asset's, `.bak` = the old), a wrong digest wrote nothing, a dry run wrote nothing, and a CIA self-install went through Azahar's AM. *(verified: ran them in Azahar, 2026-12-10)*
+
