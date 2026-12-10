@@ -4,7 +4,7 @@
 # make cia). The emulator is NOT a console: it shows the UI and whatever its own NAND emulation answers; it proves nothing
 # about the real CTRNAND.
 #
-#   tools/azahar/ctrnand-scenarios.sh --3dsx FAKE.3dsx --firm boot.firm --out DIR [names...]      names: D R (default both)
+#   tools/azahar/ctrnand-scenarios.sh --3dsx FAKE.3dsx --firm boot.firm --out DIR [names...]      names: D R E (default D R)
 #   D  dry run, English     R  real sync, Spanish
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -47,6 +47,7 @@ for n in $NAMES; do
   case "$n" in
   D) seed D true en;;
   R) seed R false es;;
+  E) seed E false en;;
   *) echo "unknown scenario $n" >&2; exit 1;;
   esac
   rc=0; "$HERE/run.sh" --3dsx "$THREEDSX" --seed "$OUT/seed-$n" --steps "$HERE/ctrnand/$n.txt" --out "$OUT/out-$n" --timeout 240 || rc=$?
