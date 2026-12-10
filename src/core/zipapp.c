@@ -76,13 +76,15 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
         return refuse(out, FS_ZIPAPP_TOO_MANY, NULL);
     }
     /* every entry: a safe path (zip slip), and no name twice */
-    static char names[FS_ARCHIVE_MAX_ENTRIES][FS_PATH_MAX];
+    /* (no table of names: each is made again from its entry, which the first loop has shown to fit) */
+    char ni[FS_PATH_MAX], nj[FS_PATH_MAX];
     for (size_t i = 0; i < n; i++) {
-        if (!plain_name(&entries[i], names[i], sizeof(names[i])) || fs_path_check_relative(names[i]) != FS_PATH_OK) {
+        if (!plain_name(&entries[i], ni, sizeof(ni)) || fs_path_check_relative(ni) != FS_PATH_OK) {
             return refuse(out, FS_ZIPAPP_UNSAFE_ENTRY, entries[i].name);
         }
         for (size_t j = 0; j < i; j++) {
-            if (same_name(names[j], names[i])) {
+            plain_name(&entries[j], nj, sizeof(nj));
+            if (same_name(nj, ni)) {
                 return refuse(out, FS_ZIPAPP_DUPLICATE, entries[i].name);
             }
         }
@@ -92,8 +94,10 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
         if (entries[i].is_dir) {
             continue;
         }
+        plain_name(&entries[i], ni, sizeof(ni));
         for (size_t j = 0; j < n; j++) {
-            if (i != j && inside(names[j], names[i])) {
+            plain_name(&entries[j], nj, sizeof(nj));
+            if (i != j && inside(nj, ni)) {
                 return refuse(out, FS_ZIPAPP_CLASH, entries[i].name);
             }
         }
@@ -103,7 +107,8 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
     int cia = -1;
     char cias[sizeof(out->detail)] = "";
     for (size_t i = 0; i < n; i++) {
-        if (entries[i].is_dir || !is_cia_name(names[i])) {
+        plain_name(&entries[i], ni, sizeof(ni));
+        if (entries[i].is_dir || !is_cia_name(ni)) {
             continue;
         }
         size_t l = strlen(cias);
@@ -112,7 +117,8 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
             fs_zipapp_result r = refuse(out, FS_ZIPAPP_MANY_CIAS, NULL);
             snprintf(out->detail, sizeof(out->detail), "%s", cias);
             for (size_t k = i + 1; k < n; k++) { /* name the rest too, as far as it fits */
-                if (!entries[k].is_dir && is_cia_name(names[k])) {
+                plain_name(&entries[k], nj, sizeof(nj));
+                if (!entries[k].is_dir && is_cia_name(nj)) {
                     note(out, entries[k].name);
                 }
             }
@@ -136,7 +142,8 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
             return refuse(out, FS_ZIPAPP_TOO_BIG, entries[i].name);
         }
         out->file_index[nfiles] = i;
-        memcpy(out->rel[nfiles], names[i], strlen(names[i]) + 1); /* fits: plain_name bounded it by FS_PATH_MAX == FS_EXTRAS_REL_MAX */
+        plain_name(&entries[i], ni, sizeof(ni));
+        memcpy(out->rel[nfiles], ni, strlen(ni) + 1); /* fits: plain_name bounded it by FS_PATH_MAX == FS_EXTRAS_REL_MAX */
         nfiles++;
     }
     if (cia < 0 && nfiles == 0) {

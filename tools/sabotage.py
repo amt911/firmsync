@@ -34,11 +34,11 @@ ROWS = [
     # specific error text first, so removing it alone is an equivalent mutation and has no row.)
     # --- zip apps and the several-files picker (docs/superpowers/specs/2026-12-10-zip-apps-design.md) ---
     ("zip-slip", "every zip entry name must be a safe relative path (zip slip)", "src/core/zipapp.c",
-     " || fs_path_check_relative(names[i]) != FS_PATH_OK) {", ") {", "test-zipapp"),
+     " || fs_path_check_relative(ni) != FS_PATH_OK) {", ") {", "test-zipapp"),
     ("zip-duplicate", "two entries of one name (case-insensitive) are refused", "src/core/zipapp.c",
-     "            if (same_name(names[j], names[i])) {", "            if (same_name(names[j], names[i]) && false) {", "test-zipapp"),
+     "            if (same_name(nj, ni)) {", "            if (same_name(nj, ni) && false) {", "test-zipapp"),
     ("zip-clash", "a file that is also a folder of another entry is refused", "src/core/zipapp.c",
-     "            if (i != j && inside(names[j], names[i])) {", "            if (i != j && inside(names[j], names[i]) && false) {", "test-zipapp"),
+     "            if (i != j && inside(nj, ni)) {", "            if (i != j && inside(nj, ni) && false) {", "test-zipapp"),
     ("zip-one-cia", "more than one .cia in a zip is refused (no silent pick)", "src/core/zipapp.c",
      "        if (cia >= 0) {\n            fs_zipapp_result r = refuse(out, FS_ZIPAPP_MANY_CIAS, NULL);", "        if (false) {\n            fs_zipapp_result r = refuse(out, FS_ZIPAPP_MANY_CIAS, NULL);", "test-zipapp"),
     ("zip-cia-cap", "the CIA of a zip is capped at FS_ZIPAPP_MAX_CIA", "src/core/zipapp.c",
@@ -50,7 +50,7 @@ ROWS = [
     ("zip-dest-plan", "a zip entry's destination is checked when the plan is made", "src/core/extras.c",
      "        fs_extras_dest_result dr = fs_extras_dest_check(cfg, st, it->dest);", "        fs_extras_dest_result dr = FS_EXTRAS_DEST_OK;\n        (void)fs_extras_dest_check(cfg, st, it->dest);", "test-extras"),
     ("zip-dest-apply", "the destination is checked again right before each write", "src/core/extras.c",
-     "    *why = fs_extras_dest_check(cfg, st, it->dest);\n    if (*why != FS_EXTRAS_DEST_OK) {", "    *why = FS_EXTRAS_DEST_OK;\n    (void)fs_extras_dest_check(cfg, st, it->dest);\n    if (*why != FS_EXTRAS_DEST_OK) {", "test-extras_prewrite"),
+     "    *why = fs_extras_dest_check(cfg, st, it->dest);\n    if (*why == FS_EXTRAS_DEST_OK && it->action", "    *why = FS_EXTRAS_DEST_OK;\n    (void)fs_extras_dest_check(cfg, st, it->dest);\n    if (*why == FS_EXTRAS_DEST_OK && it->action", "test-extras_prewrite"),
     ("zip-sd-changed", "a file that changed since the plan is never written over", "src/core/extras.c",
      "    if (fs_extras_state_changed(it, dnow.exists, dnow.sha256, tnow.exists, tnow.sha256)) {\n        return FS_EXTRAS_PRE_CHANGED;", "    if (false) {\n        return FS_EXTRAS_PRE_CHANGED;", "test-extras_prewrite"),
     ("zip-prev-replace", "a file unchanged since FirmSync wrote it is replaced (with .bak), not left as .new", "src/core/extras.c",
