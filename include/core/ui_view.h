@@ -149,7 +149,25 @@ int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size
                                char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
 /* "Install N missing apps?": the first names, then "and N more". Returns the line count. */
-int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, size_t n, char *title, size_t tcap,
+#define FS_UI_ALL_CIA 1u    /* the app installs a CIA: its own confirmation (title ID, version, integrity) comes first */
+#define FS_UI_ALL_EXTRAS 2u /* the app has extra files */
+int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, const unsigned char *flags, size_t n, char *title, size_t tcap,
                                     char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* Why "Install everything missing" stopped before the last app. */
+typedef enum {
+    FS_ALL_STOP_NONE = 0,
+    FS_ALL_STOP_CANCELLED, /* HOME / closing */
+    FS_ALL_STOP_NETWORK,
+    FS_ALL_STOP_RATE,
+    FS_ALL_STOP_SD,
+    FS_ALL_STOP_MEMORY,
+    FS_ALL_STOP_BATTERY,
+} fs_all_stop;
+
+/* "N of M installed; failed: A, B; 2 skipped; stopped at X: reason." (a part only when it applies; `stopped_at` NULL is
+ * not shown). The text is cut to `cap`, never overrun. */
+void fs_ui_build_install_all_result(fs_lang lang, unsigned installed, unsigned total, const char *const *failed, unsigned nfailed,
+                                    unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap);
 
 #endif

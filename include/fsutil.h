@@ -44,6 +44,9 @@ typedef struct {
  * -> 6 rename into place -> 7 log old and new hashes; any failure after 5 restores the .bak.
  * Returns false with a Spanish reason in err. */
 bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen);
+/* The same; `io_failed` (may be NULL) says whether a failure came from the SD itself (writing, reading back, backup, rename)
+ * rather than from the checks that run before anything is touched. */
+bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *io_failed);
 
 /* ---- big downloads: a CIA is streamed to the SD, never held in memory ---- */
 

@@ -423,7 +423,7 @@ int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size
     return 3;
 }
 
-int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, size_t n, char *title, size_t tcap,
+int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, const unsigned char *flags, size_t n, char *title, size_t tcap,
                                     char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
 {
     char tmp[512];
@@ -434,8 +434,12 @@ int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, size
              (unsigned)n);
     fs_ui_sanitize(tmp, title, tcap);
     size_t shown = n > 5 ? 4 : n; /* five lines for names: with more than five, four names and an "and N more" line */
-    for (size_t i = 0; i < shown; i++)
-        fs_ui_sanitize(names[i], lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    for (size_t i = 0; i < shown; i++) {
+        unsigned f = flags != NULL ? flags[i] : 0;
+        snprintf(tmp, sizeof(tmp), "%s%s%s", names[i], (f & FS_UI_ALL_CIA) ? FS_TR(lang, " (CIA, asks again)", " (CIA, pregunta)") : "",
+                 (f & FS_UI_ALL_EXTRAS) ? " +extras" : "");
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
     if (n > shown) {
         snprintf(tmp, sizeof(tmp), FS_TR(lang, "... and %u more", "... y %u más"), (unsigned)(n - shown));
         fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
@@ -443,6 +447,44 @@ int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, size
     fs_ui_sanitize(FS_TR(lang, "One after another; each one gets its own result.", "Una tras otra; cada una tiene su propio resultado."),
                    lines[k++], FS_UI_CONFIRM_LINE_MAX);
     return k;
+}
+
+static const char *stop_text(fs_lang lang, fs_all_stop stop)
+{
+    switch (stop) {
+    case FS_ALL_STOP_CANCELLED: return FS_TR(lang, "cancelled", "cancelado");
+    case FS_ALL_STOP_NETWORK: return FS_TR(lang, "network error", "error de red");
+    case FS_ALL_STOP_RATE: return FS_TR(lang, "the site is limiting requests", "el sitio limita las consultas");
+    case FS_ALL_STOP_SD: return FS_TR(lang, "SD card write failed", "falló la escritura en la SD");
+    case FS_ALL_STOP_MEMORY: return FS_TR(lang, "out of memory", "sin memoria");
+    case FS_ALL_STOP_BATTERY: return FS_TR(lang, "battery too low", "batería demasiado baja");
+    case FS_ALL_STOP_NONE:
+    default: return "";
+    }
+}
+
+void fs_ui_build_install_all_result(fs_lang lang, unsigned installed, unsigned total, const char *const *failed, unsigned nfailed,
+                                    unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap)
+{
+    char tmp[512];
+    int n = snprintf(tmp, sizeof(tmp), FS_TR(lang, "%u of %u installed", "%u de %u instaladas"), installed, total);
+    if (nfailed > 0) {
+        n += snprintf(tmp + n, sizeof(tmp) - (size_t)n, "; %s: ", FS_TR(lang, "failed", "fallaron"));
+        for (unsigned i = 0; i < nfailed && (size_t)n < sizeof(tmp) - 1; i++) {
+            n += snprintf(tmp + n, sizeof(tmp) - (size_t)n, "%s%s", i > 0 ? ", " : "", failed[i]);
+        }
+    }
+    if (skipped > 0 && (size_t)n < sizeof(tmp) - 1) {
+        n += snprintf(tmp + n, sizeof(tmp) - (size_t)n, FS_TR(lang, "; %u skipped", "; %u omitidas"), skipped);
+    }
+    if (stop != FS_ALL_STOP_NONE && (size_t)n < sizeof(tmp) - 1) {
+        n += snprintf(tmp + n, sizeof(tmp) - (size_t)n, "; %s %s: %s", FS_TR(lang, "stopped at", "parada en"), stopped_at != NULL ? stopped_at : "?",
+                      stop_text(lang, stop));
+    }
+    if ((size_t)n < sizeof(tmp) - 1) {
+        snprintf(tmp + n, sizeof(tmp) - (size_t)n, ".");
+    }
+    fs_ui_sanitize(tmp, out, cap);
 }
 
 void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)

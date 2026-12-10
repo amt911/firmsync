@@ -69,6 +69,16 @@ typedef struct {
     bool extras_fresh;                /* only between the install and the CIA reinstall question: the app was not installed when it began (extras replace, not .new). Set when an install starts, cleared when it ends or the question is declined */
 } fs_app_rt;
 
+/* Why the last install step failed: what only concerns that app, or something every other app would hit too. */
+typedef enum {
+    FS_FAIL_NONE = 0,
+    FS_FAIL_APP,     /* no asset, validation, AM refusal: the next app can go on */
+    FS_FAIL_NETWORK, /* no connection, a cut or cancelled transfer */
+    FS_FAIL_RATE,    /* the site is limiting requests (HTTP 403/429) */
+    FS_FAIL_SD,      /* the SD card could not be written */
+    FS_FAIL_MEMORY,  /* out of memory */
+} fs_fail_kind;
+
 typedef struct {
     fs_lang lang; /* interface language: config.ini [general] language, English by default */
     fs_config_t cfg;
@@ -95,6 +105,7 @@ typedef struct {
     unsigned extras_replaced;    /* of those, existing files an install replaces (each kept once as .bak) */
     unsigned extras_conflicts;
     char extras_error[320];
+    fs_fail_kind fail_kind;      /* set by fs_app_install_app and fs_app_prepare_cia (FS_FAIL_NONE on success) */
     char self_argv0[FS_PATH_MAX]; /* the running FirmSync's path ("" = not an sdmc:/ path), kept so a new apps.ini entry is checked too */
 } fs_app;
 
@@ -155,7 +166,7 @@ bool fs_app_set_browser(fs_app *app, bool on);
 
 /* Downloads Universal-DB's data file once and keeps the parsed tree (NULL when it fails: app->message says why).
  * fs_app_udb_close frees it; call it when the browser is left. */
-const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx);
+const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx); /* progress may be NULL; false from it cancels */
 void fs_app_udb_close(fs_app *app);
 
 /* Appends the Universal-DB entry `slug` to apps.ini (new section named after `title`, copied to `name`), through the

@@ -207,7 +207,7 @@ static void free_udb(fs_app *app)
 
 /* Universal-DB is one static file for all its apps: downloaded once per check (gzip when curl has it),
  * kept for the apps that follow and freed when the check ends. */
-static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, char *err, size_t errlen)
+static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, fs_net_progress progress, void *pctx, char *err, size_t errlen)
 {
     if (app->udb_state == 0) {
         char url[128], neterr[200] = "";
@@ -215,7 +215,7 @@ static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, cha
         app->udb_state = 2;
         if (!fs_source_api_url(src, url, sizeof(url))) {
             snprintf(app->udb_error, sizeof(app->udb_error), "%s", FS_TR(app->lang, "Address too long.", "Dirección demasiado larga."));
-        } else if (!fs_net_get(url, "application/json", true, UDB_MAX, NULL, NULL, &resp, app->lang, neterr, sizeof(neterr))) {
+        } else if (!fs_net_get(url, "application/json", true, UDB_MAX, progress, pctx, &resp, app->lang, neterr, sizeof(neterr))) {
             snprintf(app->udb_error, sizeof(app->udb_error), "%s", neterr);
         } else if (resp.status != 200) {
             snprintf(app->udb_error, sizeof(app->udb_error), FS_TR(app->lang, "%s answered HTTP %ld.", "%s respondió HTTP %ld."),
@@ -269,7 +269,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
 {
     gr[0] = gr[1] = FS_GH_NO_ASSET;
     if (src->kind == FS_SRC_UDB) {
-        if (!fetch_udb(app, src, name, err, errlen)) {
+        if (!fetch_udb(app, src, name, NULL, NULL, err, errlen)) {
             return FETCH_FAIL;
         }
         gr[0] = pattern != NULL ? fs_udb_lookup(app->udb, src, pattern, out) : FS_GH_NO_ASSET;
@@ -663,10 +663,16 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     return true;
 }
 
-static bool app_fail(fs_app *app, const fs_app_entry_t *e, const char *what)
+static bool app_fail_k(fs_app *app, const fs_app_entry_t *e, fs_fail_kind kind, const char *what)
 {
+    app->fail_kind = kind;
     say(app, true, "%s: %s", e->name, what);
     return false;
+}
+
+static bool app_fail(fs_app *app, const fs_app_entry_t *e, const char *what)
+{
+    return app_fail_k(app, e, FS_FAIL_APP, what);
 }
 
 /* state.json as it is in memory, through the safe-write function; never over one that could not be read. */
@@ -713,13 +719,14 @@ static part_result install_3dsx(fs_app *app, int i, fs_net_progress progress, vo
     /* 1. The asset itself (not the API), into memory: size and GitHub's digest must match. */
     fs_net_response resp;
     if (!fs_net_get(rt->latest.asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
-        app_fail(app, e, err);
+        app_fail_k(app, e, FS_FAIL_NETWORK, err);
         return PART_FAILED;
     }
     if (resp.status != 200) {
         snprintf(err, sizeof(err), FS_TR(app->lang, "the download answered HTTP %ld.", "la descarga respondió HTTP %ld."), resp.status);
+        long status = resp.status;
         fs_net_free(&resp);
-        app_fail(app, e, err);
+        app_fail_k(app, e, status == 403 || status == 429 ? FS_FAIL_RATE : FS_FAIL_APP, err);
         return PART_FAILED;
     }
     if (rt->latest.has_size && resp.len != rt->latest.asset_size) {
@@ -743,10 +750,11 @@ static part_result install_3dsx(fs_app *app, int i, fs_net_progress progress, vo
     /* 2. Through the safe-write function (it validates the .3dsx and keeps a .bak). */
     fs_write_req req = {e->path, resp.body, resp.len, FS_KIND_3DSX, rt->latest.has_digest ? rt->latest.asset_sha256 : NULL,
                         app->cfg.dry_run, app->lang};
-    bool ok = fs_safe_write(&req, err, sizeof(err));
+    bool io = false;
+    bool ok = fs_safe_write_ex(&req, err, sizeof(err), &io);
     fs_net_free(&resp);
     if (!ok) {
-        app_fail(app, e, err);
+        app_fail_k(app, e, io ? FS_FAIL_SD : FS_FAIL_APP, err);
         return PART_FAILED;
     }
     if (app->cfg.dry_run) {
@@ -830,6 +838,7 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
     if (i < 0 || (size_t)i >= app->cfg.napps) {
         return false;
     }
+    app->fail_kind = FS_FAIL_NONE;
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
     const fs_release_t *cr = &rt->latest_cia;
@@ -846,18 +855,20 @@ bool fs_app_prepare_cia(fs_app *app, int i, fs_net_progress progress, void *ctx)
     cia_sink sink;
     sink.w = fs_chunk_open(path, app->lang, err, sizeof(err));
     if (sink.w == NULL) {
-        return app_fail(app, e, err);
+        return app_fail_k(app, e, FS_FAIL_SD, err);
     }
     fs_sha256_init(&sink.sha);
     size_t got = 0;
+    bool sd_failed = false;
     bool ok = fs_net_download(cr->asset_url, fs_asset_size_cap(cr->asset_name), progress, ctx, cia_sink_write, &sink, &got, app->lang, err,
                               sizeof(err));
     if (!fs_chunk_close(sink.w, ok) && ok) {
         ok = false;
         snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "could not finish writing the CIA to the SD card.", "no se pudo terminar de escribir el CIA en la tarjeta SD."));
+        sd_failed = true;
     }
     if (!ok) {
-        return app_fail(app, e, err);
+        return app_fail_k(app, e, sd_failed ? FS_FAIL_SD : FS_FAIL_NETWORK, err);
     }
     uint8_t digest[FS_SHA256_SIZE];
     fs_sha256_final(&sink.sha, digest);
@@ -1087,6 +1098,7 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
     if (i < 0 || (size_t)i >= app->cfg.napps) {
         return false;
     }
+    app->fail_kind = FS_FAIL_NONE;
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
     if (!fs_app_install_offered(app, i)) {
@@ -1227,7 +1239,9 @@ bool fs_app_set_browser(fs_app *app, bool on)
     } else {
         size_t need = fs_config_set_browser((const char *)text, len, on, NULL, 0);
         out = malloc(need + 1);
-        if (out != NULL) {
+        if (out == NULL) {
+            snprintf(err, sizeof(err), "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
+        } else {
             fs_config_set_browser((const char *)text, len, on, out, need + 1);
             fs_config_error_t cerr = {0, ""};
             /* Never save a file that does not load: parse what would be written first. */
@@ -1258,15 +1272,13 @@ bool fs_app_set_browser(fs_app *app, bool on)
 
 const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx)
 {
-    (void)progress;
-    (void)ctx;
     if (!app->net_ready) {
         say(app, true, "%s", FS_TR(app->lang, "The network is not available.", "La red no está disponible."));
         return NULL;
     }
     fs_source_t src = {FS_SRC_UDB, ""};
     char err[200] = "";
-    if (!fetch_udb(app, &src, "Universal-DB", err, sizeof(err))) {
+    if (!fetch_udb(app, &src, "Universal-DB", progress, ctx, err, sizeof(err))) {
         say(app, true, "%s", err);
         free_udb(app); /* a failed download is not remembered: the next search tries again */
         return NULL;

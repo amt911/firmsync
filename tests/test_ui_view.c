@@ -968,19 +968,62 @@ static void test_remove_and_install_all_confirm(void)
     CHECK_EQ_STR(lines[1], "La app sigue instalada en la tarjeta SD.");
 
     const char *names[8] = {"A", "B", "C", "D", "E", "F", "G", "H"};
-    n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, 1, title, sizeof(title), lines);
+    n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, NULL, 1, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Install 1 missing app?");
     CHECK_EQ_INT(n, 2);
     CHECK_EQ_STR(lines[0], "A");
-    n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, 5, title, sizeof(title), lines);
+    n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, NULL, 5, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "Install 5 missing apps?");
     CHECK_EQ_INT(n, 6);
     CHECK_EQ_STR(lines[4], "E");
-    n = fs_ui_build_install_all_confirm(FS_LANG_ES, names, 8, title, sizeof(title), lines);
+    n = fs_ui_build_install_all_confirm(FS_LANG_ES, names, NULL, 8, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "¿Instalar 8 apps que faltan?");
     CHECK_EQ_INT(n, 6);
     CHECK_EQ_STR(lines[3], "D");
     CHECK_EQ_STR(lines[4], "... y 4 más");
+}
+
+
+static void test_install_all_flags_and_result(void)
+{
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *names[3] = {"Plain", "Cia", "Both"};
+    const unsigned char flags[3] = {0, FS_UI_ALL_CIA, FS_UI_ALL_CIA | FS_UI_ALL_EXTRAS};
+    int n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, flags, 3, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_STR(lines[0], "Plain");
+    CHECK_EQ_STR(lines[1], "Cia (CIA, asks again)");
+    CHECK_EQ_STR(lines[2], "Both (CIA, asks again) +extras");
+    n = fs_ui_build_install_all_confirm(FS_LANG_ES, names, flags, 3, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[1], "Cia (CIA, pregunta)");
+    CHECK_EQ_STR(lines[2], "Both (CIA, pregunta) +extras");
+    const unsigned char only_extras[1] = {FS_UI_ALL_EXTRAS};
+    n = fs_ui_build_install_all_confirm(FS_LANG_EN, names, only_extras, 1, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[0], "Plain +extras");
+
+    char msg[300];
+    const char *failed[3] = {"A", "B", "C"};
+    fs_ui_build_install_all_result(FS_LANG_EN, 3, 3, NULL, 0, 0, NULL, FS_ALL_STOP_NONE, msg, sizeof(msg));
+    CHECK_EQ_STR(msg, "3 of 3 installed.");
+    fs_ui_build_install_all_result(FS_LANG_EN, 1, 4, failed, 2, 1, NULL, FS_ALL_STOP_NONE, msg, sizeof(msg));
+    CHECK_EQ_STR(msg, "1 of 4 installed; failed: A, B; 1 skipped.");
+    fs_ui_build_install_all_result(FS_LANG_ES, 1, 4, failed, 2, 0, NULL, FS_ALL_STOP_NONE, msg, sizeof(msg));
+    CHECK_EQ_STR(msg, "1 de 4 instaladas; fallaron: A, B.");
+    fs_ui_build_install_all_result(FS_LANG_EN, 2, 5, NULL, 0, 0, "Pie3DS", FS_ALL_STOP_NETWORK, msg, sizeof(msg));
+    CHECK_EQ_STR(msg, "2 of 5 installed; stopped at Pie3DS: network error.");
+    fs_ui_build_install_all_result(FS_LANG_ES, 2, 5, NULL, 0, 0, "Pie3DS", FS_ALL_STOP_RATE, msg, sizeof(msg));
+    CHECK_EQ_STR(msg, "2 de 5 instaladas; parada en Pie3DS: el sitio limita las consultas.");
+    CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_SD, msg, sizeof(msg)), msg), "SD card") != NULL);
+    CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_MEMORY, msg, sizeof(msg)), msg), "memory") != NULL);
+    CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_BATTERY, msg, sizeof(msg)), msg), "battery") != NULL);
+    CHECK(strstr((fs_ui_build_install_all_result(FS_LANG_EN, 0, 1, NULL, 0, 0, "X", FS_ALL_STOP_CANCELLED, msg, sizeof(msg)), msg), "cancelled") != NULL);
+    /* a stop and failures: both are said */
+    fs_ui_build_install_all_result(FS_LANG_EN, 1, 5, failed, 1, 0, "Z", FS_ALL_STOP_NETWORK, msg, sizeof(msg));
+    CHECK_EQ_STR(msg, "1 of 5 installed; failed: A; stopped at Z: network error.");
+    /* a small buffer is cut, never overrun, and stays NUL-terminated */
+    char tiny[24];
+    fs_ui_build_install_all_result(FS_LANG_EN, 1, 5, failed, 3, 0, NULL, FS_ALL_STOP_NONE, tiny, sizeof(tiny));
+    CHECK_EQ_INT((int)strlen(tiny), 23); /* cut exactly at the buffer */
 }
 
 int main(void)
@@ -1012,5 +1055,6 @@ int main(void)
     test_udb_row();
     test_udb_entry_confirm();
     test_remove_and_install_all_confirm();
+    test_install_all_flags_and_result();
     return CHECK_DONE();
 }
