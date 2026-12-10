@@ -111,7 +111,7 @@ typedef struct {
     int rate_remaining; /* -1 unknown */
     time_t last_check;  /* when the last check got an answer, 0 = never */
     bool net_ready;
-    char message[240];
+    char message[400];
     bool message_is_error;
     bool state_ok;         /* state.json absent or parsed; false = unreadable: never written */
     fs_state_t state;      /* state.json: what FirmSync installed (empty when missing or broken) */

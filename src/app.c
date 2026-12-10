@@ -924,7 +924,7 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
         return luma_fail(app, fs_luma_verdict_message(p->verdict, app->lang));
     }
     unsigned total = (unsigned)fs_luma_plan_writes(p), done = 0;
-    char err[220] = "";
+    char err[380] = "";
     for (size_t i = 0; i < p->n; i++) {
         const fs_luma_step *s = &p->steps[i];
         if (!s->write) {
@@ -941,7 +941,7 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
             goto stopped;
         }
         fs_write_req req = {s->dest, job->data[s->file], job->len[s->file], s->kind, s->new_sha256, app->cfg.dry_run, app->lang};
-        char werr[180] = "";
+        char werr[300] = "";
         if (!fs_safe_write(&req, werr, sizeof(werr))) {
             snprintf(err, sizeof(err), "%s: %s", s->dest, werr);
             goto stopped;
