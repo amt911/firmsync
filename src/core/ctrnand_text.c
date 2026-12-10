@@ -165,112 +165,47 @@ void fs_cn_build_log_line(fs_lang lang, const fs_cn_file_result *r, char *out, s
     }
 }
 
-/* Columns of the 3DS text line, not bytes (UTF-8 continuation bytes take none). */
-#define WRAP_COLS 46
-
-static size_t cols_of(const char *s, size_t n)
-{
-    size_t c = 0;
-    for (size_t i = 0; i < n; i++) {
-        c += ((unsigned char)s[i] & 0xC0) != 0x80;
-    }
-    return c;
-}
-
-/* Appends `text` word-wrapped into lines[*k..]; a word longer than a line is cut. False when the lines run out. */
-static bool wrap_into(const char *text, char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX], int *k)
-{
-    char cur[FS_UI_CONFIRM_LINE_MAX];
-    size_t cl = 0;
-    const char *p = text;
-    cur[0] = '\0';
-    while (*p != '\0') {
-        while (*p == ' ') {
-            p++;
-        }
-        const char *e = p;
-        while (*e != '\0' && *e != ' ') {
-            e++;
-        }
-        size_t wl = (size_t)(e - p);
-        if (wl == 0) {
-            break;
-        }
-        while (wl > 0) {
-            size_t used = cols_of(cur, cl);
-            size_t room = cl == 0 ? WRAP_COLS : (used + 1 >= WRAP_COLS ? 0 : WRAP_COLS - used - 1);
-            size_t take = wl;
-            if (cols_of(p, wl) > room) {
-                if (cl > 0 && cols_of(p, wl) <= WRAP_COLS) {
-                    take = 0; /* the word fits on a line of its own: start a new line */
-                } else { /* cut a word longer than a line, on a character boundary */
-                    size_t c = 0;
-                    take = 0;
-                    while (take < wl && (c + (((unsigned char)p[take] & 0xC0) != 0x80)) <= room) {
-                        c += ((unsigned char)p[take] & 0xC0) != 0x80;
-                        take++;
-                    }
-                    while (take < wl && ((unsigned char)p[take] & 0xC0) == 0x80) {
-                        take++;
-                    }
-                    if (take == 0 && cl == 0) {
-                        take = 1;
-                    }
-                }
-            }
-            if (take == 0) {
-                if (*k >= FS_UI_CONFIRM_MAX_LINES) {
-                    return false;
-                }
-                memcpy(lines[(*k)++], cur, cl + 1);
-                cl = 0;
-                cur[0] = '\0';
-                continue;
-            }
-            if (cl > 0) {
-                cur[cl++] = ' ';
-            }
-            memcpy(cur + cl, p, take);
-            cl += take;
-            cur[cl] = '\0';
-            p += take;
-            wl -= take;
-            if (wl > 0) { /* the rest of a cut word goes on the next line */
-                if (*k >= FS_UI_CONFIRM_MAX_LINES) {
-                    return false;
-                }
-                memcpy(lines[(*k)++], cur, cl + 1);
-                cl = 0;
-                cur[0] = '\0';
-            }
-        }
-    }
-    if (cl > 0) {
-        if (*k >= FS_UI_CONFIRM_MAX_LINES) {
-            return false;
-        }
-        memcpy(lines[(*k)++], cur, cl + 1);
-    }
-    return true;
-}
-
 int fs_cn_build_force_confirm(fs_lang lang, const fs_cn_input *in, unsigned mask, char *title, size_t tcap,
                               char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
 {
-    int k = 0;
     if (mask == 0 || (mask & ~FS_CN_FORCE_ALL) != 0) {
         return -1;
     }
-    fs_ui_sanitize(FS_TR(lang, "Force the copy to CTRNAND?", "¿Forzar la copia a CTRNAND?"), title, tcap);
+    /* One sentence of every set reason, wrapped by the same builder every confirmation uses. */
+    char all[1024];
+    size_t len = 0;
+    all[0] = '\0';
     for (unsigned bit = 1; bit <= FS_CN_FORCE_ALL; bit <<= 1) {
         if ((mask & bit) == 0) {
             continue;
         }
         char msg[320];
         fs_cn_force_message(bit, &in->sd.version, &in->running, lang, msg, sizeof(msg));
-        if (!wrap_into(msg, lines, &k)) {
-            return -1; /* it would not fit: a reason must never be dropped, so nothing is shown */
+        len += (size_t)snprintf(all + len, sizeof(all) - len, "%s%s", len > 0 ? " " : "", msg);
+        if (len >= sizeof(all)) {
+            return -1;
         }
     }
-    return k;
+    int k = fs_ui_build_sentence_confirm(FS_TR(lang, "Force the copy to CTRNAND?", "¿Forzar la copia a CTRNAND?"), all, title, tcap, lines);
+    /* That builder stops when the lines run out. A reason must never be dropped: the lines, spaces aside, must hold the
+     * whole text, else nothing is shown (-1) and the caller does not go on. */
+    char joined[FS_UI_CONFIRM_MAX_LINES * FS_UI_CONFIRM_LINE_MAX];
+    size_t j = 0;
+    for (int i = 0; i < k; i++) {
+        for (const char *c = lines[i]; *c != '\0'; c++) {
+            if (*c != ' ') {
+                joined[j++] = *c;
+            }
+        }
+    }
+    joined[j] = '\0';
+    char want[sizeof(all)];
+    size_t w = 0;
+    for (const char *c = all; *c != '\0'; c++) {
+        if (*c != ' ') {
+            want[w++] = *c;
+        }
+    }
+    want[w] = '\0';
+    return strcmp(joined, want) == 0 ? k : -1;
 }

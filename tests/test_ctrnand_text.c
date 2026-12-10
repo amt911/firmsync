@@ -242,9 +242,13 @@ static void test_force_confirm(void)
                 char msg[300];
                 fs_cn_force_message(bit, &in.sd.version, &in.running, (fs_lang)lang, msg, sizeof(msg));
                 /* a distinctive word of the message: its first four words must be on the screen, in order, when the bit is set */
-                char probe[40];
-                snprintf(probe, sizeof(probe), "%.12s", msg);
-                CHECK_EQ_INT(any_line_has(lines, n, probe), (masks[m] & bit) != 0);
+                char probe[40], joined[FS_UI_CONFIRM_MAX_LINES * FS_UI_CONFIRM_LINE_MAX] = "";
+                snprintf(probe, sizeof(probe), "%.20s", msg);
+                for (int i = 0; i < n; i++) { /* a probe may straddle a line break */
+                    strcat(joined, lines[i]);
+                    strcat(joined, " ");
+                }
+                CHECK_EQ_INT(strstr(joined, probe) != NULL, (masks[m] & bit) != 0);
             }
         }
     }
