@@ -303,7 +303,8 @@ void fs_app_cn_check(fs_app *app);
 /* The card note of component `i`: "CTRNAND: same as SD". False (empty note) when the sync is off or there is nothing to say. */
 bool fs_app_cn_note(const fs_app *app, int i, char *out, size_t n, bool *ok);
 
-/* Some file can be offered (a plain offer or one that needs a force). */
+/* Y is lit: some file can be offered (plain or forced), or differs / is missing / is unreadable and the copy is refused, so
+ * pressing Y explains why (core/ctrnand.c fs_cn_sync_button). */
 bool fs_app_cn_offered(const fs_app *app);
 
 /* Shows one confirmation; true = the user said yes. `danger` marks the dialog as the dangerous kind. */

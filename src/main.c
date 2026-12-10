@@ -1093,7 +1093,7 @@ static void show_long_error(session *s)
     s->shown_seq = app->message_seq;
     char lines[16][FS_UI_CONFIRM_LINE_MAX];
     const char *shown[16];
-    int n = fs_cn_wrap(app->message, 46, 16, lines);
+    int n = fs_cn_wrap_clip(app->message, 46, 16, lines); /* a longer one ends in "…"; log.txt has it all */
     for (int k = 0; k < n; k++) {
         shown[k] = lines[k];
     }

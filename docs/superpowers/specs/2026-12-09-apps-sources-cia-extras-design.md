@@ -88,7 +88,8 @@ Safety rules (FBI and Universal-Updater install anything; FirmSync does not):
   never more than one chunk in RAM), is validated from that file (parse, then each content's SHA-256
   against the TMD), installed from it, and removed. `dry_run` stops after validation.
 - FirmSync's own title (when it runs as a CIA) is never reinstalled from the list.
-- Install: `AM_InitializeExternalTitleDatabase(false)` → `AM_StartCiaInstall(MEDIATYPE_SD)` →
+- Install: `AM_QueryAvailableExternalTitleDatabase` (and `AM_InitializeExternalTitleDatabase(false)` only when it says
+  the SD database is missing; changed 2026-12-10, see `docs/FINDINGS.md`) → `AM_StartCiaInstall(MEDIATYPE_SD)` →
   chunked `FSFILE_Write` (every result and byte count checked) → `AM_FinishCiaInstall`;
   `AM_CancelCIAInstall` on any failure. **No delete first on a normal update** (FBI/UU delete the old title, which also
   deletes its save data). If AM refuses because the version is the same or older (3dbrew codes
