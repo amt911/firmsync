@@ -28,6 +28,9 @@
 #define FS_APPS_PATH "sdmc:/3ds/firmsync/apps.ini"
 #define FS_STATE_PATH "sdmc:/3ds/firmsync/state.json"
 
+/* Called by fs_app_check before each item (done is 1-based). Returning false cancels the rest of the check. */
+typedef bool (*fs_check_step_fn)(void *ctx, int done, int total, const char *name);
+
 typedef enum {
     FS_CS_UNKNOWN = 0, /* not checked yet */
     FS_CS_UP_TO_DATE,
@@ -128,6 +131,13 @@ typedef struct {
     int rate_remaining; /* -1 unknown */
     time_t last_check;  /* when the last check got an answer, 0 = never */
     bool net_ready;
+    /* Step hook of fs_app_check: called before each item with its 1-based number, the total and its name; false = cancel.
+     * check_net / check_ctx go to the release queries (false aborts the request; the callback sets check_cancelled first).
+     * All NULL / false by default: every other caller behaves as before. */
+    fs_check_step_fn check_step;
+    fs_net_progress check_net;
+    void *check_ctx;
+    bool check_cancelled;
     unsigned message_seq; /* bumped by every say(): the UI shows a long error once per message, even when the text repeats */
     char message[FS_MSG_MAX];
     bool message_is_error;
