@@ -65,7 +65,8 @@ struct fs_ui {
     C2D_TextBuf buf;     /* glyphs of the strings drawn this frame */
     C2D_TextBuf measure; /* scratch for width measurements */
     C2D_Font fonts[2][FS_UI_FONT_SLOTS]; /* [bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size; NULL until first used */
-    bool fonts_ok;                       /* use them; false (romfs not mounted, or one failed to load): every string uses the system font */
+    bool font_failed[2][FS_UI_FONT_SLOTS]; /* that one could not be loaded (logged once): strings of that size use the system font */
+    bool fonts_ok;                       /* romfs was mounted at start: the bundled fonts may be used */
     C2D_SpriteSheet sheet;
     C2D_Sprite icon;
     bool has_icon;
@@ -154,6 +155,10 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
                         break;
                     }
                     widths[i] = measure(ui, sizes[i], b, native_scale(sizes[i]));
+                    if (widths[i] <= maxw) { /* the largest size that fits: smaller ones are never loaded for it */
+                        n = i + 1;
+                        break;
+                    }
                 }
             }
             fit = fs_ui_font_fit(widths, n, maxw);
@@ -903,9 +908,9 @@ bool fs_ui_text_input(fs_ui *ui, const char *hint, char *out, size_t cap)
 /* The bundled fonts (romfs:/fonts, made by the Makefile from lib/noto-sans), enabled once romfs is mounted (the caller's
  * romfsInit comes after fs_ui_init) and each loaded the first time a string needs it: only the sizes the screens use take
  * linear memory (each is a 1024x1024 sheet, about 0.5 MB; the 12 of them were about 6 MB loaded at start). One that cannot
- * be loaded turns them all off, logged once: every string is then drawn with the console's system font, as before. The
- * fonts loaded already are not freed then, because the frame being built may still draw with them; they go at exit or at
- * the next fs_ui_load_fonts. The app never fails to start over a font.
+ * be loaded (romfs closed by the self-update, out of memory) is marked and logged once: strings of that size and weight are
+ * drawn with the console's system font, as before; a font loaded once stays loaded until exit, so a string (and the log's
+ * wrapped rows) keeps the face it was measured with. The app never fails to start over a font.
  * C2D_FontLoadSystem() would fail under Azahar without dumped system files; the NULL font is fine. */
 static void free_fonts(fs_ui *ui)
 {
@@ -920,13 +925,14 @@ static void free_fonts(fs_ui *ui)
 
 void fs_ui_load_fonts(fs_ui *ui)
 {
-    free_fonts(ui); /* called between frames */
+    free_fonts(ui); /* called once at start, before any frame drew with a bundled font */
+    memset(ui->font_failed, 0, sizeof(ui->font_failed));
     ui->fonts_ok = true;
 }
 
 static C2D_Font font_at(fs_ui *ui, int bold, int slot)
 {
-    if (!ui->fonts_ok) {
+    if (!ui->fonts_ok || ui->font_failed[bold][slot]) {
         return NULL;
     }
     if (ui->fonts[bold][slot] == NULL) {
@@ -934,8 +940,8 @@ static C2D_Font font_at(fs_ui *ui, int bold, int slot)
         snprintf(path, sizeof(path), "romfs:/fonts/%s-%d.bcfnt", bold ? "bold" : "regular", fs_ui_font_slot_px(slot));
         C2D_Font font = C2D_FontLoad(path);
         if (font == NULL) {
-            fs_log("Font %s could not be loaded: using the system font for all text", path);
-            ui->fonts_ok = false; /* the ones loaded stay until exit: this frame may still draw with them */
+            fs_log("Font %s could not be loaded: using the system font for text of that size", path);
+            ui->font_failed[bold][slot] = true;
             return NULL;
         }
         /* Baked at the exact size and drawn on whole pixels at scale 1.0: no filtering, or it would blur. */
@@ -1001,6 +1007,10 @@ void fs_ui_exit(fs_ui *ui)
 {
     if (ui == NULL)
         return;
+    /* The last frame may still be drawing with the sprite sheet and the font sheets: C3D_FrameBegin waits until the GPU
+     * has finished the queued work; the empty frame draws nothing. */
+    C3D_FrameBegin(0);
+    C3D_FrameEnd(0);
     if (ui->sheet != NULL)
         C2D_SpriteSheetFree(ui->sheet);
     free_fonts(ui);

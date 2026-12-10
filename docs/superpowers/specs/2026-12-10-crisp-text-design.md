@@ -46,10 +46,13 @@ right-aligned text lands on fractions), "bold" drew the text twice 0.6 px apart,
 - **Fallback to the system font**: a string with a character the bundled font lacks (a Japanese name from Universal-DB) is
   drawn with the system font as before (scaled, with the old shrink-then-cut and the faked bold), so nothing is a box. The
   test is `C2D_FontGlyphIndexFromCodePoint` against the font's `alterCharIndex`; mkbcfnt gives the space glyph index 0, so the
-  space is special-cased. If the romfs fonts fail to load, every string uses the system font and the app logs it once. A
-  font never stops the app from starting.
+  space is special-cased. If romfs is not mounted, every string uses the system font. A font that fails to load (amended
+  2026-12-10, review) is marked and logged once, and only the strings of that size and weight use the system font; a font
+  loaded once stays until exit, so a string keeps the face it was measured with. A font never stops the app from starting.
 - **Fonts load after `romfsInit`**: `fs_ui_init` runs before romfs is mounted, so `fs_ui_load_fonts` is a second call
-  (`src/main.c`, `src/ui_demo.c`).
+  (`src/main.c`, `src/ui_demo.c`). It only enables them: each font is loaded the first time a string needs it (amended
+  2026-12-10), so only the sizes the screens use take memory, and a string too wide for its size loads smaller sizes
+  only until one fits. At exit the fonts are freed after the GPU has finished the last frame.
 - **Vertical position**: the line box of Noto Sans (ascent 1.069, descent 0.293) puts lower-case letters about 0.08 em below
   its middle, so the line is lifted by 0.1 em, rounded to a whole pixel, to look centred in pills and chips (chosen by eye in
   Azahar).
@@ -77,5 +80,5 @@ files and inflate at load; not done.
 - The Apps page and the Universal-DB result list are not in the UI demo; they were checked by reading the layout code only
   (the fit and cut logic is shared by every string).
 - The fallback with the real console font (the Japanese glyphs of the system font) was seen only with Azahar's font.
-- Load time and memory with twelve fonts loaded at start-up were not measured on hardware (about 1 MB each in RAM and
-  linear memory for the texture).
+- Load time and memory of the fonts were not measured on hardware (about 0.5 MB of linear memory each for the texture);
+  a first use loads its font during that frame.
