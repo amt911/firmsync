@@ -23,6 +23,8 @@
 #include "core/version.h"
 #include "net.h"
 #include "core/ctrnand.h"
+#include "core/t3x.h"
+#include "core/udb_icons.h"
 
 #define FS_CONFIG_PATH "sdmc:/3ds/firmsync/config.ini"
 #define FS_APPS_PATH "sdmc:/3ds/firmsync/apps.ini"
@@ -310,6 +312,17 @@ bool fs_app_set_browser(fs_app *app, bool on);
  * fs_app_udb_close frees it; call it when the browser is left. */
 const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx); /* progress may be NULL; false from it cancels */
 void fs_app_udb_close(fs_app *app);
+
+/* Universal-DB's icon sheets. Each one was checked by fs_t3x_check; `data` is malloc'd (free with fs_udb_sheets_free). */
+typedef struct { uint8_t *data; size_t len; fs_t3x_info info; } fs_udb_sheet;
+
+/* Fetches Universal-DB's info file (one query), then for each sheet uses the SD copy when it matches sheets.json
+ * (size, SHA-256, current revision, valid) or downloads it, checks it and, unless dry_run, writes it through
+ * fs_safe_write; sheets.json is written last, only when every sheet is ready. Stops at the first sheet that is not
+ * ready (later ones would shift the global icon index). Returns how many are ready, in order (0 on any failure:
+ * the log says why; the browser then shows placeholders). `progress` may be NULL. */
+int fs_app_udb_sheets(fs_app *app, fs_udb_sheet *out, int max, fs_net_progress progress, void *ctx);
+void fs_udb_sheets_free(fs_udb_sheet *s, int n);
 
 /* Appends the Universal-DB entry `slug` to apps.ini (new section named after `title`, copied to `name`), through the
  * safe-write function after the result parsed; reloads apps.ini. An explicit user action: written even under dry_run.
