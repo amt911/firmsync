@@ -14,6 +14,9 @@ typedef struct fs_ui fs_ui; /* opaque */
  * static string naming the step that failed, for the log / the fallback screen. */
 fs_ui *fs_ui_init(const char **why);
 void fs_ui_exit(fs_ui *ui);
+/* Loads the bundled UI fonts from romfs:/fonts: call it once romfsInit succeeded (not before). A failure is logged once and
+ * every string then uses the console's system font; a string with a character the bundled font lacks always does. */
+void fs_ui_load_fonts(fs_ui *ui);
 
 /* Draws one frame of the main screens (top: header + cards + footer; bottom: actions + message
  * or progress bar). Call once per loop iteration. */

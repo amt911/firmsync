@@ -9,9 +9,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/ui_font.h"
 #include "core/ui_layout.h"
 #include "core/ui_text.h"
 #include "icon_t3x.h"
+#include "log.h"
 
 /* The pure layer's key bits must be libctru's. */
 typedef char key_a_matches_[(FS_UI_KEY_A == KEY_A) ? 1 : -1];
@@ -32,7 +34,8 @@ typedef char key_y_matches_[(FS_UI_KEY_Y == KEY_Y) ? 1 : -1];
 #define TOP_H 240
 #define TEXT_GLYPHS 4096
 #define TEXT_MAX 192 /* bytes of one drawn string (>= its glyph count) */
-/* Text scale for a "mockup pixel size" (the mockup was drawn in Noto Sans px). */
+/* Text scale of the system font for a "mockup pixel size" (the mockup was drawn in Noto Sans px). Only the fallback path
+ * uses it: the bundled fonts are baked at the exact pixel size and drawn 1:1. */
 #define PX(n) ((n) * 0.043f)
 
 /* Same layout as C2D_Color32(r, g, b, 255), but a constant expression (static tables). */
@@ -60,7 +63,8 @@ struct fs_ui {
     C3D_RenderTarget *bottom;
     C2D_TextBuf buf;     /* glyphs of the strings drawn this frame */
     C2D_TextBuf measure; /* scratch for width measurements */
-    C2D_Font font; /* NULL = system font */
+    C2D_Font fonts[2][FS_UI_FONT_SLOTS]; /* [bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size */
+    bool fonts_ok;                       /* all of them loaded; false: every string uses the console's system font */
     C2D_SpriteSheet sheet;
     C2D_Sprite icon;
     bool has_icon;
@@ -70,77 +74,153 @@ struct fs_ui {
 
 enum { ALIGN_LEFT, ALIGN_RIGHT, ALIGN_CENTER };
 
-static float measure(fs_ui *ui, const char *str, float scale)
+/* Width of `str` in `font` (NULL = the console's system font) at `scale`. */
+static float measure(fs_ui *ui, C2D_Font font, const char *str, float scale)
 {
     C2D_Text t;
     float w, h;
     C2D_TextBufClear(ui->measure);
-    C2D_TextFontParse(&t, ui->font, ui->measure, str);
+    C2D_TextFontParse(&t, font, ui->measure, str);
     C2D_TextGetDimensions(&t, scale, scale, &w, &h);
     return w;
 }
 
-/* Draws `str` with its vertical centre at y. Control characters are drawn as spaces. `maxw` > 0:
- * the text first shrinks (down to 60 %), then is cut with "…" on a UTF-8 boundary so it never
- * exceeds maxw. Returns the drawn width. `bold` is faked by a second pass half a pixel right. */
+/* citro2d's scale 1.0 is a font whose glyph cell is 30 px high (its docs say "native size", but only the console's system font
+ * has that height; measured: a bundled font drew 2x too big at 1.0). A bundled font with cell height H is drawn at its own
+ * pixel size, one texel per pixel, with scale H / 30. */
+static float native_scale(C2D_Font font)
+{
+    return (float)C2D_FontGetInfo(font)->tglp->cellHeight / 30.0f;
+}
+
+/* Noto Sans: the middle of lower-case and capital letters sits about 0.08 em below the middle of the line box (ascent 1.069,
+ * descent 0.293, x-height 0.536, caps 0.714); a little more is lifted so a pill's text looks centred (checked in Azahar). */
+#define LIFT 0.1f
+
+/* How one string is drawn. */
+typedef struct {
+    C2D_Font font; /* NULL = system font */
+    float scale;   /* native_scale() for a bundled font; PX() of the size for the system font */
+    float lift;    /* pixels the line is moved up so the letters, not the line box, are centred on y */
+} face;
+
+typedef struct {
+    fs_ui *ui;
+    face f;
+} width_ctx;
+
+static float width_cb(void *ctx, const char *s)
+{
+    width_ctx *c = ctx;
+    return measure(c->ui, c->f.font, s, c->f.scale);
+}
+
+/* A glyph the bundled font has. mkbcfnt gives a missing character the alternate glyph (index 0, the space), which is
+ * only right for the space itself. */
+static bool glyph_cb(void *font, uint32_t cp)
+{
+    return cp == ' ' || C2D_FontGlyphIndexFromCodePoint((C2D_Font)font, cp) != C2D_FontGetInfo((C2D_Font)font)->alterCharIndex;
+}
+
+/* Decides how the sanitized string `b` is drawn at "mockup size" px, and returns its width in that face.
+ * - Bundled fonts (one texel per pixel, never a fractional scale of a bitmap): the baked size for px; when `maxw` > 0 and it is too wide,
+ *   the next smaller baked size that fits, else the string is cut with "…" at the size asked for.
+ * - A string with a character the bundled font lacks (Japanese in a Universal-DB name) or bundled fonts that did not load:
+ *   the system font as before: shrunk to at most 60 % when too wide, then cut with "…".
+ * *shown is `b` or the cut copy in `e` (TEXT_MAX + 4 bytes). */
+static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, face *f, char *e, const char **shown)
+{
+    width_ctx wc = { ui, { NULL, 1.0f, 0.0f } }; /* filled in below */
+    float w;
+    *shown = b;
+    if (ui->fonts_ok) {
+        int slot = fs_ui_font_slot((int)(px + 0.5f));
+        if (fs_ui_font_has_all(b, glyph_cb, ui->fonts[0][slot])) {
+            int n = 1, fit;
+            float widths[FS_UI_FONT_SLOTS];
+            widths[0] = measure(ui, ui->fonts[bold][slot], b, native_scale(ui->fonts[bold][slot]));
+            if (maxw > 0.0f && widths[0] > maxw) {
+                n = slot + 1; /* every smaller baked size, the smallest is 8 px */
+                for (int i = 1; i < n; i++)
+                    widths[i] = measure(ui, ui->fonts[bold][slot - i], b, native_scale(ui->fonts[bold][slot - i]));
+            }
+            fit = fs_ui_font_fit(widths, n, maxw);
+            if (fit >= 0) {
+                f->font = ui->fonts[bold][slot - fit];
+                f->scale = native_scale(f->font);
+                f->lift = LIFT * (float)fs_ui_font_slot_px(slot - fit);
+                return widths[fit];
+            }
+            wc.f.font = f->font = ui->fonts[bold][slot];
+            wc.f.scale = f->scale = native_scale(f->font);
+            f->lift = LIFT * (float)fs_ui_font_slot_px(slot);
+            fs_ui_font_ellipsize(b, e, TEXT_MAX + 4, maxw, width_cb, &wc);
+            *shown = e;
+            return measure(ui, f->font, e, f->scale);
+        }
+    }
+    f->font = NULL;
+    f->lift = 0.0f;
+    f->scale = PX(px);
+    w = measure(ui, NULL, b, f->scale);
+    if (maxw > 0.0f && w > maxw) {
+        float k = maxw / w;
+        f->scale *= k < 0.6f ? 0.6f : k;
+        w = measure(ui, NULL, b, f->scale);
+        if (w > maxw) {
+            wc.f = *f;
+            fs_ui_font_ellipsize(b, e, TEXT_MAX + 4, maxw, width_cb, &wc);
+            *shown = e;
+            w = measure(ui, NULL, e, f->scale);
+        }
+    }
+    return w;
+}
+
+/* Draws `str` with its vertical centre at y, on whole pixels. Control characters are drawn as spaces. `maxw` > 0: the text
+ * never exceeds it (see layout()). Returns the drawn width. `bold` picks the Bold font; with the system font, the fallback,
+ * it is faked by a second pass half a pixel right. */
 static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 color, int align,
                   bool bold, float maxw)
 {
     char b[TEXT_MAX], e[TEXT_MAX + 4];
-    const char *shown = b;
+    const char *shown;
+    face f;
     C2D_Text t;
-    float w, h, scale = PX(px);
+    float w, h;
 
     fs_ui_sanitize(str, b, sizeof(b));
     if (b[0] == '\0')
         return 0.0f;
-    w = measure(ui, b, scale);
-    if (maxw > 0.0f && w > maxw) {
-        float k = maxw / w;
-        scale *= k < 0.6f ? 0.6f : k;
-        w = measure(ui, b, scale);
-        if (w > maxw) {
-            /* Longest prefix (cut on a UTF-8 boundary) whose width with "…" fits: binary search
-             * over the character boundaries, ~8 measurements instead of one per character. */
-            size_t cuts[TEXT_MAX], nc = 0, len = strlen(b);
-            for (size_t i = 0; i < len; i++)
-                if (((unsigned char)b[i] & 0xC0) != 0x80)
-                    cuts[nc++] = i;
-            size_t lo = 0, hi = nc; /* characters kept; 0 is accepted without measuring */
-            while (lo < hi) {
-                size_t mid = (lo + hi + 1) / 2;
-                snprintf(e, sizeof(e), "%.*s\xE2\x80\xA6", (int)(mid < nc ? cuts[mid] : len), b);
-                if (measure(ui, e, scale) <= maxw)
-                    lo = mid;
-                else
-                    hi = mid - 1;
-            }
-            snprintf(e, sizeof(e), "%.*s\xE2\x80\xA6", (int)(lo < nc ? cuts[lo] : len), b);
-            shown = e;
-        }
-    }
+    w = layout(ui, b, px, bold, maxw, &f, e, &shown);
     /* Never drop text silently: when the glyph buffer could overflow, submit what is queued
      * (drawing copies the glyphs into the GPU command queue) and start the buffer again. */
     if (C2D_TextBufGetNumGlyphs(ui->buf) + TEXT_MAX > TEXT_GLYPHS) {
         C2D_Flush();
         C2D_TextBufClear(ui->buf);
     }
-    C2D_TextFontParse(&t, ui->font, ui->buf, shown);
+    C2D_TextFontParse(&t, f.font, ui->buf, shown);
     C2D_TextOptimize(&t);
-    C2D_TextGetDimensions(&t, scale, scale, &w, &h);
-    float left = align == ALIGN_RIGHT ? x - w : align == ALIGN_CENTER ? x - w / 2.0f : x;
-    float top = y - h / 2.0f;
-    C2D_DrawText(&t, C2D_WithColor, left, top, 0.0f, scale, scale, color);
-    if (bold)
-        C2D_DrawText(&t, C2D_WithColor, left + 0.6f, top, 0.0f, scale, scale, color);
+    C2D_TextGetDimensions(&t, f.scale, f.scale, &w, &h);
+    float left = floorf((align == ALIGN_RIGHT ? x - w : align == ALIGN_CENTER ? x - w / 2.0f : x) + 0.5f);
+    float top = floorf(y - h / 2.0f - f.lift + 0.5f);
+    C2D_DrawText(&t, C2D_WithColor, left, top, 0.0f, f.scale, f.scale, color);
+    if (bold && f.font == NULL)
+        C2D_DrawText(&t, C2D_WithColor, left + 0.6f, top, 0.0f, f.scale, f.scale, color);
     return w;
 }
 
-static float text_width(fs_ui *ui, const char *str, float px)
+/* Width `str` takes when drawn by text() without a limit (same font, same size). The system font's faked bold is 0.6 px wider. */
+static float text_width(fs_ui *ui, const char *str, float px, bool bold)
 {
-    char b[TEXT_MAX];
+    char b[TEXT_MAX], e[TEXT_MAX + 4];
+    const char *shown;
+    face f;
     fs_ui_sanitize(str, b, sizeof(b));
-    return b[0] == '\0' ? 0.0f : measure(ui, b, PX(px));
+    if (b[0] == '\0')
+        return 0.0f;
+    float w = layout(ui, b, px, bold, 0.0f, &f, e, &shown);
+    return bold && f.font == NULL ? w + 0.6f : w;
 }
 
 static void rrect(float x, float y, float w, float h, float r, u32 c)
@@ -238,7 +318,7 @@ static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
 
     if (c->status_text[0] != '\0') {
         status_colors(c->status, &pbg, &pfg);
-        float tw = text_width(ui, c->status_text, 9) + 0.6f;
+        float tw = text_width(ui, c->status_text, 9, true);
         if (tw > 200)
             tw = 200;
         pillw = tw + 14;
@@ -268,7 +348,7 @@ static void draw_footer(fs_ui *ui, const fs_ui_model *m)
     }
     u32 pbg, pfg;
     status_colors(m->self_status, &pbg, &pfg);
-    float tw = text_width(ui, m->self_pill, 9) + 0.6f;
+    float tw = text_width(ui, m->self_pill, 9, true);
     if (tw > 230)
         tw = 230;
     rrect(8, 223, tw + 14, 16, 8, pbg);
@@ -291,7 +371,7 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool select
     status_colors(r->status, &pbg, &pfg);
     float tw = 0;
     if (r->status_text[0] != '\0') { /* a row without a pill (Universal-DB results) has none */
-        tw = text_width(ui, r->status_text, 9) + 0.6f;
+        tw = text_width(ui, r->status_text, 9, true);
         if (tw > 150)
             tw = 150;
         rrect(382 - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
@@ -723,6 +803,40 @@ bool fs_ui_text_input(fs_ui *ui, const char *hint, char *out, size_t cap)
 
 /* ---- init / exit ---------------------------------------------------------------------------- */
 
+/* The bundled fonts (romfs:/fonts, made by the Makefile from lib/noto-sans), loaded once romfs is mounted (the caller's
+ * romfsInit comes after fs_ui_init). All of them or none: the app never needs a half set, and never fails to start over a
+ * font. Without them every string is drawn with the console's system font, as before (logged once).
+ * C2D_FontLoadSystem() would fail under Azahar without dumped system files; the NULL font is fine. */
+static void free_fonts(fs_ui *ui)
+{
+    for (int b = 0; b < 2; b++)
+        for (int i = 0; i < FS_UI_FONT_SLOTS; i++)
+            if (ui->fonts[b][i] != NULL) {
+                C2D_FontFree(ui->fonts[b][i]);
+                ui->fonts[b][i] = NULL;
+            }
+    ui->fonts_ok = false;
+}
+
+void fs_ui_load_fonts(fs_ui *ui)
+{
+    free_fonts(ui);
+    char path[48];
+    for (int b = 0; b < 2; b++)
+        for (int i = 0; i < FS_UI_FONT_SLOTS; i++) {
+            snprintf(path, sizeof(path), "romfs:/fonts/%s-%d.bcfnt", b ? "bold" : "regular", fs_ui_font_slot_px(i));
+            ui->fonts[b][i] = C2D_FontLoad(path);
+            if (ui->fonts[b][i] == NULL) {
+                fs_log("Font %s could not be loaded: using the system font for all text", path);
+                free_fonts(ui);
+                return;
+            }
+            /* Baked at the exact size and drawn on whole pixels at scale 1.0: no filtering, or it would blur. */
+            C2D_FontSetFilter(ui->fonts[b][i], GPU_NEAREST, GPU_NEAREST);
+        }
+    ui->fonts_ok = true;
+}
+
 fs_ui *fs_ui_init(const char **why)
 {
     const char *dummy;
@@ -756,8 +870,6 @@ fs_ui *fs_ui_init(const char **why)
     ui->bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     ui->buf = C2D_TextBufNew(TEXT_GLYPHS);
     ui->measure = C2D_TextBufNew(TEXT_MAX + 8);
-    /* ui->font stays NULL: citro2d then uses the console's own system font (its Latin set has every
-     * Spanish accent). C2D_FontLoadSystem() fails under Azahar without dumped system files. */
     if (ui->top == NULL || ui->bottom == NULL) {
         *why = "render target creation failed";
     } else if (ui->buf == NULL || ui->measure == NULL) {
@@ -783,6 +895,7 @@ void fs_ui_exit(fs_ui *ui)
         return;
     if (ui->sheet != NULL)
         C2D_SpriteSheetFree(ui->sheet);
+    free_fonts(ui);
     if (ui->buf != NULL)
         C2D_TextBufDelete(ui->buf);
     if (ui->measure != NULL)

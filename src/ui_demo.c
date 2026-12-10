@@ -119,6 +119,8 @@ int main(void)
     }
 
     fs_ui_model m;
+    if (R_SUCCEEDED(romfsInit()))
+        fs_ui_load_fonts(ui);
     fill_demo_model(&m, FIRMSYNC_UI_DEMO_LANG);
 #if FIRMSYNC_UI_DEMO_SCREEN == 3
     m.progress_permille = 360;
