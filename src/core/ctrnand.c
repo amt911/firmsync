@@ -213,7 +213,7 @@ bool fs_cn_any_button(const fs_cn_state *s, size_t n)
 
 bool fs_cn_explain(fs_lang lang, const fs_cn_state *s, size_t n, bool only_refused, char *out, size_t cap)
 {
-    bool refused = false;
+    bool refused = false, full = false;
     size_t len = 0;
     if (cap == 0) {
         return false;
@@ -226,13 +226,30 @@ bool fs_cn_explain(fs_lang lang, const fs_cn_state *s, size_t n, bool only_refus
             continue;
         }
         refused = refused || is_refused;
-        if (len + 1 >= cap) {
+        if (full) {
             continue; /* full: the flag still counts the files that did not fit */
         }
         const char *why = f->dec.action == FS_CN_NOOP ? FS_TR(lang, "already the same as the SD", "ya es igual que la SD")
                                                       : fs_cn_reason_message(f->dec.reason, f->comp, lang);
         size_t w = (size_t)snprintf(out + len, cap - len, "%snand:%s: %s", len > 0 ? " " : "", f->dest, why);
-        len += w < cap - len ? w : cap - len - 1;
+        if (w < cap - len) {
+            len += w;
+            continue;
+        }
+        full = true; /* cut: back to the start of a character cut in two, then nothing more is appended */
+        len = cap - 1;
+        size_t lead = len;
+        while (lead > 0 && ((unsigned char)out[lead - 1] & 0xC0) == 0x80) {
+            lead--;
+        }
+        if (lead > 0 && ((unsigned char)out[lead - 1] & 0x80) != 0) {
+            unsigned char c = (unsigned char)out[lead - 1];
+            size_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+            if (lead - 1 + need > len) {
+                len = lead - 1;
+                out[len] = '\0';
+            }
+        }
     }
     return refused;
 }

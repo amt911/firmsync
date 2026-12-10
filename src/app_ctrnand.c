@@ -308,7 +308,7 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
     if (failed && show != NULL) { /* the message line is one short line: a failure is also shown in full, wrapped */
         char lines[16][FS_UI_CONFIRM_LINE_MAX];
         const char *shown[16];
-        int n = fs_cn_wrap(text, 46, 16, lines); /* the text is at most 400 bytes: it fits; -1 would show nothing extra */
+        int n = fs_cn_wrap_clip(text, 46, 16, lines); /* up to 700 bytes: what does not fit ends in "…"; log.txt has it all */
         for (int k = 0; k < n; k++) {
             shown[k] = lines[k];
         }

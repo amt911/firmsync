@@ -265,6 +265,23 @@ static void test_explain(void)
     CHECK(fs_cn_explain(FS_LANG_EN, s, 2, false, small, sizeof(small))); /* full before the refused file: flag still set */
     CHECK_EQ_STR(small, "nand:/boot.");
     CHECK(!fs_cn_explain(FS_LANG_EN, s, 2, false, small, 0)); /* cap 0: nothing written, nothing read */
+    /* a cut never splits a UTF-8 character ("í" of "Batería" at bytes 43-44), and nothing is appended after a cut */
+    s[0].checked = false;
+    s[1] = st(true, FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_DIFFERS, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW);
+    fs_cn_state cut2[2] = {s[1], st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE)};
+    char mid[45];
+    CHECK(fs_cn_explain(FS_LANG_ES, cut2, 2, false, mid, sizeof(mid)));
+    CHECK_EQ_STR(mid, "nand:/rw/luma/payloads/GodMode9.firm: Bater");
+    /* 3- and 4-byte characters cut after 2 or 3 of their bytes go whole; one that ends exactly at the cut stays */
+    fs_cn_state one[1] = {st(true, FS_CN_GM9, "/a\xE2\x82\xAC", FS_CN_DIFFERS, FS_CN_REFUSED, FS_CN_R_BATTERY_LOW)};
+    char c10[10], c11[11];
+    CHECK(fs_cn_explain(FS_LANG_EN, one, 1, false, c10, sizeof(c10)));
+    CHECK_EQ_STR(c10, "nand:/a");
+    CHECK(fs_cn_explain(FS_LANG_EN, one, 1, false, c11, sizeof(c11)));
+    CHECK_EQ_STR(c11, "nand:/a\xE2\x82\xAC");
+    one[0].dest = "/a\xF0\x9D\x84\x9E";
+    CHECK(fs_cn_explain(FS_LANG_EN, one, 1, false, c11, sizeof(c11)));
+    CHECK_EQ_STR(c11, "nand:/a");
     /* the buffer fills on an earlier file, a later one is refused: still an error */
     fs_cn_state three[3] = {st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE),
                             st(true, FS_CN_LUMA, "/boot.firm", FS_CN_SAME, FS_CN_NOOP, FS_CN_R_NONE),
