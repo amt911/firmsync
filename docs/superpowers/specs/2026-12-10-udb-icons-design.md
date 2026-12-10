@@ -15,7 +15,8 @@ app's graphics look too pixelated (roadmap item 6).
 - The two sheets are in citro2d's own `.t3x` format, LZ11-compressed, RGBA8 (format 0), with no mipmaps:
   - `universal-db-0.t3x`: 1 303 189 bytes, a 1024×1024 texture, 400 sub-images;
   - `universal-db-1.t3x`: 167 429 bytes, a 512×512 texture, 65 sub-images.
-- The sub-images are at most 48×48. Most are 48×48; a few are 32×32 or 48 wide and shorter.
+- The app icons are at most 48×48 (most are 48×48; a few are 32×32 or 48 wide and shorter). Sheet 0's sub-image 0 is the
+  400×214 top-screen background, which no app uses: `icon_index` starts at 1.
 - `data/full.json`, which the browser already downloads, gives each entry a global `icon_index`:
   - sheet 0 holds indexes 0–399;
   - sheet 1 holds `icon_index − 400`, that is, past sheet 0's sub-image count.

@@ -124,3 +124,8 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
   in the zip-apps design)*
 - `fs_cia_parse_head` needs the whole file length (the header's section sizes must add up to it): GitHub gives the asset size;
   for GitLab, which gives none, the Content-Length curl reports through the progress callback is used.
+
+## Universal-DB icon sheets (2026-12-10)
+
+- `fs_t3x_check` (`src/core/t3x.c`) on the real sheets from https://db.universal-team.net/unistore/ (`universal-db-0.t3x`, `universal-db-1.t3x`): sheet 0 gives `nsub` 400, 1024x1024, `tex_bytes` 4194304, `trailing` 0; sheet 1 gives `nsub` 65, 512x512, `tex_bytes` 1048576, `trailing` 2 (two bytes after the LZ11 stream, allowed). *(measured: host program on the downloaded files, 2026-12-10)*
+- Sheet 0's sub-image 0 is the 400x214 top-screen background, not an icon; every other sub-image of both sheets is 48x48. So a sub-image side is limited to the texture's own side, not to 64, and `full.json`'s `icon_index` starts at 1. *(measured: sub-image tables of both sheets, 2026-12-10)*
