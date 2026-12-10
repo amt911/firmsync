@@ -639,6 +639,12 @@ const fs_cia_record_t *fs_state_find_cia_by_repo(const fs_state_t *st, const cha
 bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
                       const char *updated)
 {
+    return fs_state_set_cia_for(st, title_id, title_version, repo, tag, updated, NULL);
+}
+
+bool fs_state_set_cia_for(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
+                          const char *updated, const char *asset_pattern)
+{
     fs_source_t src;
     if (updated == NULL) {
         updated = "";
@@ -649,7 +655,8 @@ bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version,
     }
     /* one record per repo: a title that changed its ID leaves no stale record behind */
     for (size_t i = 0; i < st->ncias;) {
-        if (st->cias[i].title_id != title_id && fs_github_repo_equal(st->cias[i].repo, repo)) {
+        bool stale = asset_pattern == NULL || st->cias[i].asset[0] == '\0' || fs_glob_match(asset_pattern, st->cias[i].asset);
+        if (stale && st->cias[i].title_id != title_id && fs_github_repo_equal(st->cias[i].repo, repo)) {
             memmove(&st->cias[i], &st->cias[i + 1], (st->ncias - i - 1) * sizeof(st->cias[0]));
             memset(&st->cias[--st->ncias], 0, sizeof(st->cias[0]));
         } else {

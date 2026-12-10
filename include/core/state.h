@@ -118,6 +118,12 @@ const fs_cia_record_t *fs_state_find_cia_by_repo(const fs_state_t *st, const cha
 bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
                       const char *updated);
 
+/* fs_state_set_cia for a section that pins its file: the stale records it drops (same repo, another title ID) are only
+ * those with no recorded file or whose file `asset_pattern` matches, so a repo's other files keep their records.
+ * NULL pattern: as fs_state_set_cia (every other record of the repo goes). */
+bool fs_state_set_cia_for(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
+                          const char *updated, const char *asset_pattern);
+
 /* The same, also asking which release file it came from: a record without `asset` matches any pattern, one with it only a
  * pattern (fs_glob_match) that matches it, so two sections of one repo that pin different files do not see each other's. */
 const fs_cia_record_t *fs_state_find_cia_for(const fs_state_t *st, const char *repo, const char *asset_pattern);

@@ -221,6 +221,34 @@ static void test_cia_asset(void)
     CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-classic.cia") != NULL);
 }
 
+/* Two sections of one repo with different titles must not drop each other's record. */
+static void test_set_cia_for_keeps_other_files_records(void)
+{
+    static fs_state_t st;
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, 0x0004000000000001ull, 1, "a/app", "v1", ""));
+    CHECK(fs_state_set_cia_asset(&st, 0x0004000000000001ull, "one.cia"));
+    /* another file of the repo, another title: the first record stays */
+    CHECK(fs_state_set_cia_for(&st, 0x0004000000000002ull, 2, "a/app", "v1", "", "two.cia"));
+    CHECK(fs_state_set_cia_asset(&st, 0x0004000000000002ull, "two.cia"));
+    CHECK_EQ_INT(st.ncias, 2);
+    /* the same file under a new title ID: the record of the old one goes (the pattern matches its asset) */
+    CHECK(fs_state_set_cia_for(&st, 0x0004000000000003ull, 3, "a/app", "v2", "", "two.cia"));
+    CHECK_EQ_INT(st.ncias, 2);
+    CHECK(fs_state_find_cia(&st, 0x0004000000000002ull) == NULL);
+    CHECK(fs_state_find_cia(&st, 0x0004000000000001ull) != NULL);
+    CHECK(fs_state_find_cia(&st, 0x0004000000000003ull) != NULL);
+    /* a record with no asset (an older state.json) is stale for any pattern */
+    fs_state_init(&st);
+    CHECK(fs_state_set_cia(&st, 0x0004000000000001ull, 1, "a/app", "v1", ""));
+    CHECK(fs_state_set_cia_for(&st, 0x0004000000000002ull, 2, "a/app", "v1", "", "two-*.cia"));
+    CHECK_EQ_INT(st.ncias, 1);
+    CHECK(fs_state_find_cia(&st, 0x0004000000000002ull) != NULL);
+    /* the NULL pattern is fs_state_set_cia: one record per repo */
+    CHECK(fs_state_set_cia_for(&st, 0x0004000000000009ull, 9, "a/app", "v1", "", NULL));
+    CHECK_EQ_INT(st.ncias, 1);
+}
+
 int main(void)
 {
     test_set_find_and_replace();
@@ -231,5 +259,6 @@ int main(void)
     test_json_rejections();
     test_prune();
     test_cia_asset();
+    test_set_cia_for_keeps_other_files_records();
     return CHECK_DONE();
 }
