@@ -511,7 +511,7 @@ static void test_state_record(void)
     fs_luma_plan_build(&in, &p);
     fs_state_t st;
     fs_state_init(&st);
-    CHECK(fs_luma_record_state(&st, "v13.5", &p));
+    CHECK(fs_luma_record_state(&st, "v13.5", &p, p.n));
     CHECK_EQ_STR(st.luma.tag, "v13.5");
     CHECK_EQ_INT(st.luma.nfiles, 3); /* the skipped, identical file is recorded too */
     CHECK_EQ_STR(st.luma.files[0].path, "sdmc:/boot.3dsx");
@@ -526,15 +526,22 @@ static void test_state_record(void)
     free(json);
     /* refusals leave the state alone */
     fs_state_t keep = st;
-    CHECK(!fs_luma_record_state(&st, "a-tag-that-is-far-too-long-to-be-stored-in-state", &p));
-    CHECK(!fs_luma_record_state(&st, NULL, &p));
+    CHECK(!fs_luma_record_state(&st, "a-tag-that-is-far-too-long-to-be-stored-in-state", &p, p.n));
+    CHECK(!fs_luma_record_state(&st, NULL, &p, p.n));
     fs_luma_plan empty;
     memset(&empty, 0, sizeof(empty));
-    CHECK(!fs_luma_record_state(&st, "v1", &empty));
+    CHECK(!fs_luma_record_state(&st, "v1", &empty, 1));
     fs_luma_plan badp = p;
     strcpy(badp.steps[0].dest, "/boot.3dsx");
-    CHECK(!fs_luma_record_state(&st, "v13.5", &badp));
+    CHECK(!fs_luma_record_state(&st, "v13.5", &badp, badp.n));
+    CHECK(!fs_luma_record_state(&st, "v13.5", &p, 0));
+    CHECK(!fs_luma_record_state(&st, "v13.5", &p, p.n + 1));
     CHECK(memcmp(&st, &keep, sizeof(st)) == 0);
+    /* after a failure at step 2 only the first two are recorded (the failed one and the rest are not) */
+    CHECK(fs_luma_record_state(&st, "v13.5", &p, 2));
+    CHECK_EQ_INT(st.luma.nfiles, 2);
+    CHECK_EQ_STR(st.luma.files[1].path, "sdmc:/config/ssl/cacert.pem");
+    CHECK(st.luma.files[2].path[0] == '\0'); /* the old third entry is cleared, not left behind */
 }
 
 static void test_dest_recheck(void)

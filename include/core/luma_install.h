@@ -116,8 +116,9 @@ const char *fs_luma_ask_message(fs_luma_ask a, fs_lang lang);
 /* The question for plan `p`, with the versions named when the reason needs them. */
 void fs_luma_ask_text(const fs_luma_plan *p, fs_lang lang, char *out, size_t n);
 
-/* Records what the plan leaves on the SD (written or already identical) under the release `tag`: state.json's luma
- * entry. False, state unchanged, when it would not fit or load back. */
-bool fs_luma_record_state(fs_state_t *st, const char *tag, const fs_luma_plan *p);
+/* Records what the first `upto` steps of the plan leave on the SD (written or already identical) under the release `tag`:
+ * state.json's luma entry. After a failure partway `upto` is the index of the failed step, so state.json lists what really
+ * is new. `upto` 0 or above p->n is refused. False, state unchanged, when it would not fit or load back. */
+bool fs_luma_record_state(fs_state_t *st, const char *tag, const fs_luma_plan *p, size_t upto);
 
 #endif

@@ -216,6 +216,8 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
                  FS_TR(req->lang, "The SHA-256 does not match the expected one: corrupt file.", "El SHA-256 no coincide con el esperado: archivo corrupto."));
         return false;
     }
+    /* Parent folders are created even under dry_run: a dry run does everything but the final rename (it writes and verifies
+     * <path>.tmp, which needs the folder), so it can leave EMPTY folders such as config/ssl/ behind; never a file. */
     if (!fs_make_parents(req->path)) {
         snprintf(err, errlen, "%s", FS_TR(req->lang, "Could not create the destination folder.", "No se pudo crear la carpeta de destino."));
         if (io_failed != NULL) {

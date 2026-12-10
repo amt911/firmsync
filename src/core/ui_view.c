@@ -604,6 +604,8 @@ int fs_ui_build_self_confirm(fs_lang lang, const char *running, const char *tag,
 
 /* ---- Luma3DS on the SD ---- */
 
+#define LUMA_LINE_FIT 56 /* characters of a confirmation line that stay readable on the bottom screen */
+
 static void short_hash(const uint8_t sha[FS_SHA256_SIZE], char out[9])
 {
     snprintf(out, 9, "%02x%02x%02x%02x", sha[0], sha[1], sha[2], sha[3]);
@@ -637,19 +639,34 @@ int fs_ui_build_luma_confirm(fs_lang lang, const fs_ui_luma_confirm *c, char *ti
     version_or_none(lang, c->have_running, &c->running, rv, sizeof(rv));
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "On the SD: %s. Running: %s. New: %s.", "En la SD: %s. En marcha: %s. Nueva: %s."), sv, rv, nv);
     fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
-    for (size_t i = 0; i < p->n; i++) {
-        const fs_luma_step *s = &p->steps[i];
-        char nh[9], oh[9];
-        short_hash(s->new_sha256, nh);
-        if (!s->write) {
-            snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: same file (%s), skipped", "%s: el mismo archivo (%s), se omite"), s->dest, nh);
-        } else if (s->old_exists) {
-            short_hash(s->old_sha256, oh);
-            snprintf(tmp, sizeof(tmp), "%s: %s -> %s", s->dest, oh, nh);
-        } else {
-            snprintf(tmp, sizeof(tmp), FS_TR(lang, "%s: new -> %s", "%s: nuevo -> %s"), s->dest, nh);
+    /* Per file: "old -> new  dest" (hashes first, so a long destination can never hide them). A destination too long for
+     * the line goes on its own line; when that makes more lines than fit, the folding is dropped. */
+    int fold_from = k;
+    for (int fold = 1; fold >= 0; fold--) {
+        k = fold_from;
+        for (size_t i = 0; i < p->n; i++) {
+            const fs_luma_step *st = &p->steps[i];
+            char nh[9], oh[9], hs[64];
+            short_hash(st->new_sha256, nh);
+            if (!st->write) {
+                snprintf(hs, sizeof(hs), FS_TR(lang, "same %s (skipped)", "igual %s (se omite)"), nh);
+            } else if (st->old_exists) {
+                short_hash(st->old_sha256, oh);
+                snprintf(hs, sizeof(hs), "%s -> %s", oh, nh);
+            } else {
+                snprintf(hs, sizeof(hs), FS_TR(lang, "none -> %s", "ninguno -> %s"), nh);
+            }
+            if (fold && strlen(hs) + 2 + strlen(st->dest) > LUMA_LINE_FIT) {
+                fs_ui_sanitize(hs, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+                snprintf(tmp, sizeof(tmp), "  %s", st->dest);
+            } else {
+                snprintf(tmp, sizeof(tmp), "%s  %s", hs, st->dest);
+            }
+            fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
         }
-        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+        if (k + 1 + (c->dry_run ? 1 : 0) <= FS_UI_CONFIRM_MAX_LINES) {
+            break; /* the note and the dry-run line still fit */
+        }
     }
     if (p->not_luma_forced) {
         fs_ui_sanitize(FS_TR(lang, "The SD boot.firm is NOT Luma3DS; kept as .bak", "El boot.firm de la SD NO es Luma3DS; queda como .bak"), lines[k++],
@@ -696,5 +713,29 @@ int fs_ui_build_sentence_confirm(const char *title_text, const char *sentence, c
         fs_ui_sanitize(piece, lines[k++], FS_UI_CONFIRM_LINE_MAX);
         s += cut;
     }
+    return k;
+}
+
+int fs_ui_build_notluma_confirm(fs_lang lang, const fs_luma_plan *p, char *title, size_t tcap,
+                                char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    int k = fs_ui_build_sentence_confirm(FS_TR(lang, "boot.firm is not Luma3DS", "boot.firm no es Luma3DS"),
+                                         FS_TR(lang, "The SD boot.firm is not Luma3DS (another FIRM that someone boots). Replace it anyway? It is kept as .bak.",
+                                               "El boot.firm de la SD no es Luma3DS (otro FIRM que alguien arranca). ¿Reemplazarlo igualmente? Queda como .bak."),
+                                         title, tcap, lines);
+    if (p->n == 0 || k > FS_UI_CONFIRM_MAX_LINES - 3) {
+        return k;
+    }
+    const fs_luma_step *st = &p->steps[p->n - 1]; /* boot.firm is the last step */
+    char tmp[512], oh[9], nh[9], nv[24];
+    short_hash(st->old_sha256, oh);
+    short_hash(st->new_sha256, nh);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "File: %s", "Archivo: %s"), st->dest);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Now %s -> new %s", "Ahora %s -> nuevo %s"), oh, nh);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    version_or_none(lang, p->have_new, &p->new_version, nv, sizeof(nv));
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Detected: no Luma3DS version text. The release is %s.", "Detectado: sin texto de versión de Luma3DS. La nueva es %s."), nv);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     return k;
 }

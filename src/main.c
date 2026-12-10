@@ -475,10 +475,7 @@ static void ui_luma(session *s, bool auto_yes)
         return;
     }
     if (job->plan.verdict == FS_LUMA_NOT_LUMA) {
-        int n = fs_ui_build_sentence_confirm(FS_TR(app->lang, "boot.firm is not Luma3DS", "boot.firm no es Luma3DS"),
-                                             FS_TR(app->lang, "The boot.firm on the SD is not Luma3DS (another FIRM that someone boots). Replace it anyway? Its copy is kept as .bak.",
-                                                   "El boot.firm de la SD no es Luma3DS (otro FIRM que alguien arranca). ¿Reemplazarlo igualmente? Su copia queda como .bak."),
-                                             title, sizeof(title), lines);
+        int n = fs_ui_build_notluma_confirm(app->lang, &job->plan, title, sizeof(title), lines);
         for (int k = 0; k < n; k++) {
             shown[k] = lines[k];
         }
@@ -512,8 +509,9 @@ static void ui_luma(session *s, bool auto_yes)
         go = fs_ui_confirm(s->ui, &s->model, title, shown, n, job->plan.not_luma_forced);
     }
     if (go && job->plan.ask != FS_LUMA_ASK_NONE && !auto_yes) {
-        n = fs_ui_build_sentence_confirm(FS_TR(app->lang, "Are you sure?", "¿Seguro?"), fs_luma_ask_message(job->plan.ask, app->lang), title,
-                                         sizeof(title), lines);
+        char question[256];
+        fs_luma_ask_text(&job->plan, app->lang, question, sizeof(question));
+        n = fs_ui_build_sentence_confirm(FS_TR(app->lang, "Are you sure?", "¿Seguro?"), question, title, sizeof(title), lines);
         for (int k = 0; k < n; k++) {
             shown[k] = lines[k];
         }

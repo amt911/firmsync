@@ -35,16 +35,16 @@ static void test_confirm(void)
     CHECK_EQ_STR(title, "Install Luma3DS v13.5?");
     CHECK_EQ_INT(n, 5);
     CHECK_EQ_STR(lines[0], "On the SD: v13.4. Running: v13.4. New: v13.5.");
-    CHECK_EQ_STR(lines[1], "sdmc:/boot.3dsx: a0a0a0a0 -> b0b0b0b0");
-    CHECK_EQ_STR(lines[2], "sdmc:/config/ssl/cacert.pem: a1a1a1a1 -> b1b1b1b1");
-    CHECK_EQ_STR(lines[3], "sdmc:/boot.firm: a2a2a2a2 -> b2b2b2b2");
+    CHECK_EQ_STR(lines[1], "a0a0a0a0 -> b0b0b0b0  sdmc:/boot.3dsx");
+    CHECK_EQ_STR(lines[2], "a1a1a1a1 -> b1b1b1b1  sdmc:/config/ssl/cacert.pem");
+    CHECK_EQ_STR(lines[3], "a2a2a2a2 -> b2b2b2b2  sdmc:/boot.firm");
     CHECK(strstr(lines[4], "boot.firm is written last") != NULL);
     /* skipped file, dry run, ES */
     p = plan3(true, true, false);
     c.dry_run = true;
     n = fs_ui_build_luma_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK_EQ_INT(n, 6);
-    CHECK(strstr(lines[1], "same file (b0b0b0b0), skipped") != NULL);
+    CHECK_EQ_STR(lines[1], "same b0b0b0b0 (skipped)  sdmc:/boot.3dsx");
     CHECK_EQ_STR(lines[5], "Dry run: checked, nothing is written");
     n = fs_ui_build_luma_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
     CHECK_EQ_STR(title, "¿Instalar Luma3DS v13.5?");
@@ -55,7 +55,7 @@ static void test_confirm(void)
     fs_ui_luma_confirm f = {&p, false, {0, 0, 0, 0}, false, {0, 0, 0, 0}, false};
     n = fs_ui_build_luma_confirm(FS_LANG_EN, &f, title, sizeof(title), lines);
     CHECK_EQ_STR(lines[0], "On the SD: none. Running: none. New: v13.5.");
-    CHECK_EQ_STR(lines[1], "sdmc:/boot.3dsx: new -> b0b0b0b0");
+    CHECK_EQ_STR(lines[1], "none -> b0b0b0b0  sdmc:/boot.3dsx");
     CHECK(strstr(lines[4], "No boot.firm on the SD yet") != NULL);
     CHECK_EQ_INT(n, 5);
     /* forced over a non-Luma boot.firm */
@@ -67,13 +67,43 @@ static void test_confirm(void)
     CHECK_EQ_STR(lines[0], "On the SD: not Luma. Running: v13.4. New: v13.5.");
     n = fs_ui_build_luma_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
     CHECK(strstr(lines[4], "NO es Luma3DS") != NULL);
-    /* every line fits the buffer even with a long destination */
-    snprintf(p.steps[2].dest, sizeof(p.steps[2].dest), "sdmc:/%0200d", 0);
+    /* a long destination: the hashes stay first, the destination goes on its own line while the lines fit */
+    p = plan3(false, true, false);
+    snprintf(p.steps[2].dest, sizeof(p.steps[2].dest), "sdmc:/%0100d", 0);
+    c.have_sd = true;
+    c.dry_run = false;
+    n = fs_ui_build_luma_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 6);
+    CHECK_EQ_STR(lines[3], "a2a2a2a2 -> b2b2b2b2");
+    CHECK(strncmp(lines[4], "  sdmc:/000", 11) == 0);
+    /* three long destinations and a dry run do not fit when folded: the hashes are still first, nothing is dropped but folding */
+    for (int i = 0; i < 3; i++) {
+        snprintf(p.steps[i].dest, sizeof(p.steps[i].dest), "sdmc:/%0100d", i);
+    }
+    c.dry_run = true;
     n = fs_ui_build_luma_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK(n <= FS_UI_CONFIRM_MAX_LINES);
+    CHECK(strncmp(lines[1], "a0a0a0a0 -> b0b0b0b0  sdmc:/", 28) == 0);
+    CHECK_EQ_STR(lines[n - 1], "Dry run: checked, nothing is written");
     for (int i = 0; i < n; i++) {
         CHECK(strlen(lines[i]) < FS_UI_CONFIRM_LINE_MAX);
     }
+}
+
+static void test_notluma(void)
+{
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    fs_luma_plan p = plan3(false, true, false);
+    p.verdict = FS_LUMA_NOT_LUMA;
+    int n = fs_ui_build_notluma_confirm(FS_LANG_EN, &p, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "boot.firm is not Luma3DS");
+    CHECK(n >= 4 && n <= FS_UI_CONFIRM_MAX_LINES);
+    CHECK_EQ_STR(lines[n - 3], "File: sdmc:/boot.firm");
+    CHECK_EQ_STR(lines[n - 2], "Now a2a2a2a2 -> new b2b2b2b2");
+    CHECK(strstr(lines[n - 1], "no Luma3DS version text") != NULL && strstr(lines[n - 1], "v13.5") != NULL);
+    n = fs_ui_build_notluma_confirm(FS_LANG_ES, &p, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[n - 3], "Archivo: sdmc:/boot.firm");
+    CHECK(strstr(lines[n - 2], "Ahora a2a2a2a2") != NULL);
 }
 
 static void test_sentence(void)
@@ -103,5 +133,6 @@ int main(void)
 {
     test_confirm();
     test_sentence();
+    test_notluma();
     return CHECK_DONE();
 }

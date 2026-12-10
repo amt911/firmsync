@@ -267,20 +267,20 @@ const char *fs_luma_ask_message(fs_luma_ask a, fs_lang lang)
     }
 }
 
-bool fs_luma_record_state(fs_state_t *st, const char *tag, const fs_luma_plan *p)
+bool fs_luma_record_state(fs_state_t *st, const char *tag, const fs_luma_plan *p, size_t upto)
 {
     /* Validate everything first, then fill st->luma in place: a fs_component_state_t is 36 KB, too big for the 3DS stack. */
-    if (tag == NULL || strlen(tag) >= FS_STATE_TAG_MAX || p->n == 0 || p->n > FS_STATE_MAX_FILES) {
+    if (tag == NULL || strlen(tag) >= FS_STATE_TAG_MAX || upto == 0 || upto > p->n || upto > FS_STATE_MAX_FILES) {
         return false;
     }
-    for (size_t i = 0; i < p->n; i++) {
+    for (size_t i = 0; i < upto; i++) {
         if (fs_path_check_sd(p->steps[i].dest) != FS_PATH_OK) {
             return false;
         }
     }
     memset(&st->luma, 0, sizeof(st->luma));
     strcpy(st->luma.tag, tag);
-    for (size_t i = 0; i < p->n; i++) {
+    for (size_t i = 0; i < upto; i++) {
         strcpy(st->luma.files[i].path, p->steps[i].dest);
         memcpy(st->luma.files[i].sha256, p->steps[i].new_sha256, FS_SHA256_SIZE);
         st->luma.nfiles++;

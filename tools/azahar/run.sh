@@ -25,7 +25,13 @@ while [ $# -gt 0 ]; do
 done
 [ -f "$THREEDSX" ] && [ -n "$OUT" ] || { sed -n 2,12p "$0" >&2; exit 1; }
 case "$RENDERER" in software) API=0;; opengl) API=x1;; *) echo "renderer: software or opengl" >&2; exit 1;; esac
-OUT="$(realpath -m "$OUT")"; rm -rf "$OUT"; mkdir -p "$OUT"
+OUT="$(realpath -m "$OUT")"
+# rm -rf below only ever touches a folder under /tmp that is empty or is the leftover of an earlier run (it has DONE/FAILED)
+case "$OUT" in /tmp/?*) ;; *) echo "run.sh: --out must be a folder under /tmp (got $OUT)" >&2; exit 1;; esac
+if [ -e "$OUT" ] && { [ ! -d "$OUT" ] || { [ -n "$(ls -A "$OUT")" ] && [ ! -e "$OUT/DONE" ] && [ ! -e "$OUT/FAILED" ]; }; }; then
+    echo "run.sh: $OUT exists and is not the output of an earlier run (no DONE or FAILED inside): not deleting it" >&2; exit 1
+fi
+rm -rf "$OUT"; mkdir -p "$OUT"
 # Flatpak ignores --env=XDG_*; its per-app dirs follow $HOME, so a throwaway HOME isolates config and data completely.
 # The flatpak installation itself is found through FLATPAK_USER_DIR, taken from the real home before it is replaced.
 REAL_FLATPAK_DIR="${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}"

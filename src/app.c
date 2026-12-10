@@ -925,8 +925,10 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
     }
     unsigned total = (unsigned)fs_luma_plan_writes(p), done = 0;
     char err[380] = "";
+    size_t failed_at = 0; /* index of the step that stopped the install */
     for (size_t i = 0; i < p->n; i++) {
         const fs_luma_step *s = &p->steps[i];
+        failed_at = i;
         if (!s->write) {
             fs_log(FS_TR(app->lang, "Luma3DS: %s is already the new file: skipped", "Luma3DS: %s ya es el archivo nuevo: se omite"), s->dest);
             continue;
@@ -959,7 +961,7 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
     }
     /* state.json: the tag and every file's hash (the skipped, identical ones too). */
     char serr[160] = "";
-    bool recorded = fs_luma_record_state(&app->state, c->latest.tag, p) && save_state(app, serr, sizeof(serr));
+    bool recorded = fs_luma_record_state(&app->state, c->latest.tag, p, p->n) && save_state(app, serr, sizeof(serr));
     if (!recorded) {
         fs_log(FS_TR(app->lang, "WARNING: state.json was not updated: %s", "AVISO: state.json no se actualizó: %s"), serr[0] ? serr : "?");
     }
@@ -969,6 +971,14 @@ bool fs_app_luma_install(fs_app *app, fs_luma_job *job)
     return true;
 
 stopped:
+    /* What is on the SD now (the steps before the failed one, skipped identical ones included) goes to state.json and the log,
+     * so the next run and the user can see the half-done state. */
+    if (!app->cfg.dry_run && failed_at > 0) {
+        char serr[160] = "";
+        bool rec = fs_luma_record_state(&app->state, c->latest.tag, p, failed_at) && save_state(app, serr, sizeof(serr));
+        fs_log(FS_TR(app->lang, "Luma3DS: partial state, %u of %u files written (%s)", "Luma3DS: estado parcial, %u de %u archivos escritos (%s)"), done, total,
+               rec ? FS_TR(app->lang, "recorded in state.json", "anotado en state.json") : FS_TR(app->lang, "state.json not updated", "state.json sin actualizar"));
+    }
     read_sd_versions(app);
     say(app, true, FS_TR(app->lang, "Luma3DS: %u of %u files written; stopped at %s", "Luma3DS: %u de %u archivos escritos; se paró en %s"), done, total, err);
     return false;

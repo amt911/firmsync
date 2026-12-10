@@ -87,11 +87,21 @@ copia `boot.firm.bak` que FirmSync deja al lado), y **haz la primera prueba con 
    skipped`) y `Dry run: checked, nothing is written`. Sí. Abajo: `Dry run: Luma3DS v13.5 would install 3 files;
    nothing was written.` (`Simulacro: Luma3DS v13.5 instalaría 3 archivos; no se escribió nada.`).
    - PASS: `boot.firm`, `boot.3dsx` y `cacert.pem` de la SD no cambian (mismos SHA-256); el log lista los tres.
+     Un simulacro escribe y verifica el `.tmp` antes de parar, así que puede **crear carpetas vacías** (p. ej. `config/ssl/`)
+     pero ningún archivo definitivo.
 2. **Instalación real (`dry_run = false`).** Igual; tras el Sí, abajo: `Luma3DS v13.5 installed on the SD. Reboot: ...`.
-   - Si la release es más antigua, la misma versión con otro archivo, o su etiqueta no se entiende, sale una
-     **segunda** pregunta (`Are you sure?`) que lo dice.
+   - Cuenta la versión que lleva `boot.firm` dentro (es la que arranca). Sale una **segunda** pregunta
+     (`Are you sure?`) si es más antigua que la de la SD o que la que se ejecuta, si es la misma versión con otro archivo,
+     si la etiqueta de la release dice otra versión que el archivo (la pregunta nombra las dos) o si la etiqueta no es un
+     número de versión. Si no hay `boot.firm` en la SD se compara con el Luma que se ejecuta.
+   - Si el `boot.firm` de la SD ya es el de la release pero `boot.3dsx` o `cacert.pem` están desactualizados, se ofrece
+     escribir solo esos (confirmación normal). Si los tres coinciden: `nothing to install`.
    - Si el `boot.firm` de la SD **no es Luma** (otro FIRM que alguien arranca), se **rechaza** con el motivo; solo
-     se puede forzar contestando Sí a `boot.firm is not Luma3DS` y de nuevo a la confirmación (dos preguntas).
+     se puede forzar contestando Sí a `boot.firm is not Luma3DS` (muestra el destino, los hashes viejo y nuevo y la
+     versión detectada) y de nuevo a la confirmación (dos preguntas).
+   - Si se para a medias: `N of M files written; stopped at <archivo>`; `state.json` y el log recogen lo ya escrito. Si
+     además falla devolver un archivo, el mensaje dice `STOPPED: <ruta> is MISSING` y dónde están el nuevo (`.tmp`) y el
+     original (`.bak`): renombra uno a la ruta con GodMode9 o un PC.
    - PASS en el PC: los tres archivos de la SD tienen el SHA-256 de los de `tmp/luma-v13.5/` (y del zip de la release);
      los anteriores quedan como `.bak`; `state.json` guarda la etiqueta y los hashes; el log tiene una línea por archivo.
 3. **Reiniciar.** Arranca Luma. Para ver su versión: mantén **SELECT** al encender (menú de Luma) o mira `Running`

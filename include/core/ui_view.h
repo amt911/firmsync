@@ -208,6 +208,11 @@ typedef struct {
 int fs_ui_build_luma_confirm(fs_lang lang, const fs_ui_luma_confirm *c, char *title, size_t tcap,
                              char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
+/* The question shown when the SD boot.firm is not Luma3DS (plan verdict FS_LUMA_NOT_LUMA): the sentence, then what would
+ * be replaced: the destination, the old and new short SHA-256 and the version inside the new file. Returns the lines. */
+int fs_ui_build_notluma_confirm(fs_lang lang, const fs_luma_plan *p, char *title, size_t tcap,
+                                char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
 /* A question made of one title and a sentence, the sentence cut into lines at word boundaries (the second confirmations
  * and the refusal of a boot.firm that is not Luma). Returns how many lines. */
 int fs_ui_build_sentence_confirm(const char *title_text, const char *sentence, char *title, size_t tcap,
