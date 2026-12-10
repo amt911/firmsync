@@ -23,6 +23,18 @@ antes de sincronizar Luma a CTRNAND, Hito 6, § Pruebas); `docs/RESEARCH.md` §�
 - No second copy of the rename step order: milestone 5's `fs_writeplan_*`. Merge origin/main, never rebase.
 - No emulator claim about CTRNAND; no hardware claim at all.
 
+## Decisions made in review (2026-12-10)
+
+- **Running Luma vs the SD `boot.firm`:** a plain offer needs `running == SD` version. Older, **newer** (the SD file is not
+  what booted) or a version that cannot be compared (SD or running) is **needs-force** with its own reason, EN/ES; never a
+  plain offer. Applies to Luma's `boot.firm` only. Opt-out file: needs-force as before. Several reasons may combine.
+- **PTM band fallback** (MCU read failed, not on the charger): passes only when the band's lower bound (4 = 31 %, 5 = 61 %)
+  is at least `min_battery_percent` and the band is at least 4. The charger exempts the level, only when its state was read.
+- **RSF:** least-privilege subset (`CtrNandRo`, `CtrNandRw`, `FsMountNand`); that `CtrNandRw` alone suffices is unproven until
+  the read-only hardware test.
+- **NAND paths:** every path the IO layer uses comes from `fs_cn_dest_check` / `fs_cn_sibling` / `fs_cn_parent_dir`.
+  Names are ASCII. Only FS "not found" is "absent".
+
 ## Review Focus
 
 - CTRNAND read fails or Luma is not detected: never offered (test per input).
