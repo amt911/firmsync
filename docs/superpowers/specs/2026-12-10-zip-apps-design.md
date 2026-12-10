@@ -63,6 +63,33 @@ releases on 2026-12-10:
 - **Universal-DB entries** whose download is a zip use the same mode (`repo = https://db.universal-team.net/3ds/<name>`,
   `format = zip`).
 
+## Several matching files: ask (user, 2026-12-10)
+
+The user asked for this ("hay releases con muchos cias… que pregunte o algo, por si quiere el usuario más de uno"). Today
+a pattern that matches more than one file (`FS_GH_MANY_ASSETS`) is an error. Two examples:
+
+- **ftpd** publishes `ftpd.cia` and `ftpd-classic.cia`.
+- **Nimbus** publishes three zips.
+
+What changes:
+
+- **Pick from a list.** When the release has several files for the format being installed (`.3dsx`, `.cia` or `.zip`) and
+  the section names no exact one, the install shows a list of them with their names and sizes. The user marks one or
+  more; B cancels.
+- **The choice goes into `apps.ini`, so it is asked only once.**
+  - The first file marked sets the section's `asset`, `cia_asset` or `zip_asset` to its exact name.
+  - Each further file marked becomes a new section, named after the file without its extension: `[ftpd-classic]` with the
+    same `repo` and its own exact name.
+  - Writing `apps.ini` goes through the safe write. That is the same path the Universal-DB browser uses to add an app.
+- **The same-repo rule changes.**
+  - **Today:** "two sections with the same `repo`, one of them installing a CIA, is a load error".
+  - **New rule:** two such sections must name different exact files.
+  - **Install-time check:** a CIA whose title ID another section already installed is refused before AM is called, naming
+    both sections. This matters for ftpd: `ftpd.cia` and `ftpd-classic.cia` are the same title, `000400000BEEF500` (v3105,
+    checked 2026-12-10), so only one of them can be installed. The other would replace it.
+- **No silent pick.** With no exact name and no screen to ask on (for example the L "install all" pass), the app is skipped
+  and listed as "choose a file first", never installed with a guess.
+
 ## Non-goals and anti-goals
 
 - **Never touch Luma's configuration.** Nimbus needs these turned on by the user, once:
