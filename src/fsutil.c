@@ -147,6 +147,15 @@ static bool hash_file(const char *path, uint8_t out[FS_SHA256_SIZE], uint64_t *s
 
 bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
 {
+    return fs_safe_write_ex(req, err, errlen, NULL);
+}
+
+bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *io_failed)
+{
+    bool io_fail = false; /* set once the SD is touched: every failure after that point is the SD's */
+    if (io_failed != NULL) {
+        *io_failed = false;
+    }
     char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8], old_bak[FS_PATH_MAX + 12];
     char new_hex[FS_SHA256_HEX_SIZE], old_hex[FS_SHA256_HEX_SIZE] = "-";
     uint8_t digest[FS_SHA256_SIZE];
@@ -180,6 +189,9 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
     }
     if (!fs_make_parents(req->path)) {
         snprintf(err, errlen, "%s", FS_TR(req->lang, "Could not create the destination folder.", "No se pudo crear la carpeta de destino."));
+        if (io_failed != NULL) {
+            *io_failed = true;
+        }
         return false;
     }
 
@@ -187,6 +199,7 @@ bool fs_safe_write(const fs_write_req *req, char *err, size_t errlen)
     bool home_was = aptIsHomeAllowed(), sleep_was = aptIsSleepAllowed();
     aptSetHomeAllowed(false);
     aptSetSleepAllowed(false);
+    io_fail = true;
 
     /* 3. Write the temporary file. */
     if (!write_all(tmp, req->data, req->len)) {
@@ -266,6 +279,9 @@ out_remove_tmp:
 out:
     aptSetSleepAllowed(sleep_was);
     aptSetHomeAllowed(home_was);
+    if (io_failed != NULL) {
+        *io_failed = !ok && io_fail;
+    }
     if (!ok) {
         fs_log(FS_TR(req->lang, "ERROR writing %s: %s", "ERROR al escribir %s: %s"), req->path, err);
     }

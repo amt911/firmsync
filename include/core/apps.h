@@ -4,6 +4,7 @@
 #define FIRMSYNC_CORE_APPS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "core/cia.h"
@@ -57,6 +58,11 @@ fs_app_status fs_app_combine_status(fs_part_status dsx, fs_part_status cia);
 /* Does an install or update write this part? Never one the release lacks or that is up to date; a part that is not
  * installed only when nothing of the app is installed yet. */
 bool fs_app_part_offered(fs_part_status part, fs_part_status other);
+
+/* "Install everything missing": which apps of apps.ini the action installs. `eligible[i]` = the app was checked and
+ * got an answer (not disabled, blocked or failed); `status[i]` its combined status. The apps whose status is Not
+ * installed, in file order (their indices into out, at most `outmax`); returns how many there are, even past outmax. */
+size_t fs_apps_missing(const fs_app_status *status, const bool *eligible, size_t n, size_t *out, size_t outmax);
 
 const char *fs_app_status_message(fs_app_status s, fs_lang lang);
 

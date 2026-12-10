@@ -1,4 +1,5 @@
 #include "core/config.h"
+#include "core/ini.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -6,9 +7,9 @@
 
 #define MAX_LINE 511 /* bytes per line, without the line ending */
 
-/* SEC_APP is every section of apps.ini: one per app, its keys go into cfg->apps[i]. */
-typedef enum { SEC_GENERAL, SEC_LUMA, SEC_GM9, SEC_APP, SEC_COUNT } section_id;
-static const char *const SECTION_NAMES[SEC_APP] = {"general", "luma", "godmode9"};
+/* SEC_APPS is config.ini's [apps] (settings about apps.ini); SEC_APP is every section of apps.ini: one per app, its keys go into cfg->apps[i]. */
+typedef enum { SEC_GENERAL, SEC_LUMA, SEC_GM9, SEC_APPS, SEC_APP, SEC_COUNT } section_id;
+static const char *const SECTION_NAMES[SEC_APP] = {"general", "luma", "godmode9", "apps"};
 #define FIRMSYNC_DIR "sdmc:/3ds/firmsync"
 #define APP_DEFAULT_ASSET "*.3dsx"
 #define APP_DEFAULT_CIA_ASSET "*.cia"
@@ -52,6 +53,7 @@ static const key_def KEYS[] = {
     {SEC_GM9, "gm9_folder_path", T_SD_DIR, F(gm9.gm9_folder_path), 0},
     {SEC_GM9, "ctrnand_payload_sync", T_BOOL, F(gm9.ctrnand_payload_sync), 0},
     {SEC_GM9, "ctrnand_payload_path", T_CTRNAND, F(gm9.ctrnand_payload_path), R_FIRM | R_UNDER_LUMA},
+    {SEC_APPS, "universal_db_browser", T_BOOL, F(universal_db_browser), 0},
 #undef F
 #define F(field) offsetof(fs_app_entry_t, field)
     {SEC_APP, "enabled", T_BOOL, F(enabled), 0},
@@ -71,6 +73,7 @@ void fs_config_defaults(fs_config_t *cfg)
     cfg->include_prereleases = false;
     cfg->min_battery_percent = 20;
     cfg->dry_run = false;
+    cfg->universal_db_browser = false;
     cfg->luma.enabled = true;
     strcpy(cfg->luma.sd_path, "sdmc:/boot.firm");
     cfg->luma.ctrnand_sync = true;
@@ -103,16 +106,9 @@ static bool is_space(char c)
     return c == ' ' || c == '\t';
 }
 
-/* Trims spaces and tabs at both ends of [*s, *s + *n). */
 static void trim(const char **s, size_t *n)
 {
-    while (*n > 0 && is_space(**s)) {
-        (*s)++;
-        (*n)--;
-    }
-    while (*n > 0 && is_space((*s)[*n - 1])) {
-        (*n)--;
-    }
+    fs_ini_trim(s, n);
 }
 
 static bool equals(const char *s, size_t n, const char *word)
@@ -631,44 +627,21 @@ static bool parse_into(const char *text, size_t len, bool apps_file, fs_lang lan
 }
 
 /* One line of the file: [s, s + n) without its ending; `end` is where the next line starts. */
-typedef struct {
-    const char *s;
-    size_t n;
-    size_t start, end;
-} ini_line;
+typedef fs_ini_line ini_line;
 
-static bool next_line(const char *text, size_t len, size_t *pos, ini_line *l)
+/* 1 = this line is the header of section `want`, 0 = another section header, -1 = not a section header. */
+static int section_header(const ini_line *l, const char *want)
 {
-    if (*pos >= len) {
-        return false;
-    }
-    l->start = *pos;
-    l->s = text + *pos;
-    const char *nl = memchr(l->s, '\n', len - *pos);
-    l->n = nl ? (size_t)(nl - l->s) : len - *pos;
-    *pos += l->n + (nl ? 1 : 0);
-    l->end = *pos;
-    if (l->n > 0 && l->s[l->n - 1] == '\r') {
-        l->n--;
-    }
-    return true;
-}
-
-/* 1 = this line is [general], 0 = another section header, -1 = not a section header. */
-static int section_header(const char *s, size_t n)
-{
-    trim(&s, &n);
-    if (n < 2 || s[0] != '[' || s[n - 1] != ']') {
+    const char *name;
+    size_t nn;
+    if (!fs_ini_header(l, &name, &nn)) {
         return -1;
     }
-    const char *name = s + 1;
-    size_t nn = n - 2;
-    trim(&name, &nn);
-    return equals(name, nn, "general") ? 1 : 0;
+    return equals(name, nn, want) ? 1 : 0;
 }
 
-/* When the line is `language = <value>`, stores the value (inline comment and spaces removed). */
-static bool language_line(const char *s, size_t n, const char **v, size_t *vn)
+/* When the line is `<key> = <value>`, stores the value (inline comment and spaces removed). */
+static bool key_line(const char *s, size_t n, const char *want, const char **v, size_t *vn)
 {
     trim(&s, &n);
     const char *eq = memchr(s, '=', n);
@@ -678,7 +651,7 @@ static bool language_line(const char *s, size_t n, const char **v, size_t *vn)
     const char *key = s;
     size_t kn = (size_t)(eq - s);
     trim(&key, &kn);
-    if (!equals(key, kn, "language")) {
+    if (!equals(key, kn, want)) {
         return false;
     }
     *v = eq + 1;
@@ -698,15 +671,15 @@ fs_lang fs_config_peek_language(const char *text, size_t len)
     size_t pos = 0;
     ini_line l;
     bool in_general = false;
-    while (next_line(text, len, &pos, &l)) {
-        int h = section_header(l.s, l.n);
+    while (fs_ini_next_line(text, len, &pos, &l)) {
+        int h = section_header(&l, "general");
         if (h >= 0) {
             in_general = h == 1;
             continue;
         }
         const char *v;
         size_t vn;
-        if (in_general && language_line(l.s, l.n, &v, &vn)) {
+        if (in_general && key_line(l.s, l.n, "language", &v, &vn)) {
             return equals(v, vn, "es") ? FS_LANG_ES : FS_LANG_EN;
         }
     }
@@ -723,63 +696,100 @@ static void put(char *out, size_t cap, size_t *used, const char *s, size_t n)
     }
 }
 
-size_t fs_config_set_language(const char *text, size_t len, fs_lang lang, char *out, size_t n)
+/* Copies text with `key = value` set in [section]: an existing line has only its value replaced (spacing and
+ * comment stay), a line without a value is rewritten, a missing key goes right after the header, a missing
+ * section is added (`top`: at the top, else at the end). Every other byte is kept. */
+static size_t set_key(const char *text, size_t len, const char *section, const char *key, const char *value, bool top, char *out, size_t n)
 {
-    const char *setting = lang == FS_LANG_ES ? "language = es" : "language = en";
+    char setting[64];
+    snprintf(setting, sizeof(setting), "%s = %s", key, value);
+    size_t vlen = strlen(value);
+    const char *eol = fs_ini_eol(text, len);
+    size_t eoln = strlen(eol);
 
     /* First pass: where the setting goes. */
     size_t pos = 0;
-    ini_line l, header = {NULL, 0, 0, 0}, target = {NULL, 0, 0, 0};
-    const char *value = NULL; /* the target's value inside `text` */
-    size_t value_len = 0;
-    bool in_general = false, have_header = false, have_target = false;
-    while (!have_target && next_line(text, len, &pos, &l)) {
-        int h = section_header(l.s, l.n);
+    ini_line l, header = {NULL, 0, 0, 0, 0}, target = {NULL, 0, 0, 0, 0};
+    const char *old_value = NULL; /* the target's value inside `text` */
+    size_t old_len = 0;
+    bool in_section = false, have_header = false, have_target = false;
+    while (!have_target && fs_ini_next_line(text, len, &pos, &l)) {
+        int h = section_header(&l, section);
         const char *v;
         size_t vn;
         if (h >= 0) {
-            in_general = h == 1;
-            if (in_general && !have_header) {
+            in_section = h == 1;
+            if (in_section && !have_header) {
                 header = l;
                 have_header = true;
             }
-        } else if (in_general && language_line(l.s, l.n, &v, &vn)) {
+        } else if (in_section && key_line(l.s, l.n, key, &v, &vn)) {
             target = l;
-            value = v;
-            value_len = vn;
+            old_value = v;
+            old_len = vn;
             have_target = true;
         }
     }
 
     size_t used = 0;
-    if (have_target && value_len > 0) { /* only the value changes: spacing and comment stay */
-        size_t at = (size_t)(value - text);
+    if (have_target && old_len > 0) { /* only the value changes */
+        size_t at = (size_t)(old_value - text);
         put(out, n, &used, text, at);
-        put(out, n, &used, setting + strlen(setting) - 2, 2); /* "en" or "es" */
-        put(out, n, &used, value + value_len, len - (at + value_len));
+        put(out, n, &used, value, vlen);
+        put(out, n, &used, old_value + old_len, len - (at + old_len));
     } else if (have_target) { /* no value: rewrite the line, keep its ending */
         put(out, n, &used, text, target.start);
         put(out, n, &used, setting, strlen(setting));
         put(out, n, &used, target.s + target.n, len - (target.start + target.n));
-    } else if (have_header) { /* new line right after [general], with the same ending */
-        size_t ending = header.end - header.start - header.n;
+    } else if (have_header) { /* new line right after the header, with the same ending */
+        size_t ending = header.end - header.start - header.n - header.bom;
         put(out, n, &used, text, header.end);
         if (ending == 0) {
-            put(out, n, &used, "\n", 1);
+            put(out, n, &used, eol, eoln);
         }
         put(out, n, &used, setting, strlen(setting));
-        put(out, n, &used, ending ? header.s + header.n : "\n", ending ? ending : 1);
+        put(out, n, &used, ending ? header.s + header.n : eol, ending ? ending : eoln);
         put(out, n, &used, text + header.end, len - header.end);
-    } else { /* no [general]: one goes at the top */
-        put(out, n, &used, "[general]\n", 10);
+    } else if (top) { /* no section: one goes at the top (after a BOM, if any) */
+        size_t bom = len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+        put(out, n, &used, text, bom);
+        put(out, n, &used, "[", 1);
+        put(out, n, &used, section, strlen(section));
+        put(out, n, &used, "]", 1);
+        put(out, n, &used, eol, eoln);
         put(out, n, &used, setting, strlen(setting));
-        put(out, n, &used, "\n\n", 2);
+        put(out, n, &used, eol, eoln);
+        put(out, n, &used, eol, eoln);
+        put(out, n, &used, text + bom, len - bom);
+    } else { /* no section: at the end, after a blank line */
         put(out, n, &used, text, len);
+        if (len > 0 && text[len - 1] != '\n') {
+            put(out, n, &used, eol, eoln);
+        }
+        if (len > 0 && !fs_ini_ends_blank(text, len)) {
+            put(out, n, &used, eol, eoln);
+        }
+        put(out, n, &used, "[", 1);
+        put(out, n, &used, section, strlen(section));
+        put(out, n, &used, "]", 1);
+        put(out, n, &used, eol, eoln);
+        put(out, n, &used, setting, strlen(setting));
+        put(out, n, &used, eol, eoln);
     }
     if (n > 0) {
         out[used < n ? used : n - 1] = '\0';
     }
     return used;
+}
+
+size_t fs_config_set_language(const char *text, size_t len, fs_lang lang, char *out, size_t n)
+{
+    return set_key(text, len, "general", "language", lang == FS_LANG_ES ? "es" : "en", true, out, n);
+}
+
+size_t fs_config_set_browser(const char *text, size_t len, bool on, char *out, size_t n)
+{
+    return set_key(text, len, "apps", "universal_db_browser", on ? "true" : "false", false, out, n);
 }
 
 size_t fs_config_default_text(char *buf, size_t n)
@@ -812,6 +822,9 @@ size_t fs_config_default_text(char *buf, size_t n)
         "gm9_folder_path = sdmc:/gm9\n"
         "ctrnand_payload_sync = true   ; also keep a copy in CTRNAND (used when booting without SD)\n"
         "ctrnand_payload_path = /rw/luma/payloads/GodMode9.firm\n"
+        "\n"
+        "[apps]\n"
+        "universal_db_browser = false ; true: search Universal-DB from the Apps page (Y)\n"
         "\n"
         "; Other homebrew apps to install and keep up to date go in sdmc:/3ds/firmsync/apps.ini\n"
         "; (one [name] section with repo = owner/name per app; see the README).\n";

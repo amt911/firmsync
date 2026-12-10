@@ -76,6 +76,8 @@ typedef struct {
     int app_selected;            /* clamped by the builder */
     int app_scroll;
     const char *apps_error;      /* why apps.ini was not loaded, NULL = fine or absent */
+    bool browser_on;             /* [apps] universal_db_browser */
+    int nmissing;                /* apps "Install everything missing" would install */
 } fs_ui_view;
 
 /* Fills every field of *m. */
@@ -122,5 +124,50 @@ void fs_ui_build_reinstall_confirm(fs_lang lang, const char *name, uint64_t titl
 
 /* "GitHub 3DSX+CIA": the source label with the formats the app installs, cut to n bytes (NULL source: just the formats). */
 const char *fs_ui_source_format_label(const char *source, bool cia, bool dsx, char *buf, size_t n);
+
+/* ---- Universal-DB browser -------------------------------------------------------------------- */
+
+/* One Universal-DB entry, as plain data (src/main.c copies it from fs_udb_hit). */
+typedef struct {
+    const char *title, *author, *version;
+    bool has_3dsx, has_cia;
+    uint64_t size_3dsx, size_cia;
+    bool ambiguous; /* more than one .3dsx or .cia in the release: asset names need a hand-written apps.ini line */
+    bool listed;    /* already in apps.ini */
+    const char *description; /* one line, "" = none */
+} fs_ui_udb_entry;
+
+/* A row of the results list: title, "author · version", formats, "In your list" when listed. */
+void fs_ui_build_udb_row(fs_lang lang, const fs_ui_udb_entry *e, fs_ui_app_row *row);
+
+/* The entry screen (a confirmation: Yes = add to apps.ini and install). Returns the number of lines. */
+int fs_ui_build_udb_entry_confirm(fs_lang lang, const fs_ui_udb_entry *e, char *title, size_t tcap,
+                                  char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* "Remove <name> from the list?": says the app itself stays installed. Returns the line count. */
+int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size_t tcap,
+                               char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* "Install N missing apps?": the first names, then "and N more". Returns the line count. */
+#define FS_UI_ALL_CIA 1u    /* the app installs a CIA: its own confirmation (title ID, version, integrity) comes first */
+#define FS_UI_ALL_EXTRAS 2u /* the app has extra files */
+int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, const unsigned char *flags, size_t n, char *title, size_t tcap,
+                                    char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* Why "Install everything missing" stopped before the last app. */
+typedef enum {
+    FS_ALL_STOP_NONE = 0,
+    FS_ALL_STOP_CANCELLED, /* HOME / closing */
+    FS_ALL_STOP_NETWORK,
+    FS_ALL_STOP_RATE,
+    FS_ALL_STOP_SD,
+    FS_ALL_STOP_MEMORY,
+    FS_ALL_STOP_BATTERY,
+} fs_all_stop;
+
+/* "N of M installed; failed: A, B; 2 skipped; stopped at X: reason." (a part only when it applies; `stopped_at` NULL is
+ * not shown). The text is cut to `cap`, never overrun. */
+void fs_ui_build_install_all_result(fs_lang lang, unsigned installed, unsigned total, const char *const *failed, unsigned nfailed,
+                                    unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap);
 
 #endif

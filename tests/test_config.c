@@ -373,6 +373,75 @@ static const char *anemone_plus(const char *lines)
 }
 
 /* The same rules, asked of one app at install time (after apps.ini has loaded). */
+static void check_browser(const char *in, bool on, const char *expected)
+{
+    char out[512];
+    size_t need = fs_config_set_browser(in, strlen(in), on, out, sizeof(out));
+    CHECK_EQ_INT((int)need, (int)strlen(expected));
+    CHECK_EQ_STR(out, expected);
+}
+
+static void test_browser_switch(void)
+{
+    /* parsed: off by default, on or off from [apps] */
+    fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse("", &cfg, &err));
+    CHECK(!cfg.universal_db_browser);
+    CHECK(parse("[apps]\nuniversal_db_browser = true\n", &cfg, &err));
+    CHECK(cfg.universal_db_browser);
+    CHECK(parse("[apps]\nuniversal_db_browser = false\n", &cfg, &err));
+    CHECK(!cfg.universal_db_browser);
+    expect_error("[apps]\nuniversal_db_browser = yes\n", 2, "universal_db_browser");
+    expect_error("[apps]\nuniversal_db_browser = true\nuniversal_db_browser = false\n", 3, "twice");
+    expect_error("[apps]\nbrowser = true\n", 2, "unknown key");
+    expect_error("[apps]\n[apps]\n", 2, "twice");
+    expect_error("universal_db_browser = true\n", 1, "before any");
+    /* the key belongs to [apps] only */
+    expect_error("[general]\nuniversal_db_browser = true\n", 2, "unknown key");
+
+    /* an existing line: only the value changes */
+    check_browser("[apps]\nuniversal_db_browser = false ; c\n", true, "[apps]\nuniversal_db_browser = true ; c\n");
+    check_browser("# mine\n[general]\ndry_run = true\n\n[apps]\n  universal_db_browser=true\n[luma]\nenabled = false\n", false,
+                  "# mine\n[general]\ndry_run = true\n\n[apps]\n  universal_db_browser=false\n[luma]\nenabled = false\n");
+    check_browser("[apps]\nuniversal_db_browser =\n", true, "[apps]\nuniversal_db_browser = true\n");
+    check_browser("[apps]\r\nuniversal_db_browser = false\r\n", true, "[apps]\r\nuniversal_db_browser = true\r\n");
+    /* a missing key goes right after [apps] */
+    check_browser("[apps]\n; nothing yet\n[luma]\n", true, "[apps]\nuniversal_db_browser = true\n; nothing yet\n[luma]\n");
+    check_browser("[apps]", true, "[apps]\nuniversal_db_browser = true\n");
+    /* a missing [apps] goes at the end, with every line kept */
+    check_browser("[general]\nlanguage = es ; x\n", true, "[general]\nlanguage = es ; x\n\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("[general]\nlanguage = es", true, "[general]\nlanguage = es\n\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("", true, "[apps]\nuniversal_db_browser = true\n");
+    /* the key in another section is not the setting */
+    check_browser("[luma]\nuniversal_db_browser = true\n", false, "[luma]\nuniversal_db_browser = true\n\n[apps]\nuniversal_db_browser = false\n");
+    /* the first [apps] line wins when there are two keys: the parser refuses the file anyway */
+    check_browser("[apps]\nuniversal_db_browser = true\nuniversal_db_browser = true\n", false,
+                  "[apps]\nuniversal_db_browser = false\nuniversal_db_browser = true\n");
+
+    /* language and switch both survive each other, and the result parses */
+    char buf[2048], a[2200], b[2300];
+    size_t n = fs_config_default_text(buf, sizeof(buf));
+    size_t na = fs_config_set_browser(buf, n, true, a, sizeof(a));
+    CHECK(na < sizeof(a));
+    size_t nb = fs_config_set_language(a, na, FS_LANG_ES, b, sizeof(b));
+    CHECK(parse(b, &cfg, &err));
+    CHECK_EQ_INT(nb, strlen(b));
+    CHECK(cfg.universal_db_browser);
+    CHECK_EQ_INT(cfg.language, FS_LANG_ES);
+    CHECK(strstr(b, "universal_db_browser = true ; true: search Universal-DB from the Apps page (Y)\n") != NULL);
+    /* the default text has the switch, off */
+    CHECK(parse(buf, &cfg, &err));
+    CHECK(!cfg.universal_db_browser);
+    CHECK(strstr(buf, "[apps]\nuniversal_db_browser = false") != NULL);
+
+    /* too small, or no buffer: the needed size is still returned */
+    CHECK_EQ_INT((int)fs_config_set_browser("", 0, true, NULL, 0), 35);
+    char tiny[8];
+    CHECK_EQ_INT((int)fs_config_set_browser("", 0, true, tiny, sizeof(tiny)), 35);
+    CHECK_EQ_STR(tiny, "[apps]\n");
+}
+
 static void test_app_destination_recheck(void)
 {
     static fs_config_t cfg;
@@ -551,9 +620,10 @@ static void test_apps(void)
     }
     CHECK(parse_apps(many, &cfg, &err));
     CHECK_EQ_INT(cfg.napps, FS_APPS_MAX);
-    CHECK_EQ_STR(cfg.apps[FS_APPS_MAX - 1].path, "sdmc:/3ds/A15.3dsx");
+    CHECK_EQ_INT(FS_APPS_MAX, 64);
+    CHECK_EQ_STR(cfg.apps[FS_APPS_MAX - 1].path, "sdmc:/3ds/A63.3dsx");
     snprintf(many + n, sizeof(many) - n, "[Extra]\n");
-    expect_apps_error(many, 2 * FS_APPS_MAX + 1, "16");
+    expect_apps_error(many, 2 * FS_APPS_MAX + 1, "64");
 }
 
 static void test_app_errors(void)
@@ -688,6 +758,49 @@ static void test_apps_example(void)
     free(text);
 }
 
+static void check_language(const char *in, fs_lang lang, const char *expected)
+{
+    char out[512];
+    size_t need = fs_config_set_language(in, strlen(in), lang, out, sizeof(out));
+    CHECK_EQ_INT((int)need, (int)strlen(expected));
+    CHECK_EQ_STR(out, expected);
+}
+
+static void test_rewriter_bom_eol_sections(void)
+{
+    /* \v and \f are not blanks to the parser: a header followed by one is no header */
+    {
+        fs_config_t *c = malloc(sizeof(*c));
+        fs_config_error_t e;
+        CHECK(!fs_config_parse("[apps]\v\n", 8, FS_LANG_EN, c, &e));
+        CHECK(!fs_config_parse("[apps]\f\n", 8, FS_LANG_EN, c, &e));
+        CHECK(!fs_config_parse("\f[apps]\n", 8, FS_LANG_EN, c, &e));
+        free(c);
+    }
+    /* a BOM before the first header: the header is still found on line 1 */
+    check_browser("\xEF\xBB\xBF[apps]\nuniversal_db_browser = false\n", true, "\xEF\xBB\xBF[apps]\nuniversal_db_browser = true\n");
+    check_browser("\xEF\xBB\xBF[apps]\n", true, "\xEF\xBB\xBF[apps]\nuniversal_db_browser = true\n");
+    check_language("\xEF\xBB\xBF[general]\ndry_run = true\n", FS_LANG_ES, "\xEF\xBB\xBF[general]\nlanguage = es\ndry_run = true\n");
+    check_language("\xEF\xBB\xBF[general]\nlanguage = en\n", FS_LANG_ES, "\xEF\xBB\xBF[general]\nlanguage = es\n");
+    /* no [general] at all: the new one goes after the BOM, not before it */
+    check_language("\xEF\xBB\xBF; mine\n[luma]\n", FS_LANG_ES, "\xEF\xBB\xBF[general]\nlanguage = es\n\n; mine\n[luma]\n");
+    /* CRLF: everything the rewriter adds ends in CRLF */
+    check_browser("[general]\r\ndry_run = false\r\n", true, "[general]\r\ndry_run = false\r\n\r\n[apps]\r\nuniversal_db_browser = true\r\n");
+    check_browser("[general]\r\ndry_run = false", true, "[general]\r\ndry_run = false\r\n\r\n[apps]\r\nuniversal_db_browser = true\r\n");
+    check_browser("[general]\r\n\r\n", true, "[general]\r\n\r\n[apps]\r\nuniversal_db_browser = true\r\n");
+    check_browser("[apps]\r\n[luma]\r\n", true, "[apps]\r\nuniversal_db_browser = true\r\n[luma]\r\n");
+    check_language("[luma]\r\nenabled = true\r\n", FS_LANG_ES, "[general]\r\nlanguage = es\r\n\r\n[luma]\r\nenabled = true\r\n");
+    /* LF without a final newline */
+    check_browser("[luma]\nenabled = true", true, "[luma]\nenabled = true\n\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("[apps]", true, "[apps]\nuniversal_db_browser = true\n");
+    /* "[apps]" in a comment is not a section; the same key in another section is not the one */
+    check_browser("; [apps]\nuniversal_db_browser = false\n[luma]\n", true,
+                  "; [apps]\nuniversal_db_browser = false\n[luma]\n\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("[luma]\nuniversal_db_browser = false\n[apps]\n", true, "[luma]\nuniversal_db_browser = false\n[apps]\nuniversal_db_browser = true\n");
+    check_browser("[luma]\nuniversal_db_browser = false\n[apps]\nuniversal_db_browser = false\n", true,
+                  "[luma]\nuniversal_db_browser = false\n[apps]\nuniversal_db_browser = true\n");
+}
+
 int main(void)
 {
     test_defaults();
@@ -701,6 +814,7 @@ int main(void)
     test_messages_follow_language();
     test_peek_language();
     test_set_language();
+    test_browser_switch();
     test_failure_leaves_nothing_enabled();
     test_apps();
     test_app_sources();
@@ -710,5 +824,6 @@ int main(void)
     test_app_destination_conflicts();
     test_app_messages();
     test_apps_example();
+    test_rewriter_bom_eol_sections();
     return CHECK_DONE();
 }

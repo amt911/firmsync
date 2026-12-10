@@ -371,6 +371,28 @@ static void test_combine(void)
     CHECK(fs_app_part_offered(part(true, FS_APP_UPDATE), part(true, FS_APP_NOT_INSTALLED)));
 }
 
+static void test_missing(void)
+{
+    const fs_app_status st[6] = {FS_APP_NOT_INSTALLED, FS_APP_UP_TO_DATE, FS_APP_NOT_INSTALLED, FS_APP_UPDATE, FS_APP_NOT_INSTALLED,
+                                 FS_APP_NOT_INSTALLED};
+    const bool ok[6] = {true, true, true, true, false /* failed check */, true};
+    size_t out[6];
+    /* file order, only Not installed ones that were checked */
+    CHECK_EQ_INT(fs_apps_missing(st, ok, 6, out, 6), 3);
+    CHECK_EQ_INT(out[0], 0);
+    CHECK_EQ_INT(out[1], 2);
+    CHECK_EQ_INT(out[2], 5);
+    /* the count goes on past the room given */
+    size_t two[2];
+    CHECK_EQ_INT(fs_apps_missing(st, ok, 6, two, 2), 3);
+    CHECK_EQ_INT(two[1], 2);
+    CHECK_EQ_INT(fs_apps_missing(st, ok, 6, NULL, 0), 3);
+    /* nothing, or nothing eligible */
+    const bool none[6] = {false, false, false, false, false, false};
+    CHECK_EQ_INT(fs_apps_missing(st, none, 6, out, 6), 0);
+    CHECK_EQ_INT(fs_apps_missing(st, ok, 0, out, 6), 0);
+}
+
 int main(void)
 {
     test_not_installed();
@@ -382,5 +404,6 @@ int main(void)
     test_cia_status();
     test_combine();
     test_updated();
+    test_missing();
     return CHECK_DONE();
 }

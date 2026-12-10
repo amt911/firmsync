@@ -76,6 +76,11 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Azahar: an app with extras installed (`extras: 2 written`), updated (`1 written, 1 kept as .new`; the edited file kept its SHA-256) and dry-run (nothing written) as in `docs/TESTING.md` § extras. *(verified: autorun builds on the emulated SD, 2026-12-10)*
 - Under `gm9/` an extra never replaces a different file: it goes to `<file>.new` even on install; a file GodMode9's release tracks in `state.json` is refused. Extras names: ASCII only, no `~` + digit, no leading space; at most 4 MiB per file; peak memory about 8 MiB per extra (`docs/FINDINGS.md`).
 
+## Universal-DB browser
+
+- `data/full.json` has 473 entries (2026-12-10), 2.3 MB raw; `anemone3ds` and `checkpoint` each have a `.3dsx` and a `.cia` under `downloads`; `ftpd` has four files (two `.3dsx`, two `.cia`): the "ambiguous" case. *(verified: parsed it, 2026-12-10)*
+- Search over title, author and slug, 3DS entries with a `.3dsx` or `.cia`; the list is ordered title-prefix matches first, then by title, at most 50 plus an "N more" count. *(verified: `tests/test_udb_search.c`, and Azahar with real network, `docs/TESTING.md` § Universal-DB)*
+
 ## Commands that work here
 
 - `tools/dkp.sh make` / `tools/dkp.sh make cia` — `.3dsx` (122 KB) and `.cia` (header size `0x2020`)

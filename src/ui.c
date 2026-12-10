@@ -272,12 +272,15 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool select
     u32 pbg, pfg;
     rrect_outline(8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, selected ? C_OK : C_CARD_LINE, selected ? 2 : 1);
     status_colors(r->status, &pbg, &pfg);
-    float tw = text_width(ui, r->status_text, 9) + 0.6f;
-    if (tw > 150)
-        tw = 150;
-    rrect(382 - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
-    text(ui, r->status_text, 382 - 7, y + 13, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
-    text(ui, r->name, 20, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - (tw + 14));
+    float tw = 0;
+    if (r->status_text[0] != '\0') { /* a row without a pill (Universal-DB results) has none */
+        tw = text_width(ui, r->status_text, 9) + 0.6f;
+        if (tw > 150)
+            tw = 150;
+        rrect(382 - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
+        text(ui, r->status_text, 382 - 7, y + 13, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
+    }
+    text(ui, r->name, 20, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - (tw > 0 ? tw + 14 : 0));
     text(ui, r->versions, 20, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 260);
     text(ui, r->source, 380, y + 27, 8, C_MUTED, ALIGN_RIGHT, false, 100); /* where its releases come from */
 }
@@ -312,7 +315,7 @@ static void draw_top(fs_ui *ui, const fs_ui_model *m)
         draw_top_apps(ui, m);
     else
         draw_top_main(ui, m);
-#if defined(FIRMSYNC_AUTORUN) || defined(FIRMSYNC_FAKE_AM_REFUSAL)
+#if defined(FIRMSYNC_AUTORUN) || defined(FIRMSYNC_FAKE_AM_REFUSAL) || defined(FIRMSYNC_TEST_QUERY)
     /* A build made for emulator tests (no confirmation, or a faked AM refusal) must never pass for a real one. */
     rrect(190, 5, 112, 18, 9, C_ERR);
     text(ui, "TEST BUILD", 246, 14, 11, C_HEADER, ALIGN_CENTER, true, 100);
@@ -377,13 +380,20 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             text(ui, fs_ui_text(m->lang, t == 0 ? FS_STR_TAB_FIRMWARE : FS_STR_TAB_APPS), (float)r.x + r.w / 2.0f,
                  (float)r.y + r.h / 2.0f, 11, active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)r.w - 8);
         }
-        text(ui, fs_ui_text(m->lang, FS_STR_APPS_HINT), 308, 16, 8, C_MUTED, ALIGN_RIGHT, false, 90);
+        if (m->page == 1) { /* Universal-DB switch: a chip you can touch */
+            fs_ui_rect c = fs_ui_browser_chip_rect();
+            if (m->browser_on)
+                rrect((float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_OK);
+            else
+                rrect_outline((float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_DISABLED, C_CARD_LINE, 1);
+            text(ui, fs_ui_text(m->lang, m->browser_on ? FS_STR_CHIP_UDB_ON : FS_STR_CHIP_UDB_OFF), (float)c.x + c.w / 2.0f,
+                 (float)c.y + c.h / 2.0f, 9, m->browser_on ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)c.w - 6);
+        } else {
+            text(ui, fs_ui_text(m->lang, FS_STR_APPS_HINT), 308, 16, 8, C_MUTED, ALIGN_RIGHT, false, 90);
+        }
     }
 
     for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
-        if (m->page == 1 && (i == FS_UI_ACT_SYNC_CTRNAND || i == FS_UI_ACT_UPDATE_GM9)) {
-            continue; /* the Apps page has no use for the firmware buttons: the slots stay empty */
-        }
         fs_ui_rect r = fs_ui_action_rect(i);
         bool on = m->action_enabled[i] && !busy;
         u32 accent = ACTIONS[i].color;
@@ -395,11 +405,19 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
         if (m->page == 1 && i == FS_UI_ACT_UPDATE_LUMA) { /* X installs or updates the selected app */
             l1 = m->install_line1;
             l2 = m->install_line2;
+        } else if (m->page == 1 && i == FS_UI_ACT_SYNC_CTRNAND) { /* Y searches Universal-DB (when the switch is on) */
+            l1 = fs_ui_text(m->lang, FS_STR_BTN_SEARCH_1);
+            l2 = fs_ui_text(m->lang, FS_STR_BTN_SEARCH_2);
+        } else if (m->page == 1 && i == FS_UI_ACT_UPDATE_GM9) { /* L installs every app that is missing */
+            l1 = fs_ui_text(m->lang, FS_STR_BTN_ALL_1);
+            l2 = fs_ui_text(m->lang, FS_STR_BTN_ALL_2);
         }
         text(ui, l1, (float)r.x + 44, (float)r.y + 28, 12, on ? C_TEXT : C_MUTED, ALIGN_LEFT, true, 97);
         text(ui, l2, (float)r.x + 44, (float)r.y + 45, 10, on ? C_TEXT : C_MUTED, ALIGN_LEFT, false, 97);
     }
 
+    if (m->message[0] == '\0' && m->page == 1 && !busy && m->napps > 0)
+        text(ui, fs_ui_text(m->lang, FS_STR_APPS_HINT_REMOVE), 12, 195, 9, C_MUTED, ALIGN_LEFT, false, 296);
     if (m->message[0] != '\0')
         text(ui, m->message, 12, 195, 10, m->message_is_error ? C_ERR : C_TEXT, ALIGN_LEFT, false, 296);
     draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_BAR_LOG), fs_ui_text(m->lang, FS_STR_BAR_EXIT));
@@ -495,6 +513,11 @@ void fs_ui_draw(fs_ui *ui, const fs_ui_model *m)
 
 fs_ui_action fs_ui_poll(const fs_ui_model *m, uint32_t keys_down, bool touched, int touch_x, int touch_y)
 {
+    if (m->page == 1) {
+        fs_ui_action extra = fs_ui_pick_apps_extra(m->progress_permille >= 0, keys_down, touched, touch_x, touch_y);
+        if (extra != FS_UI_ACT_NONE)
+            return extra;
+    }
     return fs_ui_pick_action(m->action_enabled, m->progress_permille >= 0, keys_down, touched, touch_x,
                              touch_y);
 }
@@ -592,6 +615,84 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
         draw_bottom_log(ui, m->lang, nlines, first);
         C3D_FrameEnd(0);
     }
+}
+
+/* ---- Universal-DB results list and keyboard ------------------------------------------------- */
+
+static void draw_bottom_list(fs_ui *ui, int lang, const char *title, const char *footer, int sel, int n)
+{
+    char buf[48];
+    text(ui, title, 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 296);
+    rrect(12, 36, 296, 120, 10, C_CARD);
+    text(ui, fs_ui_text(lang, FS_STR_LIST_HINT), 26, 62, 11, C_TEXT, ALIGN_LEFT, false, 270);
+    snprintf(buf, sizeof(buf), "%d / %d", n > 0 ? sel + 1 : 0, n);
+    text(ui, buf, 26, 86, 11, C_MUTED, ALIGN_LEFT, false, 270);
+    if (footer != NULL && footer[0] != '\0')
+        text(ui, footer, 26, 110, 10, C_MUTED, ALIGN_LEFT, false, 270);
+    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), NULL);
+}
+
+int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs_ui_app_row *rows, int n, const char *footer)
+{
+    int sel = 0, scroll = 0;
+    while (aptMainLoop()) {
+        hidScanInput();
+        u32 down = hidKeysDown(), rep = hidKeysDownRepeat();
+        if (down & KEY_B)
+            return -1;
+        if (n > 0 && (down & KEY_A))
+            return sel;
+        if (rep & KEY_DUP)
+            sel = fs_ui_select_move(sel, n, -1);
+        if (rep & KEY_DDOWN)
+            sel = fs_ui_select_move(sel, n, 1);
+        if (down & KEY_DLEFT)
+            sel = fs_ui_select_move(sel, n, -FS_UI_APPS_VISIBLE);
+        if (down & KEY_DRIGHT)
+            sel = fs_ui_select_move(sel, n, FS_UI_APPS_VISIBLE);
+        scroll = fs_ui_apps_scroll(sel, scroll, n);
+
+        frame_begin(ui);
+        scene(ui->top);
+        draw_header(ui, m);
+        for (int k = 0; k < FS_UI_APPS_VISIBLE && scroll + k < n; k++)
+            draw_app_row(ui, &rows[scroll + k], 36.0f + 38.0f * k, scroll + k == sel);
+        if (n > FS_UI_APPS_VISIBLE) {
+            float th = 188.0f * FS_UI_APPS_VISIBLE / (float)n;
+            float ty = 36.0f + (188.0f - th) * (float)scroll / (float)(n - FS_UI_APPS_VISIBLE);
+            rrect(394, 36, 3, 188, 1.5f, C_CARD_LINE);
+            rrect(394, ty, 3, th, 1.5f, C_OK);
+        }
+        scene(ui->bottom);
+        draw_bottom_list(ui, m->lang, title, footer, sel, n);
+        C3D_FrameEnd(0);
+    }
+    return -1;
+}
+
+bool fs_ui_text_input(fs_ui *ui, const char *hint, char *out, size_t cap)
+{
+    (void)ui;
+    if (cap == 0)
+        return false;
+    out[0] = '\0';
+#ifdef FIRMSYNC_TEST_QUERY
+    /* Emulator test build only (make cia refuses it): the keyboard applet cannot be driven under xvfb. */
+    (void)hint;
+    snprintf(out, cap, "%s", FIRMSYNC_TEST_QUERY);
+    return out[0] != '\0';
+#else
+    SwkbdState kb;
+    swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, 40);
+    swkbdSetHintText(&kb, hint);
+    swkbdSetValidation(&kb, SWKBD_NOTBLANK_NOTEMPTY, 0, 0);
+    char tmp[3 * 40 + 8] = "";
+    SwkbdButton b = swkbdInputText(&kb, tmp, sizeof(tmp));
+    if (b != SWKBD_BUTTON_RIGHT)
+        return false;
+    snprintf(out, cap, "%s", tmp);
+    return out[0] != '\0';
+#endif
 }
 
 /* ---- init / exit ---------------------------------------------------------------------------- */
