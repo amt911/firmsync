@@ -24,7 +24,7 @@ No hace:
 
 - No instala Luma3DS ni un CFW desde cero (necesitas ya un 3DS con Luma que arranque), ni toca la NAND de otro modo que no sea el
   `boot.firm` de Luma y el payload de GodMode9 de `/rw/luma/payloads/`.
-- No envía nada al arrancar (la red solo se usa cuando pulsas A) ni datos personales; solo consulta las APIs de las webs de las apps.
+- No envía nada al arrancar (la red solo se usa cuando tú lo pides) ni datos personales; solo consulta las APIs de las webs de las apps.
 - No hace copias de la NAND (eso lo hace GodMode9, ver Seguridad).
 - Cualquier escritura fuera de las rutas permitidas se rechaza, diga lo que diga la configuración.
 
