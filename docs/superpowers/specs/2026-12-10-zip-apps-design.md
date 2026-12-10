@@ -55,7 +55,7 @@ releases on 2026-12-10:
     | changed by the user, or there before FirmSync and different | write `<file>.new` and list it as a conflict |
 - **Confirmation:** one screen per app, before anything is written. It shows the CIA (title ID, version, SHA-256), the
   number of files, their destinations and hashes, and the conflicts.
-- **Dry run:** with `dry_run = true`, everything runs except the writes and the AM install. The log says what would happen.
+- **Dry run:** with `dry_run = true`, everything runs except the writes and the AM install. The log says what would happen. The several-files picker is the exception: it saves `apps.ini` even in a dry run, like the Universal-DB browser does, because dry run covers installs, not the user's explicit `apps.ini` edits.
 - **Status:**
   - The installed version comes from the CIA record, by title ID, when the zip has a CIA.
   - Otherwise it comes from the recorded tag, while the recorded files still have their hashes.

@@ -324,7 +324,7 @@ Mismas reglas de escritura (solo `sdmc:/`). Haz una copia de la SD antes.
 
 ### Apps — un CIA con sus archivos en un zip (consola real)
 
-Escribe la NAND (ticket) y la SD. Haz antes una copia de la SD. Prueba primero `dry_run = true`, después el real.
+Escribe la NAND (ticket) y la SD. **Antes: copia de seguridad de la NAND con GodMode9** (el CIA escribe su ticket en la NAND), copia de la SD y copia de `apps.ini`. Prueba primero `dry_run = true`, después el real.
 
 1. `apps.ini`:
    ```
@@ -347,6 +347,8 @@ Escribe la NAND (ticket) y la SD. Haz antes una copia de la SD. Prueba primero `
 - Me mandas: foto de cada pregunta y del mensaje final, `state.json`, `log.txt`, el SHA-256 de los archivos de la SD y del zip.
 
 ### Apps — varios archivos que coinciden: preguntar (consola real)
+
+Copia `apps.ini` antes de empezar. El selector **guarda `apps.ini` aunque `dry_run = true`**: es una edición tuya explícita (igual que el navegador de Universal-DB); el simulacro cubre las instalaciones, no esa edición.
 
 1. `apps.ini`: `[ftpd]` / `repo = mtheall/ftpd` / `format = cia` (la versión trae `ftpd.cia` y `ftpd-classic.cia`, con el mismo ID de título `000400000BEEF500`).
 2. **A**: la fila dice `Choose a file first: the release has several (press X on the app).` y no hay actualizaciones que instalar; **L** no la instala (el registro
