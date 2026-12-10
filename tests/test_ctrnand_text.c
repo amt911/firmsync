@@ -148,6 +148,124 @@ static void test_result(void)
     CHECK(strlen(tiny) < sizeof(tiny));
 }
 
+static void test_restore_outcomes(void)
+{
+    char out[400];
+    fs_cn_file_result r[2] = {
+        {FS_CN_LUMA, "/boot.firm", FS_CN_O_FAILED_RESTORED, "Could not put /boot.firm in place."},
+        {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_NOT_RUN, NULL},
+    };
+    fs_cn_build_result(FS_LANG_EN, r, 2, false, out, sizeof(out));
+    CHECK(strstr(out, "0 of 2 written") != NULL);
+    CHECK(strstr(out, "Failed: nand:/boot.firm") != NULL);
+    CHECK(strstr(out, "previous file was restored") != NULL);
+    CHECK(strstr(out, "RESTORE FAILED") == NULL);
+    CHECK(strstr(out, "Not attempted: nand:/rw/luma/payloads/GodMode9.firm") != NULL);
+    fs_cn_build_result(FS_LANG_ES, r, 2, false, out, sizeof(out));
+    CHECK(strstr(out, "se restauró el archivo anterior") != NULL);
+
+    /* the loud one: the .bak path and what to do */
+    r[0].outcome = FS_CN_O_FAILED_RESTORE_FAILED;
+    fs_cn_build_result(FS_LANG_EN, r, 2, false, out, sizeof(out));
+    CHECK(strstr(out, "RESTORE FAILED") != NULL);
+    CHECK(strstr(out, "nand:/boot.firm.bak") != NULL);
+    CHECK(strstr(out, "GodMode9") != NULL);
+    CHECK(strstr(out, "1:/boot.firm.bak") != NULL);
+    CHECK(strstr(out, "Could not put /boot.firm in place.") != NULL);
+    fs_cn_build_result(FS_LANG_ES, r, 2, false, out, sizeof(out));
+    CHECK(strstr(out, "NO SE PUDO RESTAURAR") != NULL);
+    CHECK(strstr(out, "1:/boot.firm.bak") != NULL);
+    CHECK(strstr(out, "renombra") != NULL);
+    /* GodMode9 payload: its own .bak */
+    fs_cn_file_result g = {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_FAILED_RESTORE_FAILED, "x"};
+    fs_cn_build_result(FS_LANG_EN, &g, 1, false, out, sizeof(out));
+    CHECK(strstr(out, "1:/rw/luma/payloads/GodMode9.firm.bak") != NULL);
+    /* the log line is just as loud */
+    fs_cn_build_log_line(FS_LANG_EN, &g, out, sizeof(out));
+    CHECK(strstr(out, "RESTORE FAILED") != NULL && strstr(out, "nand:/rw/luma/payloads/GodMode9.firm.bak") != NULL);
+    fs_cn_build_log_line(FS_LANG_ES, &g, out, sizeof(out));
+    CHECK(strstr(out, "NO SE PUDO RESTAURAR") != NULL);
+    r[0].outcome = FS_CN_O_FAILED_RESTORED;
+    fs_cn_build_log_line(FS_LANG_EN, &r[0], out, sizeof(out));
+    CHECK(strstr(out, "FAILED") != NULL && strstr(out, "restored") != NULL && strstr(out, "RESTORE FAILED") == NULL);
+    fs_cn_build_log_line(FS_LANG_ES, &r[0], out, sizeof(out));
+    CHECK(strstr(out, "restaur") != NULL);
+    /* neither is counted as written */
+    fs_cn_build_result(FS_LANG_EN, &r[0], 1, false, out, sizeof(out));
+    CHECK(strstr(out, "0 of 1 written") != NULL);
+}
+
+static fs_cn_input force_input(void)
+{
+    fs_cn_input in;
+    memset(&in, 0, sizeof(in));
+    in.comp = FS_CN_LUMA;
+    in.sd.version = (fs_version_t){13, 5, 0, 2};
+    in.sd.version_known = true;
+    in.running = (fs_version_t){13, 4, 0, 2};
+    in.running_valid = true;
+    return in;
+}
+
+static void test_force_confirm(void)
+{
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    fs_cn_input in = force_input();
+    int n = fs_cn_build_force_confirm(FS_LANG_EN, &in, FS_CN_FORCE_RUNNING_OLDER, title, sizeof(title), lines);
+    CHECK(n > 0 && n <= FS_UI_CONFIRM_MAX_LINES);
+    CHECK(strstr(title, "Force") != NULL);
+    CHECK(any_line_has(lines, n, "Reboot and check"));
+    CHECK(any_line_has(lines, n, "boots"));
+    CHECK(!any_line_has(lines, n, ".i_am_fine")); /* only the bits that are set */
+    for (int i = 0; i < n; i++) {
+        CHECK(strlen(lines[i]) < FS_UI_CONFIRM_LINE_MAX);
+    }
+
+    /* every set bit shows, whichever the combination: the legal ones are one of older/newer/unknown, plus the opt-out */
+    static const unsigned masks[] = {
+        FS_CN_FORCE_RUNNING_OLDER, FS_CN_FORCE_RUNNING_NEWER, FS_CN_FORCE_VERSION_UNKNOWN, FS_CN_FORCE_OPTOUT,
+        FS_CN_FORCE_RUNNING_OLDER | FS_CN_FORCE_OPTOUT, FS_CN_FORCE_RUNNING_NEWER | FS_CN_FORCE_OPTOUT,
+        FS_CN_FORCE_VERSION_UNKNOWN | FS_CN_FORCE_OPTOUT,
+    };
+    for (size_t m = 0; m < sizeof(masks) / sizeof(masks[0]); m++) {
+        for (int lang = 0; lang < 2; lang++) {
+            in = force_input();
+            if (masks[m] & FS_CN_FORCE_RUNNING_NEWER) {
+                in.running = (fs_version_t){13, 6, 0, 2};
+            }
+            n = fs_cn_build_force_confirm((fs_lang)lang, &in, masks[m], title, sizeof(title), lines);
+            if (n <= 0 || n > FS_UI_CONFIRM_MAX_LINES) {
+                fprintf(stderr, "mask %u lang %d: %d lines\n", masks[m], lang, n);
+            }
+            CHECK(n > 0 && n <= FS_UI_CONFIRM_MAX_LINES);
+            for (unsigned bit = 1; bit <= FS_CN_FORCE_OPTOUT * 4; bit <<= 1) {
+                char msg[300];
+                fs_cn_force_message(bit, &in.sd.version, &in.running, (fs_lang)lang, msg, sizeof(msg));
+                /* a distinctive word of the message: its first four words must be on the screen, in order, when the bit is set */
+                char probe[40];
+                snprintf(probe, sizeof(probe), "%.12s", msg);
+                CHECK_EQ_INT(any_line_has(lines, n, probe), (masks[m] & bit) != 0);
+            }
+        }
+    }
+    /* the newer message names both versions */
+    in = force_input();
+    in.running = (fs_version_t){13, 3, 2, 3};
+    n = fs_cn_build_force_confirm(FS_LANG_EN, &in, FS_CN_FORCE_RUNNING_NEWER, title, sizeof(title), lines);
+    CHECK(any_line_has(lines, n, "v13.5") && any_line_has(lines, n, "v13.3.2"));
+    /* an empty mask, or a bit that does not exist, has nothing to force: refused (-1), never a blank confirmation */
+    CHECK_EQ_INT(fs_cn_build_force_confirm(FS_LANG_EN, &in, 0, title, sizeof(title), lines), -1);
+    CHECK_EQ_INT(fs_cn_build_force_confirm(FS_LANG_EN, &in, 16, title, sizeof(title), lines), -1);
+    /* all four at once cannot be shown: -1, so the caller stops instead of dropping a reason */
+    CHECK_EQ_INT(fs_cn_build_force_confirm(FS_LANG_EN, &in, FS_CN_FORCE_ALL, title, sizeof(title), lines), -1);
+    CHECK_EQ_INT(fs_cn_build_force_confirm(FS_LANG_ES, &in, FS_CN_FORCE_ALL, title, sizeof(title), lines), -1);
+    /* the Spanish title differs */
+    char t2[64];
+    fs_cn_build_force_confirm(FS_LANG_EN, &in, FS_CN_FORCE_OPTOUT, title, sizeof(title), lines);
+    fs_cn_build_force_confirm(FS_LANG_ES, &in, FS_CN_FORCE_OPTOUT, t2, sizeof(t2), lines);
+    CHECK(strcmp(title, t2) != 0);
+}
+
 static void test_log_line(void)
 {
     char out[300];
@@ -170,6 +288,8 @@ int main(void)
 {
     test_confirm();
     test_result();
+    test_restore_outcomes();
+    test_force_confirm();
     test_log_line();
     return CHECK_DONE();
 }

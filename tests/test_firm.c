@@ -304,6 +304,22 @@ static void test_mutation_gaps(void)
     expect(n, FS_FIRM_ERR_SECTION_HASH, 2, "bad section after an empty one");
 }
 
+static void test_find_marker(void)
+{
+    const uint8_t a[] = "xx Luma3DS v13.5 configuration";
+    const uint8_t b[] = "Luma3DS vNEXT";        /* the marker is there, the version does not parse */
+    const uint8_t c[] = "Luma3DS ";            /* only a part of it */
+    CHECK(fs_find_marker(a, sizeof(a) - 1, "Luma3DS v"));
+    CHECK(fs_find_marker(b, sizeof(b) - 1, "Luma3DS v"));
+    CHECK(!fs_find_marker(c, sizeof(c) - 1, "Luma3DS v"));
+    CHECK(!fs_find_marker(a, sizeof(a) - 1, "GodMode9 v"));
+    CHECK(!fs_find_marker(a, 10, "Luma3DS v")); /* cut in the middle of the marker */
+    CHECK(fs_find_marker(a, 12, "Luma3DS v"));
+    CHECK(!fs_find_marker(NULL, 10, "Luma3DS v"));
+    CHECK(!fs_find_marker(a, sizeof(a) - 1, ""));
+    CHECK(!fs_find_marker(a, 0, "Luma3DS v"));
+}
+
 int main(void)
 {
     buf = malloc(CAP);
@@ -320,6 +336,7 @@ int main(void)
     test_no_sections_and_entrypoints();
     test_messages();
     test_find_version();
+    test_find_marker();
     test_mutation_gaps();
     free(buf);
     return CHECK_DONE();

@@ -35,7 +35,9 @@ typedef enum {
     FS_CN_O_NOT_RUN = 0, /* the run stopped before it */
     FS_CN_O_WRITTEN,
     FS_CN_O_DRY_OK,      /* dry run: the temporary file was written, verified and deleted */
-    FS_CN_O_FAILED,
+    FS_CN_O_FAILED,                /* failed before anything was replaced (nothing to restore) */
+    FS_CN_O_FAILED_RESTORED,       /* failed after the backup: the previous file was put back */
+    FS_CN_O_FAILED_RESTORE_FAILED, /* failed after the backup AND the previous file could not be put back: <dest>.bak holds it */
 } fs_cn_outcome;
 
 typedef struct {
@@ -44,6 +46,12 @@ typedef struct {
     fs_cn_outcome outcome;
     const char *detail;  /* the reason of a failure (may be NULL) */
 } fs_cn_file_result;
+
+/* The second confirmation of a forced sync: one block per set bit of `mask` (fs_cn_force_message, wrapped), nothing dropped.
+ * Returns the number of lines, or -1 when they would not all fit in FS_UI_CONFIRM_MAX_LINES: the caller then must not
+ * go on (a reason the user did not see is never forced). `in` gives comp and the two versions. */
+int fs_cn_build_force_confirm(fs_lang lang, const fs_cn_input *in, unsigned mask, char *title, size_t tcap,
+                              char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
 /* One sentence for the screen: "N of M written", and when a file failed its name and reason and what was not attempted.
  * Dry run says nothing was replaced. */

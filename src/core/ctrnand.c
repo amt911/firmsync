@@ -23,6 +23,29 @@ fs_path_result fs_cn_dest_check(fs_cn_comp comp, const char *path)
     return FS_PATH_OK;
 }
 
+bool fs_cn_parent_dir(fs_cn_comp comp, const char *path, char *out, size_t n)
+{
+    if (fs_cn_dest_check(comp, path) != FS_PATH_OK) {
+        return false;
+    }
+    const char *slash = strrchr(path, '/');
+    size_t len = (size_t)(slash - path);
+    if (len == 0 || len >= n) { /* "/boot.firm": the root needs no directory */
+        return false;
+    }
+    memcpy(out, path, len);
+    out[len] = '\0';
+    return true;
+}
+
+fs_cn_read fs_cn_read_class(bool open_ok, uint32_t open_result, bool hashed_ok)
+{
+    if (open_ok) {
+        return hashed_ok ? FS_CN_READ_OK : FS_CN_READ_FAILED;
+    }
+    return open_result == FS_CN_RESULT_NOT_FOUND ? FS_CN_READ_ABSENT : FS_CN_READ_FAILED;
+}
+
 bool fs_cn_sibling(fs_cn_comp comp, const char *path, fs_cn_sibling_kind kind, char *out, size_t n)
 {
     const char *suffix = kind == FS_CN_TMP ? ".tmp" : kind == FS_CN_BAK ? ".bak" : ".bak.old";
@@ -80,14 +103,21 @@ static bool battery_percent_valid(int p)
     return p >= 0 && p <= 100;
 }
 
+/* Lower bound of PTM's level: 5 = 61-100 %, 4 = 31-60 %, 3 = 11-30 %, 2 = 6-10 %, 1 = 1-5 %, 0 = empty. */
+static int band_floor(int band)
+{
+    static const int floors[6] = {0, 1, 6, 11, 31, 61};
+    return floors[band];
+}
+
 fs_cn_reason fs_cn_battery_check(const fs_cn_battery *b, int min_percent)
 {
     bool charger = b->charging_known && b->charger;
     if (battery_percent_valid(b->percent)) {
         return (b->percent >= min_percent || charger) ? FS_CN_R_NONE : FS_CN_R_BATTERY_LOW;
     }
-    if (b->band >= 0 && b->band <= 5) { /* the MCU read failed: PTM's band, conservatively >= 4 (31 % and up) */
-        return (b->band >= 4 || charger) ? FS_CN_R_NONE : FS_CN_R_BATTERY_LOW;
+    if (b->band >= 0 && b->band <= 5) { /* the MCU read failed: PTM's band, only when even its lowest value is enough */
+        return ((b->band >= 4 && band_floor(b->band) >= min_percent) || charger) ? FS_CN_R_NONE : FS_CN_R_BATTERY_LOW;
     }
     return FS_CN_R_BATTERY_UNKNOWN;
 }
@@ -105,6 +135,9 @@ fs_cn_decision fs_cn_decide(const fs_cn_input *in)
         d.reason = (why);  \
         return d;          \
     } while (0)
+    if (fs_cn_dest_check(in->comp, in->dest) != FS_PATH_OK) {
+        REFUSE(FS_CN_R_BAD_DEST);
+    }
     if (!in->sync_enabled) {
         REFUSE(FS_CN_R_DISABLED);
     }
@@ -134,6 +167,9 @@ fs_cn_decision fs_cn_decide(const fs_cn_input *in)
     if (!in->free_known) {
         REFUSE(FS_CN_R_SPACE_UNKNOWN);
     }
+    /* .tmp (the SD size) + the file being replaced, which becomes the .bak (its size) + a margin. A .bak and a .bak.old left by
+     * earlier runs are not counted: the planner frees one of them only after the new file is in place, but if the room is
+     * short the failure comes at the .tmp write, before anything is replaced, and is undone by deleting the .tmp. */
     uint64_t need = sat_add(in->sd.size, in->ctr.read == FS_CN_READ_OK ? in->ctr.size : 0);
     need = sat_add(need, FS_CN_SPACE_MARGIN); /* .tmp + .bak + margin */
     if (need == UINT64_MAX || in->free_bytes < need) { /* a saturated sum can never be met */
@@ -141,8 +177,16 @@ fs_cn_decision fs_cn_decide(const fs_cn_input *in)
     }
 #undef REFUSE
     if (in->comp == FS_CN_LUMA) {
-        if (fs_version_compare(&in->running, &in->sd.version) < 0) {
-            d.force_mask |= FS_CN_FORCE_RUNNING_OLDER;
+        if (!in->sd.version_known || !in->running_valid) {
+            d.force_mask |= FS_CN_FORCE_VERSION_UNKNOWN; /* nothing to compare: never a plain offer */
+        } else {
+            /* Only the Luma that is running has booted: the SD file must be that very version. */
+            int cmp = fs_version_compare(&in->running, &in->sd.version);
+            if (cmp < 0) {
+                d.force_mask |= FS_CN_FORCE_RUNNING_OLDER;
+            } else if (cmp > 0) {
+                d.force_mask |= FS_CN_FORCE_RUNNING_NEWER;
+            }
         }
         if (in->optout) {
             d.force_mask |= FS_CN_FORCE_OPTOUT;
@@ -157,6 +201,9 @@ fs_cn_recheck_result fs_cn_recheck(const fs_cn_input *planned, const fs_cn_input
     fs_cn_decision dp = fs_cn_decide(planned);
     if (dp.action != FS_CN_OFFER && dp.action != FS_CN_NEEDS_FORCE) {
         return FS_CN_RECHECK_NOT_ALLOWED;
+    }
+    if (planned->comp != now->comp || strcmp(planned->dest, now->dest) != 0) {
+        return FS_CN_RECHECK_DEST_CHANGED;
     }
     if (planned->sd.present != now->sd.present || memcmp(planned->sd.hash, now->sd.hash, FS_SHA256_SIZE) != 0 ||
         planned->sd.size != now->sd.size) {
@@ -187,6 +234,9 @@ const char *fs_cn_reason_message(fs_cn_reason r, fs_cn_comp comp, fs_lang lang)
     switch (r) {
     case FS_CN_R_NONE:
         return "";
+    case FS_CN_R_BAD_DEST:
+        return FS_TR(lang, "The CTRNAND destination is not allowed (only /boot.firm and files inside /rw/luma/).",
+                     "El destino en CTRNAND no está permitido (solo /boot.firm y archivos dentro de /rw/luma/).");
     case FS_CN_R_DISABLED:
         return luma ? FS_TR(lang, "Luma3DS CTRNAND sync is turned off (ctrnand_sync = false).",
                             "La sincronización de Luma3DS con CTRNAND está desactivada (ctrnand_sync = false).")
@@ -227,18 +277,46 @@ const char *fs_cn_reason_message(fs_cn_reason r, fs_cn_comp comp, fs_lang lang)
     return "?";
 }
 
-const char *fs_cn_force_message(unsigned bit, fs_lang lang)
+const char *fs_cn_force_message(unsigned bit, const fs_version_t *sd, const fs_version_t *running, fs_lang lang, char *buf, size_t n)
 {
+    char a[24] = "?", b[24] = "?";
+    if (n == 0) {
+        return buf;
+    }
+    if (sd != NULL) {
+        fs_version_format(sd, a, sizeof(a));
+    }
+    if (running != NULL) {
+        fs_version_format(running, b, sizeof(b));
+    }
     switch (bit) {
     case FS_CN_FORCE_RUNNING_OLDER:
-        return FS_TR(lang,
-                     "Reboot and check that the new Luma boots before copying it to CTRNAND (Luma 12 and later copies itself on that boot).",
-                     "Reinicia y comprueba que el nuevo Luma arranca antes de copiarlo a CTRNAND (Luma 12 o posterior se copia solo en ese arranque).");
+        snprintf(buf, n, "%s",
+                 FS_TR(lang,
+                       "Reboot and check that the new Luma boots before copying it to CTRNAND (Luma 12 and later copies itself on that boot).",
+                       "Reinicia y comprueba que el nuevo Luma arranca antes de copiarlo a CTRNAND (Luma 12 o posterior se copia solo en ese arranque)."));
+        break;
+    case FS_CN_FORCE_RUNNING_NEWER:
+        snprintf(buf, n,
+                 FS_TR(lang, "The SD Luma (%s) is not the one running (%s): copying it would put an unproven Luma on CTRNAND.",
+                       "El Luma de la SD (%s) no es el que está en ejecución (%s): copiarlo pondría en CTRNAND un Luma sin probar."),
+                 a, b);
+        break;
+    case FS_CN_FORCE_VERSION_UNKNOWN:
+        snprintf(buf, n, "%s",
+                 FS_TR(lang, "The Luma version on the SD or the running one could not be compared: the copy could put an unproven Luma on CTRNAND.",
+                       "No se pudo comparar la versión de Luma de la SD con la que se ejecuta: la copia podría poner en CTRNAND un Luma sin probar."));
+        break;
     case FS_CN_FORCE_OPTOUT:
-        return FS_TR(lang, "sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand exists: you chose to keep CTRNAND as it is.",
-                     "Existe sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand: elegiste dejar CTRNAND como está.");
+        snprintf(buf, n, "%s",
+                 FS_TR(lang, "sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand exists: you chose to keep CTRNAND as it is.",
+                       "Existe sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand: elegiste dejar CTRNAND como está."));
+        break;
+    default:
+        snprintf(buf, n, "?");
+        break;
     }
-    return "?";
+    return buf;
 }
 
 const char *fs_cn_recheck_message(fs_cn_recheck_result r, fs_lang lang)
@@ -248,13 +326,16 @@ const char *fs_cn_recheck_message(fs_cn_recheck_result r, fs_lang lang)
         return "";
     case FS_CN_RECHECK_SD_CHANGED:
         return FS_TR(lang, "The SD file changed after the confirmation: nothing was written. Check again.",
-                     "El archivo de la SD cambió tras la confirmación: no se escribio nada. Comprueba de nuevo.");
+                     "El archivo de la SD cambió tras la confirmación: no se escribió nada. Comprueba de nuevo.");
     case FS_CN_RECHECK_CTR_CHANGED:
         return FS_TR(lang, "The CTRNAND file changed after the confirmation: nothing was written. Check again.",
-                     "El archivo de CTRNAND cambió tras la confirmación: no se escribio nada. Comprueba de nuevo.");
+                     "El archivo de CTRNAND cambió tras la confirmación: no se escribió nada. Comprueba de nuevo.");
+    case FS_CN_RECHECK_DEST_CHANGED:
+        return FS_TR(lang, "The destination is not the one you confirmed: nothing was written. Check again.",
+                     "El destino no es el que confirmaste: no se escribió nada. Comprueba de nuevo.");
     case FS_CN_RECHECK_NOT_ALLOWED:
         return FS_TR(lang, "The conditions changed (battery, space, Luma or the rules): nothing was written. Check again.",
-                     "Las condiciones cambiaron (batería, espacio, Luma o las reglas): no se escribio nada. Comprueba de nuevo.");
+                     "Las condiciones cambiaron (batería, espacio, Luma o las reglas): no se escribió nada. Comprueba de nuevo.");
     }
     return "?";
 }

@@ -38,4 +38,7 @@ const char *fs_firm_result_message(fs_firm_result r, fs_lang lang);
  * fs_version_parse accepts and then ' ', '-' or '\0'. First match wins. */
 bool fs_find_version_after(const uint8_t *data, size_t size, const char *prefix, fs_version_t *out);
 
+/* `prefix` occurs anywhere in the data, whatever follows it (a recogniser that does not need a version that parses). */
+bool fs_find_marker(const uint8_t *data, size_t size, const char *prefix);
+
 #endif
