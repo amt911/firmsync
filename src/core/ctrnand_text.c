@@ -1,0 +1,144 @@
+#include "core/ctrnand_text.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "core/ui_text.h"
+
+/* Appends printf-style text at *len of out[cap]; the text is cut (never overrun) and out stays terminated. */
+static void add(char *out, size_t cap, size_t *len, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static void add(char *out, size_t cap, size_t *len, const char *fmt, ...)
+{
+    if (cap == 0 || *len >= cap - 1) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(out + *len, cap - *len, fmt, ap);
+    va_end(ap);
+    if (n < 0) {
+        out[*len] = '\0';
+        return;
+    }
+    *len = (size_t)n >= cap - *len ? cap - 1 : *len + (size_t)n;
+}
+
+static void short_hex(const uint8_t h[FS_SHA256_SIZE], char out[17])
+{
+    char full[FS_SHA256_HEX_SIZE];
+    fs_sha256_to_hex(h, full);
+    memcpy(out, full, 16);
+    out[16] = '\0';
+}
+
+static const char *comp_name(fs_cn_comp c)
+{
+    return c == FS_CN_LUMA ? "Luma3DS" : "GodMode9";
+}
+
+int fs_cn_build_confirm(fs_lang lang, const fs_cn_confirm_in *c, char *title, size_t tcap,
+                        char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512], sd[17], old[17], batt[64];
+    int k = 0;
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Copy %s to CTRNAND?", "¿Copiar %s a CTRNAND?"), comp_name(c->comp));
+    fs_ui_sanitize(tmp, title, tcap);
+
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "From: %s", "Desde: %s"), c->src);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "To: nand:%s", "A: nand:%s"), c->dest);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    short_hex(c->sd_hash, sd);
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "SD: %s.. (%llu KiB)", "SD: %s.. (%llu KiB)"), sd,
+             (unsigned long long)((c->sd_size + 1023u) / 1024u));
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (c->ctr_present) {
+        short_hex(c->ctr_hash, old);
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "CTRNAND now: %s..", "CTRNAND ahora: %s.."), old);
+    } else {
+        snprintf(tmp, sizeof(tmp), "%s", FS_TR(lang, "CTRNAND now: missing", "CTRNAND ahora: no existe"));
+    }
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (c->battery_percent < 0 || c->battery_percent > 100) {
+        snprintf(batt, sizeof(batt), "%s", FS_TR(lang, "unknown", "desconocida"));
+    } else {
+        snprintf(batt, sizeof(batt), "%d %% (%s)", c->battery_percent,
+                 c->charger ? FS_TR(lang, "charger connected", "cargador conectado") : FS_TR(lang, "no charger", "sin cargador"));
+    }
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "Battery: %s", "Batería: %s"), batt);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (c->dry_run) {
+        fs_ui_sanitize(FS_TR(lang, "Dry run: a temporary file is still written to CTRNAND and deleted.",
+                             "Simulacro: se escribe y se borra igualmente un archivo temporal en CTRNAND."),
+                       lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    } else {
+        fs_ui_sanitize(FS_TR(lang, "The old file is kept as .bak next to it.", "El archivo actual se guarda como .bak a su lado."),
+                       lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    fs_ui_sanitize(FS_TR(lang, "Have a GodMode9 NAND backup and an SD that boots.",
+                         "Ten una copia de seguridad de la NAND (GodMode9) y una SD que arranque."),
+                   lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    return k;
+}
+
+void fs_cn_build_result(fs_lang lang, const fs_cn_file_result *r, size_t n, bool dry_run, char *out, size_t cap)
+{
+    size_t len = 0, done = 0;
+    if (cap == 0) {
+        return;
+    }
+    out[0] = '\0';
+    for (size_t i = 0; i < n; i++) {
+        if (r[i].outcome == FS_CN_O_WRITTEN || r[i].outcome == FS_CN_O_DRY_OK) {
+            done++;
+        }
+    }
+    if (dry_run) {
+        add(out, cap, &len, FS_TR(lang, "Dry run: %zu of %zu checked, nothing was replaced.", "Simulacro: %zu de %zu comprobados, no se reemplazó nada."),
+            done, n);
+    } else {
+        add(out, cap, &len, FS_TR(lang, "CTRNAND: %zu of %zu written.", "CTRNAND: %zu de %zu escritos."), done, n);
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (r[i].outcome != FS_CN_O_FAILED) {
+            continue;
+        }
+        if (r[i].detail != NULL && r[i].detail[0] != '\0') {
+            add(out, cap, &len, FS_TR(lang, " Failed: nand:%s (%s)", " Falló: nand:%s (%s)"), r[i].dest, r[i].detail);
+        } else {
+            add(out, cap, &len, FS_TR(lang, " Failed: nand:%s", " Falló: nand:%s"), r[i].dest);
+        }
+    }
+    bool first = true;
+    for (size_t i = 0; i < n; i++) {
+        if (r[i].outcome == FS_CN_O_NOT_RUN) {
+            add(out, cap, &len, first ? FS_TR(lang, " Not attempted: nand:%s", " No se intentó: nand:%s") : ", nand:%s", r[i].dest);
+            first = false;
+        }
+    }
+}
+
+void fs_cn_build_log_line(fs_lang lang, const fs_cn_file_result *r, char *out, size_t cap)
+{
+    size_t len = 0;
+    if (cap == 0) {
+        return;
+    }
+    out[0] = '\0';
+    add(out, cap, &len, "CTRNAND nand:%s: ", r->dest);
+    switch (r->outcome) {
+    case FS_CN_O_WRITTEN:
+        add(out, cap, &len, "%s", FS_TR(lang, "written", "escrito"));
+        break;
+    case FS_CN_O_DRY_OK:
+        add(out, cap, &len, "%s", FS_TR(lang, "checked (dry run)", "comprobado (simulacro)"));
+        break;
+    case FS_CN_O_FAILED:
+        add(out, cap, &len, FS_TR(lang, "FAILED: %s", "FALLO: %s"), r->detail != NULL ? r->detail : "?");
+        break;
+    case FS_CN_O_NOT_RUN:
+        add(out, cap, &len, "%s", FS_TR(lang, "not attempted", "no se intentó"));
+        break;
+    }
+}
