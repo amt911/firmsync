@@ -306,7 +306,10 @@ static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, fs_
     }
     if (app->udb_state != 1) {
         snprintf(err, errlen, "%s", app->udb_error);
-        log_check_error(app, name, err);
+        /* a cancelled fetch leaves udb_state 2 / udb_error set; free_udb runs right after the check loops */
+        if (!(app->check_active && app->check_cancelled)) { /* B aborted the download: not an error, nothing to log */
+            log_check_error(app, name, err);
+        }
         return false;
     }
     return true;
@@ -363,7 +366,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         w->gr[k] = FS_GH_NO_ASSET;
     }
     if (src->kind == FS_SRC_UDB) {
-        if (!fetch_udb(app, src, name, NULL, NULL, err, errlen)) {
+        if (!fetch_udb(app, src, name, app->check_active ? app->check_net : NULL, app->check_active ? app->check_ctx : NULL, err, errlen)) {
             return FETCH_FAIL;
         }
         for (int k = 0; k < 3; k++) {
@@ -902,6 +905,7 @@ static void check_all(fs_app *app)
 
 void fs_app_check(fs_app *app)
 {
+    app->check_cancelled = false;
     app->check_active = true; /* the hook fields are read only while this runs; one exit point */
     check_all(app);
     app->check_active = false;
