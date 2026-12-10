@@ -92,9 +92,24 @@ typedef enum {
     FS_CIA_NOT_APPLICATION, /* high word is not 0x00040000: system, applet, module, firmware, DLC, patch, demo, DSiWare... */
     FS_CIA_SYSTEM_RANGE,    /* unique ID below 0x300 */
     FS_CIA_SELF,            /* FirmSync's own title */
+    FS_CIA_NOT_OWN,         /* a self-update CIA whose title is not FirmSync's own */
 } fs_cia_refusal;
 
 fs_cia_refusal fs_cia_title_allowed(uint64_t title_id, uint32_t self_unique_id, bool allow_self);
+
+/* The rule the installer applies. `self_update` false: any normal application except FirmSync (fs_cia_title_allowed
+ * with allow_self false). `self_update` true: ONLY FirmSync's own title (exactly 0x00040000 << 32 | unique << 8);
+ * every other title is refused. allow_self is never true anywhere else. */
+fs_cia_refusal fs_cia_title_check(uint64_t title_id, uint32_t self_unique_id, bool self_update);
+
+/* Whether an install request is allowed at all: FirmSync's own update is never delete-first (a failure after the
+ * removal would leave no FirmSync). */
+bool fs_cia_install_mode_ok(bool self_update, bool delete_first);
+
+/* The whole-file SHA-256 of the bytes streamed to AM against the one the source published: NULL `expected` = the
+ * source gave none (nothing to compare), otherwise the two must be equal. */
+bool fs_cia_whole_digest_ok(const uint8_t *expected, const uint8_t got[32]);
+
 /* Why not, in words that name the class of title ("system application", "DSiWare"...). */
 const char *fs_cia_refusal_message(fs_cia_refusal why, uint64_t title_id, fs_lang lang);
 

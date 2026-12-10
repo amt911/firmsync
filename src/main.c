@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "app.h"
@@ -329,6 +330,32 @@ static void build_model(session *s)
             case FS_APP_UP_TO_DATE: va->status = FS_UV_APP_UP_TO_DATE; break;
             case FS_APP_UPDATE: va->status = FS_UV_APP_UPDATE; break;
             case FS_APP_UNKNOWN_VERSION: va->status = FS_UV_APP_UNKNOWN_VERSION; break;
+            }
+        }
+    }
+    {
+        const fs_self_rt *sr = &app->self;
+        v->self = FS_UV_SELF_NONE;
+        v->self_tag = sr->check.release.tag;
+        v->self_reason = "";
+        if (sr->installed) { /* once installed, the pill and the chip go: restart */
+        } else if (sr->checked && sr->check.state == FS_SELF_DEV) { /* a development build never updates: its latest release is the news */
+            v->self = sr->check.have_release ? FS_UV_SELF_DEV : FS_UV_SELF_DEV_NONE;
+        } else if (!sr->enabled) { /* off for this run: say why, never a bare "refused" */
+            v->self = FS_UV_SELF_OFF;
+            v->self_reason = sr->off;
+        } else if (sr->checked) {
+            switch (sr->check.state) {
+            case FS_SELF_AVAILABLE: v->self = FS_UV_SELF_AVAILABLE; break;
+            case FS_SELF_PUBLISHING: v->self = FS_UV_SELF_PUBLISHING; break;
+            case FS_SELF_REFUSED:
+                v->self = FS_UV_SELF_REFUSED;
+                v->self_reason = fs_self_why_message(sr->check.why, app->lang);
+                break;
+            case FS_SELF_DEV:
+            case FS_SELF_NO_RELEASE:
+            case FS_SELF_UP_TO_DATE:
+            default: break;
             }
         }
     }
@@ -797,6 +824,32 @@ static void ui_install_all(session *s)
     fs_app_notice(app, nfailed > 0 || stop != FS_ALL_STOP_NONE, msg); /* says it on screen and in the log */
 }
 
+/* The "Update FirmSync" chip: one confirmation (versions, file, size, destination, checksum), then the update. */
+static void ui_self_update(session *s)
+{
+    fs_app *app = s->app;
+    if (!fs_app_self_available(app)) {
+        return;
+    }
+    const fs_release_t *r = &app->self.check.release;
+    char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    const char *shown[FS_UI_CONFIRM_MAX_LINES];
+    int n = fs_ui_build_self_confirm(app->lang, app->self.version, r->tag, r->asset_name, r->asset_size, r->asset_sha256, fs_app_self_dest(app),
+                                     app->cfg.dry_run, title, sizeof(title), lines);
+    for (int k = 0; k < n; k++) {
+        shown[k] = lines[k];
+    }
+    build_model(s);
+    if (!fs_ui_confirm(s->ui, &s->model, title, shown, n, true)) {
+        return;
+    }
+    progress_ctx p = {s, "FirmSync", 0};
+    snprintf(s->label, sizeof(s->label), FS_TR(app->lang, "Downloading %s…", "Descargando %s…"), p.name);
+    begin_busy(s, FS_TR(app->lang, "Updating FirmSync. Do not turn off the console.", "Actualizando FirmSync. No apagues la consola."), 0);
+    fs_app_self_update(app, on_ui_progress, &p);
+    end_busy(s);
+}
+
 static void ui_log(session *s)
 {
     enum { MAX_LINES = 60 };
@@ -926,6 +979,10 @@ static void run_ui(fs_ui *ui, fs_app *app)
             ui_toggle_browser(&s);
             discard_input();
             break;
+        case FS_UI_ACT_SELF_UPDATE:
+            ui_self_update(&s);
+            discard_input();
+            break;
         case FS_UI_ACT_REMOVE:
             if (s.page == 1) {
                 ui_remove_selected(&s);
@@ -952,7 +1009,30 @@ int main(int argc, char **argv)
 
     static fs_app app; /* the app state: the one mutable "global", kept off the stack */
     fs_app_init(&app);
-    fs_app_set_self(&app, argc > 0 && argv != NULL && strncmp(argv[0], "sdmc:/", 6) == 0 ? argv[0] : NULL);
+    const char *a0 = argc > 0 && argv != NULL && argv[0] != NULL ? argv[0] : "";
+#ifdef FIRMSYNC_FAKE_SELF_RELEASE
+    /* Emulator tests only: Azahar starts a .3dsx with no argv at all, so the path (and the CIA mode) is made up. */
+    if (a0[0] == '\0') {
+        a0 = "sdmc:/3ds/FirmSync.3dsx";
+    }
+#endif
+    fs_app_set_self(&app, a0); /* normalises argv[0] once: the apps list and the self-update both use that value */
+    {
+        /* A CIA run needs positive proof: the program ID the system gives this process is FirmSync's own title ID.
+         * Anything else is a .3dsx if argv[0] says so, and otherwise self-update is off. */
+        bool have_title = false;
+        uint64_t title = 0;
+#ifdef FIRMSYNC_FAKE_SELF_RELEASE
+        /* Emulator tests: the program ID of a .3dsx run there is not ours, so the CIA case is made up. */
+#ifdef FIRMSYNC_FAKE_SELF_RELEASE_AS_CIA
+        have_title = true;
+        title = fs_self_title_id(FS_SELF_UNIQUE_ID);
+#endif
+#else
+        have_title = R_SUCCEEDED(APT_GetProgramID(&title));
+#endif
+        fs_app_self_init(&app, FIRMSYNC_SELF_REPO, FIRMSYNC_VERSION, have_title, title);
+    }
     if (R_FAILED(rc)) {
         snprintf(app.message, sizeof(app.message),
                  FS_TR(app.lang, "Could not open romfs (0x%08lX): no certificates.",

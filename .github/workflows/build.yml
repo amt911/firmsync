@@ -112,6 +112,9 @@ jobs:
       - name: Single-writer rule (source text)
         run: make check-writers
 
+      - name: Makefile VERSION and SELF_REPO rules
+        run: tools/check-makefile-vars.sh
+
       - name: Host tests
         run: make test
 

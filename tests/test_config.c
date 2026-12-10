@@ -801,6 +801,45 @@ static void test_rewriter_bom_eol_sections(void)
                   "[luma]\nuniversal_db_browser = false\n[apps]\nuniversal_db_browser = true\n");
 }
 
+static void test_self_destination(void)
+{
+    fs_config_t *c = malloc(sizeof(*c));
+    fs_config_error_t e;
+    fs_config_defaults(c);
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/FirmSync.3dsx", FS_LANG_EN, &e));
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/Tools/FirmSync.3dsx", FS_LANG_EN, &e));
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/firmsync.3DSX", FS_LANG_EN, &e)); /* FAT: case does not matter */
+    /* the HBL layout: a .3dsx that is a direct child of FirmSync's own folder, whatever the case of the folder */
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/FirmSync/FirmSync.3dsx", FS_LANG_EN, &e));
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/firmsync/firmsync.3dsx", FS_LANG_EN, &e));
+    CHECK(fs_config_check_self_destination(c, "sdmc:/3ds/FIRMSYNC/App.3DSX", FS_LANG_EN, &e));
+    /* refused: nothing known, not the SD, not a .3dsx, not under 3ds/, FirmSync's folder, gm9/, a file Luma owns */
+    static const char *const bad[] = {
+        NULL, "", "sdmc:/3ds/FirmSync.cia", "sdmc:/3ds/FirmSync", "sdmc:/3ds/FirmSync.3dsx.bak", "sdmc:/boot.3dsx",
+        "sdmc:/FirmSync.3dsx", "sdmc:/3ds", "sdmc:/3ds/", "sdmc:/3ds/FIRMSYNC/tmp/x.3dsx",
+        "sdmc:/3ds/firmsync/tmp/FirmSync.3dsx", "sdmc:/3ds/firmsync/extras/FirmSync.3dsx", "sdmc:/3ds/firmsync/fake-self/FirmSync.3dsx",
+        "sdmc:/3ds/firmsync/a/b/FirmSync.3dsx", "sdmc:/3ds/firmsync/FirmSync.cia", "sdmc:/3ds/firmsync/.3dsx/",
+        "sdmc:/gm9/FirmSync.3dsx", "/boot.firm", "romfs:/FirmSync.3dsx", "sdmc:/3ds/../boot.3dsx", "sdmc:/3ds/a/../../boot.3dsx",
+        "sdmc:/3ds/a\n.3dsx", "3ds/FirmSync.3dsx", "sdmc:/3ds/FirmSync.3dsx/",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        e.message[0] = '\0';
+        if (fs_config_check_self_destination(c, bad[i], FS_LANG_EN, &e)) {
+            fprintf(stderr, "  accepted self path \"%s\"\n", bad[i] ? bad[i] : "(null)");
+            CHECK(false);
+        }
+        CHECK(e.message[0] != '\0');
+    }
+    /* a path a user moved Luma's own files to is refused too */
+    strcpy(c->luma.boot3dsx_path, "sdmc:/3ds/Launcher.3dsx");
+    CHECK(!fs_config_check_self_destination(c, "sdmc:/3ds/Launcher.3dsx", FS_LANG_EN, &e));
+    strcpy(c->gm9.gm9_folder_path, "sdmc:/3ds/gm9x");
+    CHECK(!fs_config_check_self_destination(c, "sdmc:/3ds/gm9x/FirmSync.3dsx", FS_LANG_EN, &e));
+    CHECK(!fs_config_check_self_destination(c, "", FS_LANG_ES, &e));
+    CHECK(strstr(e.message, "FirmSync") != NULL);
+    free(c);
+}
+
 int main(void)
 {
     test_defaults();
@@ -825,5 +864,6 @@ int main(void)
     test_app_messages();
     test_apps_example();
     test_rewriter_bom_eol_sections();
+    test_self_destination();
     return CHECK_DONE();
 }

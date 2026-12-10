@@ -177,8 +177,8 @@ void fs_app_exit(fs_app *app)
 }
 
 /* A limit answer: say when it resets (the console's own clock added to the server's countdown). */
-static void explain_http_error(fs_lang lang, fs_source_kind kind, long status, const fs_rate_info *info, bool limited,
-                               char *out, size_t outlen)
+void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const fs_rate_info *info, bool limited,
+                         char *out, size_t outlen)
 {
     if (limited && info->wait_s >= 0) {
         time_t now = time(NULL);
@@ -297,7 +297,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
     }
     if (resp.status != 200) {
         bool limited = fs_rate_info_limited(resp.status, &info);
-        explain_http_error(app->lang, src->kind, resp.status, &info, limited, err, errlen);
+        fs_app_explain_http(app->lang, src->kind, resp.status, &info, limited, err, errlen);
         log_check_error(app, name, err);
         fs_net_free(&resp);
         return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
@@ -484,6 +484,11 @@ void fs_app_check(fs_app *app)
         }
     }
     free_udb(app);
+    app->self.attempted = false;
+    app->self.checked = false;
+    if (!limited[FS_SRC_GITHUB]) {
+        fs_app_self_check(app); /* FirmSync's own release: the same press, one more request */
+    }
     bool answered = false;
     int updates = 0, errors = 0;
     for (int i = 0; i < 2; i++) {
@@ -500,17 +505,32 @@ void fs_app_check(fs_app *app)
         updates += rt->checked && (rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
         errors += rt->failed && !rt->blocked;
     }
+    if (app->self.checked) {
+        answered = true;
+        updates += fs_app_self_available(app);
+    }
+    char self_line[300];
+    const fs_self_line_kind self_kind = fs_self_status_line(app->self.attempted, app->self.checked, app->self.error, app->self.enabled, app->self.off, &app->self.check,
+                                                            app->lang, self_line, sizeof(self_line));
+    const bool self_failed = app->self.attempted && !app->self.checked; /* a failed check is an error like any other */
+    errors += self_failed;
     if (answered) {
         app->last_check = time(NULL);
     }
     if (errors > 0) {
-        say(app, true, "%s", FS_TR(app->lang, "Could not check everything: see the log.", "No se pudo comprobar todo: mira el registro."));
+        if (self_failed && errors == 1) { /* only FirmSync's own check failed: name it */
+            say(app, true, "%s", self_line);
+        } else {
+            say(app, true, "%s", FS_TR(app->lang, "Could not check everything: see the log.", "No se pudo comprobar todo: mira el registro."));
+        }
     } else if (updates > 0) {
         if (updates == 1) {
             say(app, false, "%s", FS_TR(app->lang, "1 update available.", "Hay 1 actualización disponible."));
         } else {
             say(app, false, FS_TR(app->lang, "%d updates available.", "Hay %d actualizaciones disponibles."), updates);
         }
+    } else if (self_kind != FS_SELF_LINE_NONE) {
+        say(app, self_kind == FS_SELF_LINE_ERROR, "%s", self_line);
     } else {
         say(app, false, "%s", FS_TR(app->lang, "Everything is up to date.", "Todo está al día."));
     }
@@ -922,7 +942,8 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool *recorde
     fs_app_rt *rt = &app->apps[i];
     char err[260] = "";
     *recorded = true;
-    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang};
+    /* an app is never a self-update; the whole-file digest is checked when its source published one */
+    fs_cia_install_req req = {rt->cia_path, app->cfg.dry_run, reinstall, app->lang, false, rt->latest.has_digest ? rt->latest.asset_sha256 : NULL};
     fs_cia_install_result res;
     bool ok = fs_cia_install(&req, &res, err, sizeof(err));
     if (!ok && res.needs_reinstall && !reinstall) {
@@ -1174,7 +1195,10 @@ static void apply_self(fs_app *app, size_t i)
 
 void fs_app_set_self(fs_app *app, const char *argv0)
 {
-    snprintf(app->self_argv0, sizeof(app->self_argv0), "%s", argv0 != NULL ? argv0 : "");
+    /* argv[0] is normalised here, once: this value is what the apps list, the self-update mode and its destination use */
+    if (!fs_self_normalize_argv0(argv0, app->self_argv0, sizeof(app->self_argv0))) {
+        app->self_argv0[0] = '\0';
+    }
     for (size_t i = 0; i < app->cfg.napps; i++) {
         apply_self(app, i);
     }

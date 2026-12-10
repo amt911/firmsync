@@ -37,7 +37,7 @@ fi
 
 # Version string baked into the binary: the git tag if there is one.
 version="${VERSION:-$(git -C "$root" describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)}"
-version="${version#v}"
+version="${version#[vV]}"
 
 user_args=()
 if [[ "$(basename "$engine")" == docker ]]; then

@@ -487,6 +487,50 @@ void fs_ui_build_install_all_result(fs_lang lang, unsigned installed, unsigned t
     fs_ui_sanitize(tmp, out, cap);
 }
 
+/* The pill about FirmSync's own release (top screen footer) and the chip that starts the self-update. */
+static void fill_self(fs_ui_model *m, const fs_ui_view *v)
+{
+    const fs_lang l = v->lang;
+    const char *tag = has(v->self_tag) ? v->self_tag : "?";
+    m->self_pill[0] = '\0';
+    m->self_status = FS_UI_UNKNOWN;
+    m->self_chip = false;
+    switch (v->self) {
+    case FS_UV_SELF_AVAILABLE:
+        PUTF(m->self_pill, FS_TR(l, "FirmSync %s available", "FirmSync %s disponible"), tag);
+        m->self_status = FS_UI_UPDATE_AVAILABLE;
+        m->self_chip = m->page == 0 && !v->busy;
+        break;
+    case FS_UV_SELF_DEV:
+        PUTF(m->self_pill, FS_TR(l, "Dev build · latest %s", "Compilación de desarrollo · última %s"), tag);
+        break;
+    case FS_UV_SELF_DEV_NONE:
+        PUT(m->self_pill, FS_TR(l, "Dev build · no release yet", "Compilación de desarrollo · sin versión publicada"));
+        break;
+    case FS_UV_SELF_REFUSED:
+        if (has(v->self_reason)) {
+            PUTF(m->self_pill, FS_TR(l, "Update refused: %s", "Actualización rechazada: %s"), v->self_reason);
+        } else {
+            PUT(m->self_pill, FS_TR(l, "FirmSync update refused", "Actualización de FirmSync rechazada"));
+        }
+        m->self_status = FS_UI_ERROR;
+        break;
+    case FS_UV_SELF_PUBLISHING: /* neutral: nothing is wrong, the files just are not there yet */
+        PUTF(m->self_pill, FS_TR(l, "FirmSync %s is being published", "FirmSync %s se está publicando"), tag);
+        break;
+    case FS_UV_SELF_OFF:
+        if (has(v->self_reason)) {
+            PUTF(m->self_pill, FS_TR(l, "Self-update off: %s", "Sin autoactualización: %s"), v->self_reason);
+        } else {
+            PUT(m->self_pill, FS_TR(l, "Self-update off", "Sin autoactualización"));
+        }
+        break;
+    case FS_UV_SELF_NONE:
+    default:
+        break;
+    }
+}
+
 void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
 {
     memset(m, 0, sizeof(*m));
@@ -516,6 +560,7 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
     if (m->page == 0)
         m->action_enabled[FS_UI_ACT_UPDATE_LUMA] = !v->busy && v->comps[0].enabled && v->comps[0].status == FS_UV_UPDATE;
 
+    fill_self(m, v);
     m->browser_on = v->browser_on;
     m->nmissing = v->nmissing < 0 ? 0 : v->nmissing;
     if (m->page == 1 && !v->busy) {
@@ -528,4 +573,31 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
     m->message_is_error = v->message_is_error;
     m->progress_permille = v->progress_permille < 0 ? -1 : (v->progress_permille > 1000 ? 1000 : v->progress_permille);
     PUT(m->progress_label, v->progress_label);
+}
+
+int fs_ui_build_self_confirm(fs_lang lang, const char *running, const char *tag, const char *asset, uint64_t size,
+                             const uint8_t sha256[FS_SHA256_SIZE], const char *dest, bool dry_run, char *title, size_t tcap,
+                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+{
+    char tmp[512], sz[32];
+    const char *r = running != NULL ? running : "", *t = tag != NULL ? tag : "";
+    int k = 0;
+    fs_ui_sanitize(FS_TR(lang, "Update FirmSync?", "¿Actualizar FirmSync?"), title, tcap);
+    snprintf(tmp, sizeof(tmp), "%s%s -> %s%s", r[0] >= '0' && r[0] <= '9' ? "v" : "", r, t[0] >= '0' && t[0] <= '9' ? "v" : "", t);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    size_text(size, sz, sizeof(sz));
+    snprintf(tmp, sizeof(tmp), FS_TR(lang, "File: %s, %s", "Archivo: %s, %s"), asset != NULL ? asset : "", sz);
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (dest != NULL) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Replaces: %s (.bak kept)", "Reemplaza: %s (se guarda .bak)"), dest);
+    } else {
+        snprintf(tmp, sizeof(tmp), "%s", FS_TR(lang, "Installs: HOME Menu (CIA), over the current one", "Instala: menú HOME (CIA), sobre el actual"));
+    }
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    integrity_text(lang, "GitHub", FS_UI_INTEGRITY_SHA256, sha256, tmp, sizeof(tmp));
+    fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    if (dry_run) {
+        fs_ui_sanitize(FS_TR(lang, "Dry run: checked, nothing is written", "Simulacro: se comprueba, no se escribe nada"), lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
+    return k;
 }

@@ -73,9 +73,38 @@ ICON		:=	resources/icon.png
 APP_PRODUCT_CODE	:=	CTR-H-FSYN
 APP_UNIQUE_ID		:=	0xF5D17
 
-# Version: tools/dkp.sh and CI pass VERSION (git tag without the leading "v").
+# Version: tools/dkp.sh and CI pass VERSION (git tag without the leading "v"). One leading v or V is stripped here too,
+# so a local build at an exact tag (`git describe` -> v1.2.3) is the release build CI makes. A tag part above 65535 is
+# not a version (src/core/version.c): the build is then a development build, and a release with such a tag is refused.
 VERSION		?=	0.0.0-dev
-VERSION_PARTS	:=	$(subst ., ,$(shell echo '$(VERSION)' | sed -E 's/^([0-9]+)\.([0-9]+)\.([0-9]+).*/\1.\2.\3/;t;s/.*/0.0.0/'))
+override VERSION := $(if $(filter v%,$(VERSION)),$(patsubst v%,%,$(VERSION)),$(patsubst V%,%,$(VERSION)))
+# FirmSync's own releases (the self-update asks only this repository; never a config.ini key). Forks pass their own.
+SELF_REPO	?=	amt911/firmsync
+
+# Checks written with make functions only: no value is ever put inside a quoted shell string, so a quote in it cannot
+# break out. fs_strip_chars(text, chars) deletes each listed character from the text; what is left is not allowed.
+fs_lower	:=	a b c d e f g h i j k l m n o p q r s t u v w x y z
+fs_upper	:=	A B C D E F G H I J K L M N O P Q R S T U V W X Y Z
+fs_digits	:=	0 1 2 3 4 5 6 7 8 9
+define fs_strip_chars
+$(if $(2),$(call fs_strip_chars,$(subst $(firstword $(2)),,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+endef
+fs_repo_owner	:=	$(word 1,$(subst /, ,$(SELF_REPO)))
+fs_repo_name	:=	$(word 2,$(subst /, ,$(SELF_REPO)))
+fs_repo_bad	:=	$(strip \
+	$(call fs_strip_chars,$(SELF_REPO),$(fs_lower) $(fs_upper) $(fs_digits) . - _ /) \
+	$(if $(filter-out 2,$(words $(subst /, ,$(SELF_REPO)))),count) \
+	$(findstring //,$(SELF_REPO)) $(findstring ..,$(SELF_REPO)) $(filter /% %/,$(SELF_REPO)) \
+	$(call fs_strip_chars,$(fs_repo_owner),$(fs_lower) $(fs_upper) $(fs_digits) -) \
+	$(filter . ..,$(fs_repo_name)))
+fs_version_bad	:=	$(strip $(if $(VERSION),,empty) $(if $(word 2,$(VERSION)),blank) $(call fs_strip_chars,$(VERSION),$(fs_lower) $(fs_upper) $(fs_digits) . - _ +))
+# The numeric parts for the CIA (0.0.0 when the version is not three plain numbers before any -suffix or +metadata)
+fs_vcore	:=	$(subst ., ,$(firstword $(subst -, ,$(firstword $(subst +, ,$(VERSION))))))
+fs_vnum_ok1	=	$(call fs_vnum,1)
+fs_vnum_ok2	=	$(call fs_vnum,2)
+fs_vnum_ok3	=	$(call fs_vnum,3)
+fs_vnum		=	$(and $(word $(1),$(fs_vcore)),$(if $(call fs_strip_chars,$(word $(1),$(fs_vcore)),$(fs_digits)),,x))
+VERSION_PARTS	:=	$(if $(and $(fs_vnum_ok1),$(fs_vnum_ok2),$(fs_vnum_ok3),$(if $(fs_version_bad),,x)),$(wordlist 1,3,$(fs_vcore)),0 0 0)
 VERSION_MAJOR	:=	$(word 1,$(VERSION_PARTS))
 VERSION_MINOR	:=	$(word 2,$(VERSION_PARTS))
 VERSION_MICRO	:=	$(word 3,$(VERSION_PARTS))
@@ -215,8 +244,12 @@ all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES) version-head
 # build/version.h holds FIRMSYNC_VERSION and is rewritten only when VERSION changes, so the
 # dependency files rebuild exactly what uses it (a -D define in CFLAGS never triggered a rebuild).
 .PHONY: version-header
+version-header: export FS_VERSION_VALUE := $(VERSION)
+version-header: export FS_SELF_REPO_VALUE := $(SELF_REPO)
 version-header: $(BUILD)
-	@printf '#define FIRMSYNC_VERSION "%s"\n' '$(VERSION)' > $(BUILD)/version.h.new
+	@$(if $(fs_repo_bad),$(error SELF_REPO '$(SELF_REPO)' is not a valid owner/name))
+	@$(if $(fs_version_bad),$(error VERSION '$(VERSION)' has characters a version never has))
+	@printf '#define FIRMSYNC_VERSION "%s"\n#define FIRMSYNC_SELF_REPO "%s"\n' "$$FS_VERSION_VALUE" "$$FS_SELF_REPO_VALUE" > $(BUILD)/version.h.new
 	@cmp -s $(BUILD)/version.h.new $(BUILD)/version.h 2>/dev/null && rm -f $(BUILD)/version.h.new \
 		|| mv $(BUILD)/version.h.new $(BUILD)/version.h
 
@@ -242,8 +275,8 @@ clean:
 # CIA: same ELF as the 3dsx, packed by makerom with a banner and an icon.
 #---------------------------------------------------------------------------------
 cia: all
-	@case "$(CFLAGS_EXTRA)" in *FIRMSYNC_FAKE_AM_REFUSAL*|*FIRMSYNC_AUTORUN*|*FIRMSYNC_TEST_QUERY*) \
-		echo "make cia: refusing to package a test build (CFLAGS_EXTRA has FIRMSYNC_FAKE_AM_REFUSAL, FIRMSYNC_AUTORUN or FIRMSYNC_TEST_QUERY)"; rm -f $(TARGET).cia; exit 1;; esac
+	@case "$(CFLAGS_EXTRA)" in *FIRMSYNC_FAKE_AM_REFUSAL*|*FIRMSYNC_AUTORUN*|*FIRMSYNC_TEST_QUERY*|*FIRMSYNC_FAKE_SELF_RELEASE*) \
+		echo "make cia: refusing to package a test build (CFLAGS_EXTRA has FIRMSYNC_FAKE_AM_REFUSAL, FIRMSYNC_AUTORUN, FIRMSYNC_TEST_QUERY or FIRMSYNC_FAKE_SELF_RELEASE)"; rm -f $(TARGET).cia; exit 1;; esac
 	@$(CURDIR)/tools/setup-cia-tools.sh
 	@mkdir -p $(BUILD)/romfs-empty
 	@$(BANNERTOOL) makebanner -i resources/banner.png -a resources/audio.wav -o $(BUILD)/banner.bnr >/dev/null

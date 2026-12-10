@@ -34,6 +34,7 @@ static const char *const TABLE[FS_STR_COUNT][2] = {
     [FS_STR_CHIP_UDB_ON] = {"Universal-DB: on", "Universal-DB: sí"},
     [FS_STR_CHIP_UDB_OFF] = {"Universal-DB: off", "Universal-DB: no"},
     [FS_STR_APPS_HINT_REMOVE] = {"B: remove from list", "B: quitar de la lista"},
+    [FS_STR_CHIP_SELF] = {"Update FirmSync", "Actualizar FirmSync"},
     [FS_STR_LIST_HINT] = {"A: open   B: back", "A: abrir   B: volver"},
     [FS_STR_BTN_DL_LUMA_1] = {"Download", "Descargar"},
     [FS_STR_BTN_DL_LUMA_2] = {"Luma3DS", "Luma3DS"},

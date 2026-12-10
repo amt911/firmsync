@@ -1027,6 +1027,144 @@ static void test_install_all_flags_and_result(void)
     CHECK_EQ_INT((int)strlen(tiny), 23); /* cut exactly at the buffer */
 }
 
+static void test_self_pill_and_chip(void)
+{
+    fs_ui_view v = base(FS_LANG_EN);
+    fs_ui_model m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "");
+    CHECK(!m.self_chip);
+    v.self = FS_UV_SELF_AVAILABLE;
+    v.self_tag = "v0.2.0";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "FirmSync v0.2.0 available");
+    CHECK_EQ_INT(m.self_status, FS_UI_UPDATE_AVAILABLE);
+    CHECK(m.self_chip);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "FirmSync v0.2.0 disponible");
+    v.lang = FS_LANG_EN;
+    /* the chip belongs to the Firmware page and to an idle app */
+    v.page = 1;
+    m = build(&v);
+    CHECK(!m.self_chip);
+    CHECK_EQ_STR(m.self_pill, "FirmSync v0.2.0 available");
+    v.page = 0;
+    v.busy = true;
+    m = build(&v);
+    CHECK(!m.self_chip);
+    v.busy = false;
+    /* dev build: only shows the latest, no chip */
+    v.self = FS_UV_SELF_DEV;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Dev build · latest v0.2.0");
+    CHECK(!m.self_chip);
+    CHECK_EQ_INT(m.self_status, FS_UI_UNKNOWN);
+    v.self = FS_UV_SELF_DEV_NONE;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Dev build · no release yet");
+    CHECK(!m.self_chip);
+    v.lang = FS_LANG_ES;
+    v.self = FS_UV_SELF_DEV;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Compilación de desarrollo · última v0.2.0");
+    v.self = FS_UV_SELF_DEV_NONE;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Compilación de desarrollo · sin versión publicada");
+    v.lang = FS_LANG_EN;
+    v.self = FS_UV_SELF_REFUSED;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "FirmSync update refused");
+    CHECK_EQ_INT(m.self_status, FS_UI_ERROR);
+    CHECK(!m.self_chip);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Actualización de FirmSync rechazada");
+    /* refused with a reason: the reason is in the pill, red */
+    v.lang = FS_LANG_EN;
+    v.self = FS_UV_SELF_REFUSED;
+    v.self_reason = "no SHA-256";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Update refused: no SHA-256");
+    CHECK_EQ_INT(m.self_status, FS_UI_ERROR);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Actualización rechazada: no SHA-256");
+    v.self_reason = "";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Actualización de FirmSync rechazada");
+    /* the release is there but its file is not attached yet: neutral, not red, no chip */
+    v.lang = FS_LANG_EN;
+    v.self = FS_UV_SELF_PUBLISHING;
+    v.self_tag = "v0.2.0";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "FirmSync v0.2.0 is being published");
+    CHECK_EQ_INT(m.self_status, FS_UI_UNKNOWN);
+    CHECK(!m.self_chip);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "FirmSync v0.2.0 se está publicando");
+    /* off: the reason is shown, neutral, no chip */
+    v.lang = FS_LANG_EN;
+    v.self = FS_UV_SELF_OFF;
+    v.self_reason = "not a .3dsx path";
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Self-update off: not a .3dsx path");
+    CHECK_EQ_INT(m.self_status, FS_UI_UNKNOWN);
+    CHECK(!m.self_chip);
+    v.lang = FS_LANG_ES;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Sin autoactualización: not a .3dsx path");
+    v.self_reason = "a reason that is far too long to fit in the little pill at the bottom of the top screen";
+    m = build(&v);
+    CHECK(strlen(m.self_pill) < sizeof(m.self_pill) && strlen(m.self_pill) > 30);
+    v.self_reason = NULL;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Sin autoactualización");
+    v.lang = FS_LANG_EN;
+    m = build(&v);
+    CHECK_EQ_STR(m.self_pill, "Self-update off");
+    v.self_reason = NULL;
+    /* a long or missing tag never overruns the pill */
+    v.self = FS_UV_SELF_AVAILABLE;
+    v.self_tag = "v1234567890.1234567890.1234567890-with-a-very-long-suffix-that-does-not-fit";
+    m = build(&v);
+    CHECK(strlen(m.self_pill) < sizeof(m.self_pill));
+    v.self_tag = NULL;
+    m = build(&v);
+    CHECK(strlen(m.self_pill) > 0);
+}
+
+static void test_self_confirm(void)
+{
+    uint8_t sha[FS_SHA256_SIZE];
+    for (int i = 0; i < FS_SHA256_SIZE; i++)
+        sha[i] = (uint8_t)(0x10 + i);
+    char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    int n = fs_ui_build_self_confirm(FS_LANG_EN, "0.1.0", "v0.2.0", "FirmSync.3dsx", 345 * 1024, sha, "sdmc:/3ds/FirmSync.3dsx", false, title,
+                                     sizeof(title), lines);
+    CHECK_EQ_STR(title, "Update FirmSync?");
+    CHECK_EQ_INT(n, 4);
+    CHECK_EQ_STR(lines[0], "v0.1.0 -> v0.2.0");
+    CHECK_EQ_STR(lines[1], "File: FirmSync.3dsx, 345 KiB");
+    CHECK_EQ_STR(lines[2], "Replaces: sdmc:/3ds/FirmSync.3dsx (.bak kept)");
+    CHECK_EQ_STR(lines[3], "SHA-256 from GitHub: 10111213…2c2d2e2f");
+    n = fs_ui_build_self_confirm(FS_LANG_EN, "0.1.0", "v0.2.0", "FirmSync.cia", 3u * 1024 * 1024, sha, NULL, true, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 5);
+    CHECK_EQ_STR(lines[1], "File: FirmSync.cia, 3.0 MiB");
+    CHECK_EQ_STR(lines[2], "Installs: HOME Menu (CIA), over the current one");
+    CHECK_EQ_STR(lines[4], "Dry run: checked, nothing is written");
+    n = fs_ui_build_self_confirm(FS_LANG_ES, "0.1.0", "v0.2.0", "FirmSync.3dsx", 1024, sha, "sdmc:/3ds/F.3dsx", false, title, sizeof(title), lines);
+    CHECK_EQ_STR(title, "¿Actualizar FirmSync?");
+    CHECK_EQ_STR(lines[2], "Reemplaza: sdmc:/3ds/F.3dsx (se guarda .bak)");
+    CHECK_EQ_STR(lines[3], "SHA-256 de GitHub: 10111213…2c2d2e2f");
+    /* a running version that is a development build is shown as is; an odd tag does not overrun */
+    n = fs_ui_build_self_confirm(FS_LANG_EN, "0.0.0-dev", "v0.2.0", "FirmSync.3dsx", 1, sha, "p", false, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[0], "v0.0.0-dev -> v0.2.0");
+    n = fs_ui_build_self_confirm(FS_LANG_EN, "0.1.0", "v0.2.0", "FirmSync.3dsx", 1, sha, "sdmc:/3ds/\n\nvery-long-path-that-goes-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on/FirmSync.3dsx", false, title, sizeof(title), lines);
+    CHECK(n >= 4);
+    CHECK(strchr(lines[2], '\n') == NULL);
+}
+
 int main(void)
 {
     test_pills_english();
@@ -1057,5 +1195,7 @@ int main(void)
     test_udb_entry_confirm();
     test_remove_and_install_all_confirm();
     test_install_all_flags_and_result();
+    test_self_pill_and_chip();
+    test_self_confirm();
     return CHECK_DONE();
 }

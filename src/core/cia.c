@@ -312,6 +312,23 @@ fs_cia_refusal fs_cia_title_allowed(uint64_t title_id, uint32_t self_unique_id, 
     return FS_CIA_ALLOWED;
 }
 
+bool fs_cia_install_mode_ok(bool self_update, bool delete_first)
+{
+    return !(self_update && delete_first);
+}
+
+fs_cia_refusal fs_cia_title_check(uint64_t title_id, uint32_t self_unique_id, bool self_update)
+{
+    if (!self_update) {
+        return fs_cia_title_allowed(title_id, self_unique_id, false);
+    }
+    fs_cia_refusal why = fs_cia_title_allowed(title_id, self_unique_id, true);
+    if (why != FS_CIA_ALLOWED) {
+        return why;
+    }
+    return title_id == fs_cia_title_id_from_unique(self_unique_id) ? FS_CIA_ALLOWED : FS_CIA_NOT_OWN;
+}
+
 const char *fs_cia_refusal_message(fs_cia_refusal why, uint64_t title_id, fs_lang lang)
 {
     switch (why) {
@@ -321,6 +338,8 @@ const char *fs_cia_refusal_message(fs_cia_refusal why, uint64_t title_id, fs_lan
         return FS_TR(lang, "Refused: that title ID is in the system range.", "Rechazado: ese ID de título está en el rango del sistema.");
     case FS_CIA_SELF:
         return FS_TR(lang, "Refused: that is FirmSync itself.", "Rechazado: es el propio FirmSync.");
+    case FS_CIA_NOT_OWN:
+        return FS_TR(lang, "Refused: this CIA is not FirmSync (a self-update installs only FirmSync's own title).", "Rechazado: este CIA no es FirmSync (la autoactualización solo instala el título propio).");
     case FS_CIA_NOT_APPLICATION:
         break;
     }
@@ -383,4 +402,9 @@ const char *fs_cia_am_message(uint32_t r, fs_lang lang)
         return FS_TR(lang, "The system refused the CIA's signature (is Luma's signature patch on?).", "El sistema rechazó la firma del CIA (¿está activo el parche de firmas de Luma?).");
     }
     return NULL;
+}
+
+bool fs_cia_whole_digest_ok(const uint8_t *expected, const uint8_t got[32])
+{
+    return expected == NULL || memcmp(expected, got, 32) == 0;
 }

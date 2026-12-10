@@ -360,6 +360,35 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
     return true;
 }
 
+bool fs_config_check_self_destination(const fs_config_t *cfg, const char *path, fs_lang lang, fs_config_error_t *err)
+{
+    if (path == NULL || path[0] == '\0') {
+        return fail(err, 0, "%s", FS_TR(lang, "FirmSync does not know the file it runs from (the launcher gave no path)", "FirmSync no sabe de qué archivo se ejecuta (el lanzador no dio ruta)"));
+    }
+    fs_path_result pr = fs_path_check_sd(path);
+    if (pr != FS_PATH_OK) {
+        return fail(err, 0, "%s: %s", path, fs_path_result_message(pr, lang));
+    }
+    if (!fs_path_has_suffix(path, ".3dsx") || !fs_path_inside(path, "sdmc:/3ds")) {
+        return fail(err, 0, FS_TR(lang, "FirmSync runs from %s: self-update replaces only a .3dsx under sdmc:/3ds/", "FirmSync se ejecuta desde %s: la autoactualización solo reemplaza un .3dsx dentro de sdmc:/3ds/"), path);
+    }
+    /* The HBL layout puts FirmSync.3dsx next to its own data (sdmc:/3ds/firmsync/): a direct child is fine, anything
+     * deeper (tmp/, extras/, fake-self/) is a folder FirmSync keeps other files in. */
+    bool in_own = inside_folder(path, FIRMSYNC_DIR);
+    bool direct_child = in_own && strchr(path + strlen(FIRMSYNC_DIR) + 1, '/') == NULL;
+    if ((in_own && !direct_child) || inside_folder(path, cfg->gm9.gm9_folder_path)) {
+        return fail(err, 0, FS_TR(lang, "FirmSync runs from %s, a folder self-update never writes to", "FirmSync se ejecuta desde %s, una carpeta donde la autoactualización nunca escribe"), path);
+    }
+    named_file files[NFILES];
+    config_files(cfg, files);
+    for (size_t i = 0; i < NFILES; i++) {
+        if (same_file(path, files[i].path)) {
+            return fail(err, 0, FS_TR(lang, "FirmSync runs from %s, the file %s owns", "FirmSync se ejecuta desde %s, el archivo de %s"), path, files[i].name);
+        }
+    }
+    return true;
+}
+
 /* Two sections on one repo, one of them installing a CIA: the CIA record is kept by repo, so they would fight. */
 static bool check_app_repos(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
 {

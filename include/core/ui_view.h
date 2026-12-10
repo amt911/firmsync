@@ -54,6 +54,17 @@ typedef struct {
     const char *source;        /* "GitHub", "GitLab", "Codeberg", "Universal-DB"; NULL = not shown */
 } fs_uv_app;
 
+/* What the FirmSync row of the top screen says about FirmSync's own release. */
+typedef enum {
+    FS_UV_SELF_NONE = 0,   /* not checked, or up to date: nothing is shown */
+    FS_UV_SELF_AVAILABLE,  /* a newer release can be installed (the chip is shown) */
+    FS_UV_SELF_DEV,        /* a development build: the latest release is only shown */
+    FS_UV_SELF_DEV_NONE,   /* a development build and nothing is published */
+    FS_UV_SELF_REFUSED,    /* a newer release that must not be used (self_reason says why) */
+    FS_UV_SELF_PUBLISHING, /* a newer release whose file is not attached yet: neutral, "try again in a few minutes" */
+    FS_UV_SELF_OFF,        /* self-update is off for this run (self_reason says why) */
+} fs_uv_self;
+
 typedef struct {
     fs_lang lang;
     const char *version;         /* app version without the "v": "0.2.0" */
@@ -78,6 +89,9 @@ typedef struct {
     const char *apps_error;      /* why apps.ini was not loaded, NULL = fine or absent */
     bool browser_on;             /* [apps] universal_db_browser */
     int nmissing;                /* apps "Install everything missing" would install */
+    fs_uv_self self;             /* FirmSync's own release */
+    const char *self_tag;        /* "v0.2.0" for AVAILABLE, DEV, PUBLISHING and REFUSED */
+    const char *self_reason;     /* why, for OFF and REFUSED (NULL or "" = no reason to show) */
 } fs_ui_view;
 
 /* Fills every field of *m. */
@@ -143,6 +157,12 @@ void fs_ui_build_udb_row(fs_lang lang, const fs_ui_udb_entry *e, fs_ui_app_row *
 /* The entry screen (a confirmation: Yes = add to apps.ini and install). Returns the number of lines. */
 int fs_ui_build_udb_entry_confirm(fs_lang lang, const fs_ui_udb_entry *e, char *title, size_t tcap,
                                   char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+
+/* The confirmation before FirmSync replaces itself: versions, file, size, destination (NULL = the HOME Menu, a CIA),
+ * the checksum, and a dry-run line. Returns the line count (at most FS_UI_CONFIRM_MAX_LINES). */
+int fs_ui_build_self_confirm(fs_lang lang, const char *running, const char *tag, const char *asset, uint64_t size,
+                             const uint8_t sha256[FS_SHA256_SIZE], const char *dest, bool dry_run, char *title, size_t tcap,
+                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
 /* "Remove <name> from the list?": says the app itself stays installed. Returns the line count. */
 int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size_t tcap,

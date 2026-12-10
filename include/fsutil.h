@@ -70,12 +70,16 @@ fs_am_title fs_am_query_title(uint64_t title_id);
 /* Reads the CIA at `path` (inside FS_TMP_DIR) from the SD and checks everything fs_cia_parse_head and the content
  * verifier check, plus the title-class rules (never FirmSync itself). False with the reason in err. */
 bool fs_cia_validate_file(const char *path, fs_lang lang, fs_cia_info *info, char *err, size_t errlen);
+/* The same with the self-update title rule: only FirmSync's own title ID passes (fs_cia_title_check). */
+bool fs_cia_validate_file_ex(const char *path, fs_lang lang, bool self_update, fs_cia_info *info, char *err, size_t errlen);
 
 typedef struct {
     const char *path;     /* the downloaded CIA, inside FS_TMP_DIR */
     bool dry_run;         /* validate only: AM is never called */
     bool delete_first;    /* AM_DeleteTitle on the SD first: only after the user's second confirmation */
     fs_lang lang;
+    bool self_update;     /* the CIA is FirmSync's own update: only its own title ID passes, and delete_first is refused */
+    const uint8_t *expected_sha256; /* NULL = none; else the source's SHA-256 of the whole file, checked on the bytes streamed to AM */
 } fs_cia_install_req;
 
 typedef struct {
@@ -88,7 +92,7 @@ typedef struct {
 
 /* validate (again: no caller can skip it) -> HOME and sleep off -> amInit -> [AM_DeleteTitle] ->
  * AM_InitializeExternalTitleDatabase -> AM_StartCiaInstall on MEDIATYPE_SD -> 256 KiB chunks through FSFILE_Write
- * (Result and byte count checked; the streamed bytes are hashed against the TMD and their head parsed again, and
+ * (Result and byte count checked; the streamed bytes are hashed against the TMD, against `expected_sha256` when set, and their head parsed again, and
  * AM_CancelCIAInstall runs before Finish when they differ from what was validated) -> AM_FinishCiaInstall; AM_CancelCIAInstall on any failure after the start.
  * Never NAND media, never a firmware install, never a ticket deletion. */
 bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, char *err, size_t errlen);

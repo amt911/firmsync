@@ -44,6 +44,7 @@ typedef enum {
     FS_STR_CHIP_UDB_OFF,
     FS_STR_APPS_HINT_REMOVE,
     FS_STR_LIST_HINT,
+    FS_STR_CHIP_SELF,
     FS_STR_COUNT
 } fs_ui_str;
 

@@ -48,6 +48,7 @@ typedef enum {
     FS_UI_ACT_SELECT_DOWN,       /* 106 */
     FS_UI_ACT_TOGGLE_BROWSER,    /* 107: the Universal-DB chip on the Apps page */
     FS_UI_ACT_REMOVE,            /* 108: B on the Apps page, "Remove from list" */
+    FS_UI_ACT_SELF_UPDATE,       /* 109: the "Update FirmSync" chip on the Firmware page (only while an update is available) */
 } fs_ui_action;
 
 #define FS_UI_MAX_APPS 64 /* = FS_APPS_MAX */
@@ -84,6 +85,9 @@ typedef struct {
     char install_line1[24];  /* label of the X button on the Apps page: "Install" / "Update" */
     char install_line2[28];  /*   and the selected app's name */
     bool browser_on;         /* [apps] universal_db_browser: Y searches Universal-DB on the Apps page */
+    char self_pill[56];      /* footer pill of the top screen: "FirmSync v0.2.0 available", "" = none */
+    fs_ui_status self_status; /* its colour */
+    bool self_chip;          /* Firmware page: the touch chip that starts the self-update is shown */
     int nmissing;            /* apps "Install everything missing" would install (L on the Apps page) */
 } fs_ui_model;
 
