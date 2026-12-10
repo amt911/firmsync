@@ -24,6 +24,7 @@ VENDOR_OBJS	:=	$(patsubst %.c,$(HOST_BUILD)/obj/%.o,$(VENDOR_SRCS))
 
 test: $(TEST_BINS)
 	@set -e; for t in $(TEST_BINS); do echo "== $$t"; ./$$t; done
+	@echo "== tools/gen-font-chars.py --selftest"; python3 -I -B tools/gen-font-chars.py --selftest
 
 test-%: $(HOST_BUILD)/test_%
 	./$<

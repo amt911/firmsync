@@ -8,6 +8,9 @@ build/
 *.icn
 *.lst
 *.map
+# UI fonts built from lib/noto-sans by the Makefile (mkbcfnt)
+romfs/fonts/
+romfs/OFL-NotoSans.txt
 # host tests / coverage
 tests/bin/
 *.gcda

@@ -64,6 +64,15 @@ ifneq ($(wildcard $(CURDIR)/romfs),)
 ROMFS		:=	romfs
 endif
 
+# UI fonts: lib/noto-sans/*.ttf -> romfs/fonts/{regular,bold}-<px>.bcfnt (mkbcfnt, built here, never committed), one file per
+# pixel size. Keep this list equal to SLOT_PX in src/core/ui_font.c (tests/test_ui_font.c checks it). mkbcfnt's -s is in points
+# at 96 dpi, so a size of N px is -s N*0.75 (docs/FACTS.md). The glyph list comes from tools/gen-font-chars.py.
+FONT_PX		:=	8 9 10 11 12 14
+FONT_DIR	:=	romfs/fonts
+FONT_FILES	:=	$(foreach px,$(FONT_PX),$(FONT_DIR)/regular-$(px).bcfnt $(FONT_DIR)/bold-$(px).bcfnt)
+FONT_OFL	:=	romfs/OFL-NotoSans.txt
+FONT_CHARS	:=	$(BUILD)/font-chars.txt
+
 APP_TITLE	:=	FirmSync
 APP_DESCRIPTION	:=	Actualiza Luma3DS y GodMode9
 APP_AUTHOR	:=	amt911
@@ -238,7 +247,7 @@ endif
 .PHONY: all clean cia
 
 #---------------------------------------------------------------------------------
-all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES) version-header
+all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES) version-header $(FONT_FILES) $(FONT_OFL)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
 # build/version.h holds FIRMSYNC_VERSION and is rewritten only when VERSION changes, so the
@@ -256,6 +265,30 @@ version-header: $(BUILD)
 $(BUILD):
 	@mkdir -p $@
 
+# The glyph list is rewritten only when its content changes, so the fonts rebuild exactly when a new character appears.
+.PHONY: FORCE
+FORCE:
+$(FONT_CHARS): FORCE | $(BUILD)
+	@python3 -I -B tools/gen-font-chars.py -o $@.new
+	@cmp -s $@.new $@ 2>/dev/null && rm -f $@.new || mv $@.new $@
+
+$(FONT_DIR):
+	@mkdir -p $@
+
+# A font is made only from its own TTF and the glyph list; a failed or empty conversion leaves no file behind.
+$(FONT_DIR)/regular-%.bcfnt: lib/noto-sans/NotoSans-Regular.ttf $(FONT_CHARS) | $(FONT_DIR)
+	@echo regular-$*.bcfnt
+	@mkbcfnt -s "$$(awk 'BEGIN{printf "%g", $* * 0.75}')" -w $(FONT_CHARS) -o $@ $< >$@.log 2>&1 \
+		&& grep -q 'Generated font with [1-9]' $@.log && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+$(FONT_DIR)/bold-%.bcfnt: lib/noto-sans/NotoSans-Bold.ttf $(FONT_CHARS) | $(FONT_DIR)
+	@echo bold-$*.bcfnt
+	@mkbcfnt -s "$$(awk 'BEGIN{printf "%g", $* * 0.75}')" -w $(FONT_CHARS) -o $@ $< >$@.log 2>&1 \
+		&& grep -q 'Generated font with [1-9]' $@.log && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+
+# The font licence travels inside the app, next to the fonts.
+$(FONT_OFL): lib/noto-sans/OFL.txt
+	@cp $< $@
+
 ifneq ($(GFXBUILD),$(BUILD))
 $(GFXBUILD):
 	@mkdir -p $@
@@ -269,7 +302,7 @@ endif
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(TARGET).cia $(GFXBUILD)
+	@rm -fr $(BUILD) $(TARGET).3dsx $(OUTPUT).smdh $(TARGET).elf $(TARGET).cia $(GFXBUILD) $(FONT_DIR) $(FONT_OFL)
 
 #---------------------------------------------------------------------------------
 # CIA: same ELF as the 3dsx, packed by makerom with a banner and an icon.

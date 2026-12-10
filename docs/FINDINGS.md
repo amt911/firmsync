@@ -310,6 +310,16 @@ defines: such a build is never copied to a console, never packaged (`make cia` r
 - Helpers that can fail with no system call failing (`fs_make_parents`: path rules; `fs_read_file`: size over the cap, short read, malloc) return a reason (`fs_io_fail`, `core/ioreason.c`) and a code only when a system call set one; messages print `errno N` only then, never a stale value. `write_all` clears `errno` first. Rename failures keep theirs in `rename_ctx.err` and log `ERROR rename A -> B: errno N`.
 - The Azahar scenario `P` found nothing wrong: the three files land at the configured paths and none at a default path.
 
+- citro2d text scale 1.0 is **not** the font's pixel size for a custom font, whatever its header says ("native size"): citro2d normalises a font to a 30 px cell, so a BCFNT whose `tglp->cellHeight` is H draws at scale `H / 30` for one texel per pixel (at 1.0 the first attempt came out about 2x too big, 12 px text looked like 25 px). With that scale the measured widths are whole numbers; the cell height, not the line feed, is the divisor (line feed 12 with cell height 13 gave 43.38, not 47). *(Azahar, 2026-12-10)*
+- `romfs:` is not mounted yet when `fs_ui_init` runs (`src/main.c` calls `romfsInit()` after it): fonts loaded inside `fs_ui_init` all failed (`fopen` of `romfs:/cacert.pem` returned NULL too) and every string silently fell back to the system font, so the AFTER screenshot looked identical to BEFORE. Fonts are loaded by `fs_ui_load_fonts` after `romfsInit` succeeds. The fallback log line is the clue (the log directory must exist on the emulated SD to see it: seed `3ds/firmsync/`).
+- `C3D_FrameEnd` only queues the frame: the GPU may still read the font and sprite sheets after it returns, so freeing
+  them right after the last frame can free textures in use. `fs_ui_exit` first runs an empty `C3D_FrameBegin(0)` /
+  `C3D_FrameEnd(0)`: without `C3D_FRAME_NONBLOCK`, `C3D_FrameBegin` calls `C3Di_WaitAndClearQueue(-1)`, which waits
+  until the GPU queue is idle, and `C3D_FrameEnd` skips render targets nothing drew on (citro3d v1.7.1, the container's
+  `citro3d 1.7.1-2`: `source/renderqueue.c:170` and `:224`; `c3d/renderqueue.h:24`). Azahar exits cleanly to its game
+  list; that says nothing about the hardware's timing.
+- `tools/mutation.sh` snapshots `git ls-files`: a new file that is not at least added is missing from the snapshot, and the run stops with "the unmutated tests ... fail". `tests/test_ui_font.c` reads the Makefile from the repo root, which the snapshot has.
+
 ## CIA installs: the SD title database already exists (v0.2.1, 2026-12-10)
 
 On the user's console every CIA install (FirmSync's self-update included) stopped at

@@ -222,14 +222,7 @@ its starved results were inflated garbage (see the claude-md template, § *Heavy
 
 ## Stack
 
-| Piece | Version / source | Role |
-| --- | --- | --- |
-| devkitARM + libctru | `devkitpro/devkitarm` container pinned by digest, plus libctru 2.7.1 pinned by `tools/dkp-setup.sh` | 3DS toolchain, system calls, text console |
-| 3ds portlibs | exact names verified with `dkp-pacman -Ss` in `docs/RESEARCH.md` | libcurl + mbedtls (HTTPS), libarchive + zlib (unzip) |
-| cJSON | vendored in `lib/cJSON/` | `state.json`, GitHub API responses |
-| makerom + bannertool | pinned release + SHA-256 in `tools/setup-cia-tools.sh` | `.cia` packaging, banner and icon |
-| gcc (host) | system gcc | `make test` over `src/core/` |
-| Azahar (emulator) | optional | UI and navigation only |
+Toolchain, libraries and their versions: [docs/agents/stack.md](docs/agents/stack.md).
 
 ## Repository layout
 
@@ -239,13 +232,15 @@ firmsync/
 ├── resources/              # icon, banner, banner audio, RSF for the CIA
 ├── romfs/                  # cacert.pem
 ├── lib/cJSON/              # vendored, MIT (v1.7.19)
+├── lib/noto-sans/          # vendored, OFL 1.1 (v2.015): the Makefile builds romfs/fonts/*.bcfnt (gitignored)
 ├── include/                # headers shared by src/ and tests/
 ├── src/
 │   ├── core/               # PURE logic — no <3ds.h>, compiled by `make test` with host gcc:
 │   │                       #   hash, version, firm, paths, text, config, state (JSON), gm9_policy,
 │   │                       #   ui_layout (buttons, hit-testing, input -> action, confirm-dialog guard), ui_text (EN/ES labels),
 │   │                       #   ui_view (app data -> screen model: pills, fields, actions, footer, Apps page, install confirmation),
-│   │                       #   apps (installed-version status of extra apps; apps.ini lives in config), source (GitHub/Codeberg/GitLab/Universal-DB forms and URL rules)
+│   │                       #   apps (installed-version status of extra apps; apps.ini lives in config), source (GitHub/Codeberg/GitLab/Universal-DB forms and URL rules),
+│   │                       #   ui_font (bundled-font sizes, fit, "…" cut)
 │   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
 ├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
@@ -409,6 +404,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
     todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on
     milestones 5–8 ("2 a la vez").
+  - **Crisp text** (user, 2026-12-10: "El texto se ve algo borroso"; took the agent's recommendation): Noto Sans
+    bitmap fonts at exact px, system font only as fallback (`docs/superpowers/specs/2026-12-10-crisp-text-design.md`).
 
 ## Git & GitHub
 
