@@ -910,8 +910,32 @@ static void log_not_copied(const char *app_name, const fs_extras_plan *plan, siz
     }
 }
 
+/* The extras of an app: files under FS_EXTRAS_DIR/<app>/. */
+static bool load_extras_file(const fs_extra_item *it, uint8_t **data, size_t *len, fs_lang lang, char *err, size_t errlen, void *ctx)
+{
+    const char *app_name = ctx;
+    char src[EXTRAS_SRC_MAX];
+    if (snprintf(src, sizeof(src), FS_EXTRAS_DIR "/%s/%s", app_name, it->dest + 6) >= (int)sizeof(src)) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "Extras: a path is too long.", "Extras: una ruta es demasiado larga."));
+        return false;
+    }
+    if (!fs_read_file(src, FS_EXTRAS_MAX_FILE_BYTES, data, len) || *len != it->size) {
+        free(*data);
+        *data = NULL;
+        snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s (or it changed).", "Extras: no se pudo leer %s (o cambió)."), src);
+        return false;
+    }
+    return true;
+}
+
 bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
                      fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen)
+{
+    return fs_extras_apply_from(cfg, state, app_name, plan, dry_run, lang, load_extras_file, (void *)app_name, res, err, errlen);
+}
+
+bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
+                          fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_apply_result *res, char *err, size_t errlen)
 {
     memset(res, 0, sizeof(*res));
     res->planned = (unsigned)fs_extras_to_write(plan);
@@ -956,18 +980,9 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
             log_not_copied(app_name, plan, i, lang);
             return false;
         }
-        char src[EXTRAS_SRC_MAX];
-        if (snprintf(src, sizeof(src), FS_EXTRAS_DIR "/%s/%s", app_name, it->dest + 6) >= (int)sizeof(src)) {
-            snprintf(err, errlen, "%s", FS_TR(lang, "Extras: a path is too long.", "Extras: una ruta es demasiado larga."));
-            res->failed++;
-            log_not_copied(app_name, plan, i, lang);
-            return false;
-        }
         uint8_t *data = NULL;
         size_t len = 0;
-        if (!fs_read_file(src, FS_EXTRAS_MAX_FILE_BYTES, &data, &len) || len != it->size) {
-            free(data);
-            snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s (or it changed).", "Extras: no se pudo leer %s (o cambió)."), src);
+        if (!load(it, &data, &len, lang, err, errlen, load_ctx)) {
             res->failed++;
             log_not_copied(app_name, plan, i, lang);
             return false;
