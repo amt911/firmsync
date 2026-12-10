@@ -651,6 +651,34 @@ static void test_messages(void)
     }
 }
 
+static void test_free_with_tmp_and_postcheck(void)
+{
+    /* the .tmp already uses `size` bytes: counted again by the decision, it would refuse a sync that fits */
+    fs_cn_input in = base();
+    in.sd.size = 1000;
+    in.ctr.read = FS_CN_READ_OK;
+    in.ctr.size = 900;
+    uint64_t need = 1000 + 900 + FS_CN_SPACE_MARGIN;
+    in.free_known = true;
+    in.free_bytes = need - 1000 - 1; /* the free space after the .tmp was written, a byte short */
+    CHECK_EQ_INT(fs_cn_decide(&in).reason, FS_CN_R_SPACE_LOW);
+    in.free_bytes = fs_cn_free_with_tmp(in.free_bytes, in.sd.size);
+    CHECK_EQ_INT(fs_cn_decide(&in).reason, FS_CN_R_SPACE_LOW); /* still a byte short */
+    in.free_bytes = fs_cn_free_with_tmp(need - 1000, in.sd.size);
+    CHECK(fs_cn_decide(&in).action != FS_CN_REFUSED); /* exactly enough once the .tmp is added back */
+    in.free_bytes = need - 1000; /* without the add-back: refused (the bug this fixes) */
+    CHECK_EQ_INT(fs_cn_decide(&in).reason, FS_CN_R_SPACE_LOW);
+    CHECK(fs_cn_free_with_tmp(UINT64_MAX - 1, 5) == UINT64_MAX); /* saturates */
+    CHECK(fs_cn_free_with_tmp(7, 5) == 12);
+
+    CHECK_EQ_INT(fs_cn_postcheck(true, true, true), FS_CN_POST_OK);
+    CHECK_EQ_INT(fs_cn_postcheck(true, true, false), FS_CN_POST_OK);
+    CHECK_EQ_INT(fs_cn_postcheck(true, false, true), FS_CN_POST_RESTORE);
+    CHECK_EQ_INT(fs_cn_postcheck(true, false, false), FS_CN_POST_REMOVE_NEW);
+    CHECK_EQ_INT(fs_cn_postcheck(false, false, true), FS_CN_POST_UNKNOWN);
+    CHECK_EQ_INT(fs_cn_postcheck(false, true, false), FS_CN_POST_UNKNOWN); /* a failed read never counts as equal */
+}
+
 int main(void)
 {
     test_dest_check();
@@ -671,5 +699,6 @@ int main(void)
     test_precedence();
     test_recheck();
     test_messages();
+    test_free_with_tmp_and_postcheck();
     return CHECK_DONE();
 }

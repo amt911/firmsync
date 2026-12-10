@@ -153,4 +153,18 @@ const char *fs_cn_reason_message(fs_cn_reason r, fs_cn_comp comp, fs_lang lang);
 const char *fs_cn_force_message(unsigned bit, const fs_version_t *sd, const fs_version_t *running, fs_lang lang, char *buf, size_t n);
 const char *fs_cn_recheck_message(fs_cn_recheck_result r, fs_lang lang);
 
+/* Free space as the second re-check sees it: the <dest>.tmp already written takes `tmp_size` of the free bytes, and fs_cn_decide
+ * counts the .tmp itself in what it needs, so the .tmp is added back (saturating) rather than counted twice. */
+uint64_t fs_cn_free_with_tmp(uint64_t free_bytes, uint64_t tmp_size);
+
+/* What to do after the swap, when the file now at <dest> is read back. `target_existed`: a CTRNAND file was replaced (so a
+ * .bak holds it). */
+typedef enum {
+    FS_CN_POST_OK = 0,       /* read back, hash equal: done */
+    FS_CN_POST_RESTORE,      /* read back, hash differs, a file was replaced: <dest> -> <dest>.tmp, then <dest>.bak -> <dest> */
+    FS_CN_POST_REMOVE_NEW,   /* read back, hash differs, nothing was replaced: <dest> -> <dest>.tmp, CTRNAND has no file again */
+    FS_CN_POST_UNKNOWN,      /* the read failed: the state is unknown, NAND is not touched */
+} fs_cn_post;
+fs_cn_post fs_cn_postcheck(bool read_ok, bool hash_equal, bool target_existed);
+
 #endif

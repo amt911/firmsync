@@ -69,8 +69,11 @@ int fs_cn_build_confirm(fs_lang lang, const fs_cn_confirm_in *c, char *title, si
     snprintf(tmp, sizeof(tmp), FS_TR(lang, "Battery: %s", "Batería: %s"), batt);
     fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     if (c->dry_run) {
-        fs_ui_sanitize(FS_TR(lang, "Dry run: a temp file is written to CTRNAND, then deleted.",
-                             "Simulacro: archivo temporal en CTRNAND, luego se borra."),
+        fs_ui_sanitize(FS_TR(lang, "Dry run: writes, checks and deletes a temporary file on CTRNAND; no backup, no rename",
+                             "Simulacro: escribe, comprueba y borra un archivo temporal en CTRNAND; sin copia ni renombrado"),
+                       lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    } else if (!c->ctr_present) {
+        fs_ui_sanitize(FS_TR(lang, "No file on CTRNAND yet; no backup needed.", "Aún no hay archivo en CTRNAND; no hace falta copia."),
                        lines[k++], FS_UI_CONFIRM_LINE_MAX);
     } else {
         fs_ui_sanitize(FS_TR(lang, "The old file is kept as .bak next to it.", "El actual se guarda como .bak a su lado."),
@@ -80,6 +83,49 @@ int fs_cn_build_confirm(fs_lang lang, const fs_cn_confirm_in *c, char *title, si
                          "Ten copia de la NAND (GodMode9) y una SD que arranque."),
                    lines[k++], FS_UI_CONFIRM_LINE_MAX);
     return k;
+}
+
+/* The "what to do" tail of a failed restore: each file and where it is, in GodMode9's own path style. */
+static void hint_text(fs_lang lang, fs_cn_hint h, const char *dest, char *out, size_t cap)
+{
+    switch (h) {
+    case FS_CN_HINT_STRANDED:
+        snprintf(out, cap,
+                 FS_TR(lang, "nand:%s is MISSING. The old file is nand:%s.bak, the verified new one nand:%s.tmp. With GodMode9 rename 1:%s.bak (or 1:%s.tmp) to 1:%s.",
+                       "FALTA nand:%s. El archivo anterior está en nand:%s.bak y el nuevo verificado en nand:%s.tmp. Con GodMode9 renombra 1:%s.bak (o 1:%s.tmp) a 1:%s."),
+                 dest, dest, dest, dest, dest, dest);
+        break;
+    case FS_CN_HINT_RESTORE_STRANDED:
+        snprintf(out, cap,
+                 FS_TR(lang, "nand:%s is MISSING. The old file is nand:%s.bak; the new one, which did not match the SD file, is nand:%s.tmp. With GodMode9 rename 1:%s.bak to 1:%s.",
+                       "FALTA nand:%s. El archivo anterior está en nand:%s.bak; el nuevo, que no coincidía con el de la SD, en nand:%s.tmp. Con GodMode9 renombra 1:%s.bak a 1:%s."),
+                 dest, dest, dest, dest, dest);
+        break;
+    case FS_CN_HINT_BAD_AT_DEST:
+        snprintf(out, cap,
+                 FS_TR(lang, "nand:%s holds a file that does not match the SD file. The old file is nand:%s.bak. With GodMode9 copy 1:%s.bak over 1:%s.",
+                       "nand:%s tiene un archivo que no coincide con el de la SD. El anterior está en nand:%s.bak. Con GodMode9 copia 1:%s.bak sobre 1:%s."),
+                 dest, dest, dest, dest);
+        break;
+    case FS_CN_HINT_BAD_AT_DEST_NO_BAK:
+        snprintf(out, cap,
+                 FS_TR(lang, "nand:%s holds a file that does not match the SD file; there was no file before, so there is no backup. With GodMode9 delete 1:%s.",
+                       "nand:%s tiene un archivo que no coincide con el de la SD; antes no había archivo, así que no hay copia. Con GodMode9 borra 1:%s."),
+                 dest, dest);
+        break;
+    case FS_CN_HINT_UNVERIFIED:
+        snprintf(out, cap,
+                 FS_TR(lang, "nand:%s could not be read back: its state is unknown. Check 1:%s in GodMode9; the old file is nand:%s.bak.",
+                       "No se pudo releer nand:%s: se ignora su estado. Comprueba 1:%s con GodMode9; el archivo anterior está en nand:%s.bak."),
+                 dest, dest, dest);
+        break;
+    case FS_CN_HINT_UNVERIFIED_NO_BAK:
+        snprintf(out, cap,
+                 FS_TR(lang, "nand:%s could not be read back: its state is unknown. Check 1:%s in GodMode9; there was no file before, so there is no .bak.",
+                       "No se pudo releer nand:%s: se ignora su estado. Comprueba 1:%s con GodMode9; antes no había archivo, así que no hay .bak."),
+                 dest, dest);
+        break;
+    }
 }
 
 void fs_cn_build_result(fs_lang lang, const fs_cn_file_result *r, size_t n, bool dry_run, char *out, size_t cap)
@@ -116,10 +162,9 @@ void fs_cn_build_result(fs_lang lang, const fs_cn_file_result *r, size_t n, bool
         if (o == FS_CN_O_FAILED_RESTORED) {
             add(out, cap, &len, "%s", FS_TR(lang, "; the previous file was restored.", "; se restauró el archivo anterior."));
         } else if (o == FS_CN_O_FAILED_RESTORE_FAILED) {
-            add(out, cap, &len,
-                FS_TR(lang, "; the old file is nand:%s.bak. With GodMode9 rename 1:%s.bak back to 1:%s.",
-                      "; el archivo anterior está en nand:%s.bak. Con GodMode9 renombra 1:%s.bak a 1:%s."),
-                r[i].dest, r[i].dest, r[i].dest);
+            char hint[420];
+            hint_text(lang, r[i].hint, r[i].dest, hint, sizeof(hint));
+            add(out, cap, &len, "; %s", hint);
         }
     }
     bool first = true;
@@ -154,10 +199,12 @@ void fs_cn_build_log_line(fs_lang lang, const fs_cn_file_result *r, char *out, s
             r->detail != NULL ? r->detail : "?");
         break;
     case FS_CN_O_FAILED_RESTORE_FAILED:
-        add(out, cap, &len,
-            FS_TR(lang, "FAILED: %s; RESTORE FAILED, the old file is nand:%s.bak (GodMode9: rename 1:%s.bak back)",
-                  "FALLO: %s; NO SE PUDO RESTAURAR, el archivo anterior está en nand:%s.bak (GodMode9: renombra 1:%s.bak)"),
-            r->detail != NULL ? r->detail : "?", r->dest, r->dest);
+        {
+            char hint[420];
+            hint_text(lang, r->hint, r->dest, hint, sizeof(hint));
+            add(out, cap, &len, FS_TR(lang, "FAILED: %s; RESTORE FAILED: %s", "FALLO: %s; NO SE PUDO RESTAURAR: %s"),
+                r->detail != NULL ? r->detail : "?", hint);
+        }
         break;
     case FS_CN_O_NOT_RUN:
         add(out, cap, &len, "%s", FS_TR(lang, "not attempted", "no se intentó"));

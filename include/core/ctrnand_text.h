@@ -40,11 +40,22 @@ typedef enum {
     FS_CN_O_FAILED_RESTORE_FAILED, /* failed after the backup AND the previous file could not be put back: <dest>.bak holds it */
 } fs_cn_outcome;
 
+/* What the user must do after FS_CN_O_FAILED_RESTORE_FAILED: where each file is. A .bak is never named when none exists. */
+typedef enum {
+    FS_CN_HINT_STRANDED = 0,       /* <dest> missing; old file <dest>.bak, verified new file <dest>.tmp (the swap failed and so did the undo) */
+    FS_CN_HINT_RESTORE_STRANDED,   /* <dest> missing; old file <dest>.bak, new file that did NOT match the SD one in <dest>.tmp */
+    FS_CN_HINT_BAD_AT_DEST,        /* <dest> holds the new file that did not match; old file <dest>.bak; moving it away failed */
+    FS_CN_HINT_BAD_AT_DEST_NO_BAK, /* the same, but there was no file before: no backup exists */
+    FS_CN_HINT_UNVERIFIED,         /* <dest> could not be read back: state unknown; old file <dest>.bak */
+    FS_CN_HINT_UNVERIFIED_NO_BAK,  /* the same, there was no file before */
+} fs_cn_hint;
+
 typedef struct {
     fs_cn_comp comp;
     const char *dest;
     fs_cn_outcome outcome;
     const char *detail;  /* the reason of a failure (may be NULL) */
+    fs_cn_hint hint;     /* for FS_CN_O_FAILED_RESTORE_FAILED */
 } fs_cn_file_result;
 
 /* The second confirmation of a forced sync: one block per set bit of `mask` (fs_cn_force_message, wrapped), nothing dropped.

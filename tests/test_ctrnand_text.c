@@ -55,7 +55,9 @@ static void test_confirm(void)
     c.dry_run = true;
     n = fs_cn_build_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK(any_line_has(lines, n, "Dry run"));
-    CHECK(any_line_has(lines, n, "temp file"));
+    CHECK(any_line_has(lines, n, "temporary file"));
+    CHECK(any_line_has(lines, n, "no backup, no rename"));
+    CHECK(!any_line_has(lines, n, ".bak kept"));
     CHECK(any_line_has(lines, n, "CTRNAND"));
     n = fs_cn_build_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
     CHECK(any_line_has(lines, n, "Simulacro"));
@@ -67,6 +69,8 @@ static void test_confirm(void)
     c.battery_percent = -1;
     n = fs_cn_build_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK(any_line_has(lines, n, "missing"));
+    CHECK(any_line_has(lines, n, "no backup needed")); /* nothing to back up: no .bak is promised */
+    CHECK(!any_line_has(lines, n, ".bak"));
     CHECK(any_line_has(lines, n, "unknown"));
     CHECK(!any_line_has(lines, n, "10111213"));
     c.battery_percent = 15;
@@ -76,6 +80,7 @@ static void test_confirm(void)
     CHECK(any_line_has(lines, n, "cargador"));
     CHECK(any_line_has(lines, n, "copia de la NAND"));
     CHECK(any_line_has(lines, n, "no existe"));
+    CHECK(any_line_has(lines, n, "no hace falta copia"));
 
     /* GodMode9 */
     c = conf();
@@ -96,8 +101,8 @@ static void test_result(void)
 {
     char out[300];
     fs_cn_file_result r[2] = {
-        {FS_CN_LUMA, "/boot.firm", FS_CN_O_WRITTEN, NULL},
-        {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_WRITTEN, NULL},
+        {FS_CN_LUMA, "/boot.firm", FS_CN_O_WRITTEN, NULL, FS_CN_HINT_STRANDED},
+        {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_WRITTEN, NULL, FS_CN_HINT_STRANDED},
     };
     fs_cn_build_result(FS_LANG_EN, r, 2, false, out, sizeof(out));
     CHECK(strstr(out, "2 of 2 written") != NULL);
@@ -152,8 +157,8 @@ static void test_restore_outcomes(void)
 {
     char out[400];
     fs_cn_file_result r[2] = {
-        {FS_CN_LUMA, "/boot.firm", FS_CN_O_FAILED_RESTORED, "Could not put /boot.firm in place."},
-        {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_NOT_RUN, NULL},
+        {FS_CN_LUMA, "/boot.firm", FS_CN_O_FAILED_RESTORED, "Could not put /boot.firm in place.", FS_CN_HINT_STRANDED},
+        {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_NOT_RUN, NULL, FS_CN_HINT_STRANDED},
     };
     fs_cn_build_result(FS_LANG_EN, r, 2, false, out, sizeof(out));
     CHECK(strstr(out, "0 of 2 written") != NULL);
@@ -177,7 +182,7 @@ static void test_restore_outcomes(void)
     CHECK(strstr(out, "1:/boot.firm.bak") != NULL);
     CHECK(strstr(out, "renombra") != NULL);
     /* GodMode9 payload: its own .bak */
-    fs_cn_file_result g = {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_FAILED_RESTORE_FAILED, "x"};
+    fs_cn_file_result g = {FS_CN_GM9, "/rw/luma/payloads/GodMode9.firm", FS_CN_O_FAILED_RESTORE_FAILED, "x", FS_CN_HINT_STRANDED};
     fs_cn_build_result(FS_LANG_EN, &g, 1, false, out, sizeof(out));
     CHECK(strstr(out, "1:/rw/luma/payloads/GodMode9.firm.bak") != NULL);
     /* the log line is just as loud */
@@ -273,7 +278,7 @@ static void test_force_confirm(void)
 static void test_log_line(void)
 {
     char out[300];
-    fs_cn_file_result r = {FS_CN_LUMA, "/boot.firm", FS_CN_O_WRITTEN, NULL};
+    fs_cn_file_result r = {FS_CN_LUMA, "/boot.firm", FS_CN_O_WRITTEN, NULL, FS_CN_HINT_STRANDED};
     fs_cn_build_log_line(FS_LANG_EN, &r, out, sizeof(out));
     CHECK(strstr(out, "nand:/boot.firm") != NULL && strstr(out, "written") != NULL);
     r.outcome = FS_CN_O_FAILED;
@@ -288,35 +293,47 @@ static void test_log_line(void)
     CHECK(strstr(out, "simulacro") != NULL);
 }
 
-/* The loud text of a failed restore must reach the screen in full: it carries the 1: path the user has to rename in
- * GodMode9. fs_cn_wrap loses nothing, and says so (-1) when it cannot keep everything. */
+/* The loud text of a failed restore must reach the screen in full and name the right files: never a .bak that does not
+ * exist, always the .tmp when it is the new file's place. fs_cn_wrap loses nothing, and says so (-1) when it cannot. */
 static void test_restore_failed_fits_the_screen(void)
 {
     static const char *dests[] = {"/boot.firm", "/rw/luma/payloads/GodMode9.firm"};
     for (int lang = 0; lang < 2; lang++) {
         for (size_t d = 0; d < 2; d++) {
-            fs_cn_file_result r = {FS_CN_LUMA, dests[d], FS_CN_O_FAILED_RESTORE_FAILED, lang ? "el archivo falta en CTRNAND" : "the file is missing from CTRNAND"};
-            char text[400], lines[16][FS_UI_CONFIRM_LINE_MAX], joined[800] = "", want[400];
-            fs_cn_build_result((fs_lang)lang, &r, 1, false, text, sizeof(text));
-            int n = fs_cn_wrap(text, 46, 16, lines);
-            CHECK(n >= 1 && n <= 12);
-            size_t w = 0;
-            for (const char *c = text; *c != '\0'; c++) {
-                if (*c != ' ') {
-                    want[w++] = *c;
-                }
-            }
-            want[w] = '\0';
-            for (int i = 0; i < n; i++) {
-                CHECK(strlen(lines[i]) <= 46);
-                for (const char *c = lines[i]; *c != '\0'; c++) {
+            for (int h = FS_CN_HINT_STRANDED; h <= FS_CN_HINT_UNVERIFIED_NO_BAK; h++) {
+                fs_cn_file_result r = {FS_CN_LUMA, dests[d], FS_CN_O_FAILED_RESTORE_FAILED, lang ? "el archivo falta en CTRNAND" : "the file is missing from CTRNAND", (fs_cn_hint)h};
+                char text[500], lines[16][FS_UI_CONFIRM_LINE_MAX], joined[900] = "", want[500], log[500];
+                fs_cn_build_result((fs_lang)lang, &r, 1, false, text, sizeof(text));
+                int n = fs_cn_wrap(text, 46, 16, lines);
+                CHECK(n >= 1 && n <= 16);
+                size_t w = 0;
+                for (const char *c = text; *c != '\0'; c++) {
                     if (*c != ' ') {
-                        strncat(joined, c, 1);
+                        want[w++] = *c;
                     }
                 }
+                want[w] = '\0';
+                for (int i = 0; i < n; i++) {
+                    CHECK(strlen(lines[i]) <= 46);
+                    for (const char *c = lines[i]; *c != '\0'; c++) {
+                        if (*c != ' ') {
+                            strncat(joined, c, 1);
+                        }
+                    }
+                }
+                CHECK_EQ_STR(joined, want); /* nothing cut */
+                CHECK(strstr(text, "1:") != NULL);
+                bool no_bak = h == FS_CN_HINT_BAD_AT_DEST_NO_BAK || h == FS_CN_HINT_UNVERIFIED_NO_BAK;
+                char bak[100];
+                snprintf(bak, sizeof(bak), "%s.bak", dests[d]);
+                bool names_bak = strstr(text, bak) != NULL;
+                CHECK_EQ_INT(names_bak, !no_bak); /* a .bak that does not exist is never named */
+                char tmp[100];
+                snprintf(tmp, sizeof(tmp), "%s.tmp", dests[d]);
+                CHECK_EQ_INT(strstr(text, tmp) != NULL, h == FS_CN_HINT_STRANDED || h == FS_CN_HINT_RESTORE_STRANDED);
+                fs_cn_build_log_line((fs_lang)lang, &r, log, sizeof(log));
+                CHECK_EQ_INT(strstr(log, bak) != NULL, !no_bak);
             }
-            CHECK_EQ_STR(joined, want); /* nothing cut */
-            CHECK(strstr(text, "1:") != NULL);
         }
     }
     char lines[4][FS_UI_CONFIRM_LINE_MAX];

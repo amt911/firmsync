@@ -339,3 +339,19 @@ const char *fs_cn_recheck_message(fs_cn_recheck_result r, fs_lang lang)
     }
     return "?";
 }
+
+uint64_t fs_cn_free_with_tmp(uint64_t free_bytes, uint64_t tmp_size)
+{
+    return sat_add(free_bytes, tmp_size);
+}
+
+fs_cn_post fs_cn_postcheck(bool read_ok, bool hash_equal, bool target_existed)
+{
+    if (!read_ok) {
+        return FS_CN_POST_UNKNOWN;
+    }
+    if (hash_equal) {
+        return FS_CN_POST_OK;
+    }
+    return target_existed ? FS_CN_POST_RESTORE : FS_CN_POST_REMOVE_NEW;
+}

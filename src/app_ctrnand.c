@@ -207,7 +207,7 @@ void fs_app_cn_sync(fs_app *app, fs_cn_ask_fn ask, fs_cn_show_fn show, void *ctx
         const fs_cn_item *it = &app->cn[i];
         if (it->checked && (it->dec.action == FS_CN_OFFER || it->dec.action == FS_CN_NEEDS_FORCE)) {
             idx[nres] = i;
-            res[nres] = (fs_cn_file_result){it->in.comp, it->in.dest, FS_CN_O_NOT_RUN, NULL};
+            res[nres] = (fs_cn_file_result){it->in.comp, it->in.dest, FS_CN_O_NOT_RUN, NULL, FS_CN_HINT_STRANDED};
             detail[nres][0] = '\0';
             nres++;
         }
