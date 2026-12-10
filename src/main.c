@@ -579,7 +579,7 @@ static bool ui_udb_entry(session *s, const fs_udb_t *db, const fs_udb_hit *h)
     char name[FS_APP_NAME_MAX];
     int idx = fs_app_apps_add(app, h->slug, h->title, name);
     if (idx < 0) {
-        return false; /* the reason is on screen and in the log */
+        return true; /* leave the browser: the reason is on the bottom screen (and in the log) */
     }
     s->selected = idx;
     begin_busy(s, FS_TR(app->lang, "Checking…", "Comprobando…"), -1);

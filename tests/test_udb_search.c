@@ -200,6 +200,28 @@ static void test_text(void)
     fs_udb_free(db);
 }
 
+/* A DS entry whose download is a .3dsx is not for the 3DS; a title-prefix match comes before a title that merely sorts earlier. */
+static void test_system_filter_and_prefix_rank(void)
+{
+    static const char JSON[] =
+        "["
+        "{\"slug\":\"ds-with-3dsx\",\"title\":\"Anemone DS\",\"author\":\"x\",\"version\":\"1\",\"systems\":[\"DS\"],"
+        " \"downloads\":{\"a.3dsx\":{\"url\":\"https://x/a.3dsx\",\"size\":5}}},"
+        "{\"slug\":\"ab-anemone\",\"title\":\"Ab theme\",\"author\":\"x\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+        " \"downloads\":{\"a.3dsx\":{\"url\":\"https://x/b.3dsx\",\"size\":5}}},"
+        "{\"slug\":\"zz\",\"title\":\"Anemone Zed\",\"author\":\"x\",\"version\":\"1\",\"systems\":[\"3DS\"],"
+        " \"downloads\":{\"a.3dsx\":{\"url\":\"https://x/z.3dsx\",\"size\":5}}}"
+        "]";
+    static fs_udb_results r;
+    fs_udb_t *db = open_db(JSON);
+    fs_udb_search(db, "anemone", NULL, &r);
+    CHECK(!has_slug(&r, "ds-with-3dsx"));
+    CHECK_EQ_INT((int)r.n, 2);
+    CHECK_EQ_STR(r.hits[0].slug, "zz");        /* starts with the query, although "Ab theme" sorts first */
+    CHECK_EQ_STR(r.hits[1].slug, "ab-anemone");
+    fs_udb_free(db);
+}
+
 int main(void)
 {
     test_filters();
@@ -207,5 +229,6 @@ int main(void)
     test_listed();
     test_limit();
     test_text();
+    test_system_filter_and_prefix_rank();
     return CHECK_DONE();
 }
