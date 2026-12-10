@@ -143,6 +143,7 @@ que solo se ha visto la interfaz.
    **un simulacro escribe igualmente un archivo temporal `.tmp` en CTRNAND y lo borra**, y el recordatorio de la copia de la NAND.
    Si Luma en ejecución no es la versión de la SD (más antigua, más nueva, no comparable) o existe el archivo
    `sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand`, sale una **segunda** pregunta con el motivo.
+   - Un simulacro **nunca crea carpetas** en CTRNAND: si falta `/rw/luma/payloads` acaba bien y dice que la copia real la crearía.
    - PASS: abajo `Simulacro: 2 de 2 comprobados, no se reemplazó nada.`; con GodMode9 los SHA-256 de `1:/boot.firm` y del
      payload siguen iguales que antes; no queda ningún `.tmp` ni `.bak` nuevo.
 3. **Copia real (`dry_run = false`).** Igual; tras el Sí, abajo `CTRNAND: 2 de 2 escritos.`

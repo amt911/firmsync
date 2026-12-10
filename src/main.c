@@ -552,6 +552,7 @@ static void ui_luma(session *s, bool auto_yes)
         snprintf(s->label, sizeof(s->label), FS_TR(app->lang, "Installing Luma3DS…", "Instalando Luma3DS…"));
         begin_busy(s, FS_TR(app->lang, "Writing to the SD. Do not turn off the console.", "Escribiendo en la SD. No apagues la consola."), -1);
         fs_app_luma_install(app, job);
+        fs_app_cn_check(app); /* the SD file changed: the CTRNAND comparison is read again (read-only) */
         end_busy(s);
     }
     fs_app_luma_job_free(job);
@@ -726,6 +727,7 @@ static void discard_input(void);
 static void ui_toggle_browser(session *s)
 {
     fs_app_set_browser(s->app, !s->app->cfg.universal_db_browser);
+    fs_app_cn_check(s->app); /* config.ini was rewritten: read the CTRNAND comparison again (read-only) */
 }
 
 /* The entry as plain data for the view builders (strings point into `h` and `desc`). */

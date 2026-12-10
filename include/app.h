@@ -266,7 +266,8 @@ size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax);
 /* ===== CTRNAND sync (milestone 6, src/app_ctrnand.c) ===================================================== */
 
 /* Reads the SD files and CTRNAND (READ-ONLY), the battery, the free space and the running Luma, and fills app->cn[]. Called
- * after every check; never writes anything. */
+ * after every check, after a Luma install and after config.ini is rewritten; never writes anything. Milestone 7 calls it
+ * after it installs the GodMode9 payload on the SD, so the card compares the new file. */
 void fs_app_cn_check(fs_app *app);
 
 /* The card note of component `i`: "CTRNAND: same as SD". False (empty note) when the sync is off or there is nothing to say. */

@@ -289,3 +289,9 @@ The code is returned by the ARCHIVE open, not by a file open, so `fs_nand_read` 
 not read (0xC8804478)` and Y stays disabled, which is the safe behaviour. Nothing about the real console follows from this:
 whether a homebrew can open that archive on hardware is the open question of RESEARCH §1 (read-only first).
 
+## Fake-env builds are for the emulator only (milestone 6, 2026-12-10)
+
+`-DFIRMSYNC_FAKE_CTRNAND_ENV` makes the app lie about the battery, the running Luma and an unreadable CTRNAND (shown as
+"missing") so Azahar can reach the confirmation screens. The same goes for the other `FIRMSYNC_FAKE_*` and `FIRMSYNC_AUTORUN`
+defines: such a build is never copied to a console, never packaged (`make cia` refuses it), and never run by CI.
+
