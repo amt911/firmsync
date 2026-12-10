@@ -66,6 +66,10 @@ bool fs_state_parse(const char *json, fs_lang lang, fs_state_t *st, char *err, s
 /* JSON text, malloc'd (free it with free()); NULL if out of memory. */
 char *fs_state_serialize(const fs_state_t *st);
 
+/* Records that FirmSync synced the CTRNAND file `path` (fs_path_check_ctrnand) with this hash: replaces the entry of the
+ * same path, else appends; the SD entries are left alone. False, nothing changed, for another path or a full list. */
+bool fs_state_set_ctrnand_file(fs_component_state_t *c, const char *path, const uint8_t sha256[FS_SHA256_SIZE]);
+
 /* Hash of `relpath` in the previous gm9/ release, or NULL if unknown. */
 const uint8_t *fs_state_gm9_release_hash(const fs_state_t *st, const char *relpath);
 

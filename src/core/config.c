@@ -1,4 +1,6 @@
 #include "core/config.h"
+
+#include "core/ctrnand.h"
 #include "core/ini.h"
 
 #include <stdarg.h>
@@ -233,6 +235,8 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
     if (k->type == T_SD_DIR && n > 0 && path[n - 1] == '/') {
         path[n - 1] = '\0'; /* "sdmc:/gm9/" names the same folder as "sdmc:/gm9" */
     }
+    /* CTRNAND: the same rule fs_cn_dest_check applies again inside the NAND safe write (core/ctrnand.c). */
+    fs_cn_comp cn_comp = (k->rules & R_BOOT_FIRM) ? FS_CN_LUMA : FS_CN_GM9;
     fs_path_result r = k->type == T_CTRNAND ? fs_path_check_ctrnand(path) : fs_path_check_sd(path);
     if (r != FS_PATH_OK) {
         return fail(err, line, "[%s] %s = %s: %s", sec, k->key, path, fs_path_result_message(r, lang));
@@ -245,16 +249,15 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
         return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .3dsx", "[%s] %s = %s: tiene que terminar en .3dsx"),
                     sec, k->key, path);
     }
-    if ((k->rules & R_BOOT_FIRM) && strcmp(path, "/boot.firm") != 0) {
-        return fail(err, line,
-                    FS_TR(lang, "[%s] %s: the CTRNAND boot.firm can only be /boot.firm",
-                          "[%s] %s: el boot.firm de CTRNAND solo puede ser /boot.firm"),
-                    sec, k->key);
-    }
-    if ((k->rules & R_UNDER_LUMA) && strncmp(path, "/rw/luma/", 9) != 0) {
-        return fail(err, line,
-                    FS_TR(lang, "[%s] %s = %s: must be inside /rw/luma/", "[%s] %s = %s: tiene que estar dentro de /rw/luma/"),
-                    sec, k->key, path);
+    if (k->type == T_CTRNAND && fs_cn_dest_check(cn_comp, path) != FS_PATH_OK) {
+        return cn_comp == FS_CN_LUMA
+                   ? fail(err, line,
+                          FS_TR(lang, "[%s] %s: the CTRNAND boot.firm can only be /boot.firm",
+                                "[%s] %s: el boot.firm de CTRNAND solo puede ser /boot.firm"),
+                          sec, k->key)
+                   : fail(err, line,
+                          FS_TR(lang, "[%s] %s = %s: must be inside /rw/luma/", "[%s] %s = %s: tiene que estar dentro de /rw/luma/"),
+                          sec, k->key, path);
     }
     strcpy(field, path);
     return true;

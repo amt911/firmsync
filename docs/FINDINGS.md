@@ -285,3 +285,19 @@ Found: 2026-12-09 · area: ui
 - The plan refuses a marker that lists anything but `GodMode9.firm`, its `.sha` and `gm9/` paths (`GodMode9_dev.firm`, `ntrboot/`, `README.md`): the marker is what the unpack wrote, so this is a second line behind `fs_release_plan_build`, which already ignores those entries.
 - A zero-byte release file (`gm9/support/seeddb.bin.here`) goes through `fs_safe_write` like any file (empty `.tmp`, same SHA-256 `e3b0c442...`); the user's real `seeddb.bin` is not in the release, so it is never in the plan.
 - Emulator scenarios for GodMode9 must not wait for the log text `would write`: every dry-run line of `fs_safe_write` says `would write sha256 ...`, so the first file already matches; wait for the result sentence instead (`would write 27 files`).
+
+
+## Azahar cannot open the CTRNAND archive (milestone 6, 2026-12-10)
+
+`FSUSER_OpenArchive(ARCHIVE_NAND_CTR_FS)` fails in Azahar with `0xC8804478` (the same value FS uses for "file not found").
+The code is returned by the ARCHIVE open, not by a file open, so `fs_nand_read` treats it as "could not read" and never as
+"absent": only a file open that fails with that code counts as absent. In the emulator the cards therefore say `CTRNAND: could
+not read (0xC8804478)` and Y stays disabled, which is the safe behaviour. Nothing about the real console follows from this:
+whether a homebrew can open that archive on hardware is the open question of RESEARCH §1 (read-only first).
+
+## Fake-env builds are for the emulator only (milestone 6, 2026-12-10)
+
+`-DFIRMSYNC_FAKE_CTRNAND_ENV` makes the app lie about the battery, the running Luma and an unreadable CTRNAND (shown as
+"missing") so Azahar can reach the confirmation screens. The same goes for the other `FIRMSYNC_FAKE_*` and `FIRMSYNC_AUTORUN`
+defines: such a build is never copied to a console, never packaged (`make cia` refuses it), and never run by CI.
+

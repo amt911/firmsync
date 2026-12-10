@@ -110,6 +110,15 @@ static void test_ctrnand(void)
     NAND("/rw/luma/x.firm.", FS_PATH_BAD_CHAR);
     NAND("/boot.firm ", FS_PATH_BAD_CHAR);
     NAND("/rw/luma/a*.firm", FS_PATH_BAD_CHAR);
+    NAND("/rw/luma/\xc3\xa9.firm", FS_PATH_BAD_CHAR); /* UTF-8 is fine on the SD, never on CTRNAND */
+    NAND("/rw/luma/a\x80.firm", FS_PATH_BAD_CHAR);
+    NAND("/rw/luma/a\xff.firm", FS_PATH_BAD_CHAR);
+    NAND("/rw/luma/a\x7f.firm", FS_PATH_BAD_CHAR);
+    NAND("/rw/luma/a\x01.firm", FS_PATH_BAD_CHAR);
+    NAND("/rw/luma/x:y.firm", FS_PATH_BAD_CHAR);
+    NAND("/rw/luma/a .firm", FS_PATH_OK); /* an inner space is a legal FAT name */
+    NAND("/rw/luma/payloads /x.firm", FS_PATH_BAD_CHAR);
+    NAND("/BOOT.FIRM", FS_PATH_NOT_CTRNAND_ALLOWED);
 }
 
 static void test_relative(void)

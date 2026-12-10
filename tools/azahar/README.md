@@ -24,3 +24,8 @@ tools/azahar/run.sh --3dsx FirmSync.3dsx --out /tmp/run1 --seed seed-dir --steps
 - **No release data from the network** in these scenarios: build with `CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE` (test-only,
   `make cia` refuses it, the screen says TEST BUILD) and seed `3ds/firmsync/fake-luma/release.json` and the zip. That build
   makes no request at all, not even the self-update check. At most one real-network run per PR.
+- **CTRNAND screens (milestone 6):** `ctrnand-scenarios.sh` needs a build with `CFLAGS_EXTRA=-DFIRMSYNC_FAKE_CTRNAND_ENV`
+  (fixed battery and running Luma; Azahar cannot open the CTRNAND archive, so an unreadable file is shown as "missing"). It
+  is an **emulator-only build: it must never go on a console** (it draws TEST BUILD, `make cia` refuses it, CI never builds it).
+  The emulator proves the screens and the failure path at the archive open, nothing about the real NAND.
+

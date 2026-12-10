@@ -149,6 +149,20 @@ const char *fs_firm_result_message(fs_firm_result r, fs_lang lang)
     return FS_TR(lang, "Unknown error while validating the FIRM.", "Error desconocido al validar el FIRM.");
 }
 
+bool fs_find_marker(const uint8_t *data, size_t size, const char *prefix)
+{
+    size_t plen = strlen(prefix);
+    if (data == NULL || plen == 0 || size < plen) {
+        return false;
+    }
+    for (size_t i = 0; i + plen <= size; i++) {
+        if (memcmp(data + i, prefix, plen) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool fs_find_version_after(const uint8_t *data, size_t size, const char *prefix, fs_version_t *out)
 {
     size_t plen = strlen(prefix);

@@ -10,8 +10,10 @@ Aplicación homebrew para Nintendo 3DS que mantiene al día el CFW de la consola
 **Instalar Luma3DS en la SD (hito 5):** el botón **X** descarga la release, valida cada archivo (FIRM completo,
 3DSX, PEM) y, tras una confirmación (dos si es más antigua, la misma versión con otro archivo o una etiqueta que no se
 entiende), escribe `boot.3dsx`, `config/ssl/cacert.pem` y, el último, `boot.firm`, cada uno con su `.bak`. Un `boot.firm`
-de la SD que no sea Luma se rechaza salvo que lo fuerces. **No escribe en CTRNAND** (hito 6): Luma 12 o posterior se copia
-solo en su primer arranque. Prueba primero con `dry_run = true`; pasos en [`docs/TESTING.md`](docs/TESTING.md).
+de la SD que no sea Luma se rechaza salvo que lo fuerces. **Sincronizar con CTRNAND (hito 6):** cada comprobación compara en solo lectura `/boot.firm` y el payload de GodMode9 de CTRNAND con los de la SD
+(la tarjeta dice si son iguales); **Y** copia lo que difiera, con una confirmación por archivo (dos si hay que forzar), `.bak` y verificación por hash.
+**Escribe en la NAND**: necesita una copia de la NAND hecha con GodMode9 y una SD con un Luma que arranque. Prueba primero con `dry_run = true`;
+pasos en [`docs/TESTING.md`](docs/TESTING.md).
 
 **Instalar GodMode9 en la SD (hito 7):** el botón **L** descarga la release, comprueba el FIRM y su `.sha` y, tras una
 confirmación, escribe primero los archivos de `gm9/` y el último el payload (`GodMode9.firm`, con su `.bak`). En `gm9/`: lo

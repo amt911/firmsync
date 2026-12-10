@@ -96,6 +96,11 @@ fs_path_result fs_path_check_ctrnand(const char *path)
     if (strchr(path, ':') != NULL) {
         return FS_PATH_BAD_CHAR;
     }
+    for (const unsigned char *p = (const unsigned char *)path; *p != '\0'; p++) {
+        if (*p >= 0x80) { /* CTRNAND names are plain ASCII; the SD may hold UTF-8, the NAND whitelist never does */
+            return FS_PATH_BAD_CHAR;
+        }
+    }
     r = check_components(path + 1);
     if (r != FS_PATH_OK) {
         return r;

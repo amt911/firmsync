@@ -32,6 +32,8 @@ typedef struct {
     bool latest_version_known; /* the latest tag parsed as a version (UPDATE pill text) */
     const char *error;         /* for FS_UV_ERROR */
     int folder_files;          /* GodMode9 gm9/ folder: files on the SD, -1 unknown */
+    const char *ctrnand;       /* "CTRNAND: same as SD" (milestone 6); NULL or "" = no CTRNAND line */
+    bool ctrnand_ok;           /* the CTRNAND file is the SD one (check mark), else a warning mark */
 } fs_uv_comp;
 
 typedef enum {
@@ -73,6 +75,7 @@ typedef struct {
     bool charging;
     int wifi_bars;               /* 0-3, -1 unknown */
     fs_uv_comp comps[2];         /* [0] Luma3DS, [1] GodMode9 */
+    bool sync_offered;           /* some file can be copied SD -> CTRNAND (the Y action on the Firmware page) */
     const char *luma_running;    /* version of the running Luma3DS, NULL = not detected */
     int rate_remaining;          /* GitHub requests left, -1 unknown */
     int minutes_since_check;     /* -1 = never checked */

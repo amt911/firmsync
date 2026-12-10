@@ -195,6 +195,17 @@ static void test_path_errors(void)
     expect_error("[godmode9]\nctrnand_payload_path = /boot.firm\n", 2, "ctrnand_payload_path");
     expect_error("[godmode9]\nctrnand_payload_path = /ro/sys/HWCAL0.dat\n", 2, "ctrnand_payload_path");
     expect_error("[godmode9]\nctrnand_payload_path = /rw/luma/payloads/GodMode9.bin\n", 2, ".firm");
+    /* the CTRNAND whitelist at load: traversal, dot and empty segments, backslash, prefixes of other archives, length */
+    expect_error("[godmode9]\nctrnand_payload_path = /rw/luma/../boot.firm\n", 2, "ctrnand_payload_path");
+    expect_error("[godmode9]\nctrnand_payload_path = /rw/luma/./x.firm\n", 2, "ctrnand_payload_path");
+    expect_error("[godmode9]\nctrnand_payload_path = /rw/luma//x.firm\n", 2, "ctrnand_payload_path");
+    expect_error("[godmode9]\nctrnand_payload_path = /rw/luma/a\\b.firm\n", 2, "ctrnand_payload_path");
+    expect_error("[godmode9]\nctrnand_payload_path = nand:/rw/luma/x.firm\n", 2, "ctrnand_payload_path");
+    expect_error("[godmode9]\nctrnand_payload_path = /rw/lumaX/x.firm\n", 2, "ctrnand_payload_path");
+    expect_error("[luma]\nctrnand_path = /rw/luma/../boot.firm\n", 2, "ctrnand_path");
+    expect_error("[luma]\nctrnand_path = /boot.firm.bak\n", 2, "ctrnand_path");
+    expect_error("[luma]\nctrnand_path = /boot.firm/\n", 2, "ctrnand_path");
+    expect_error("[luma]\nctrnand_path = \\boot.firm\n", 2, "ctrnand_path");
     expect_error("[godmode9]\ngm9_folder_path = sdmc:/\n", 2, "gm9_folder_path");
     expect_error("[luma]\nboot3dsx_path = sdmc:/a//boot.3dsx\n", 2, "boot3dsx_path");
     expect_error("[luma]\ncacert_path = 1:/cacert.pem\n", 2, "cacert_path");
