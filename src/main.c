@@ -630,7 +630,9 @@ static void ui_gm9(session *s, bool auto_yes)
     } else {
         snprintf(s->label, sizeof(s->label), FS_TR(app->lang, "Installing GodMode9…", "Instalando GodMode9…"));
         begin_busy(s, FS_TR(app->lang, "Writing to the SD. Do not turn off the console.", "Escribiendo en la SD. No apagues la consola."), -1);
-        fs_app_gm9_install(app, job);
+        if (fs_app_gm9_install(app, job) && !app->cfg.dry_run) {
+            fs_app_cn_check(app); /* the SD payload changed: the CTRNAND comparison is read again (read-only) */
+        }
         end_busy(s);
     }
     fs_app_gm9_job_free(job);

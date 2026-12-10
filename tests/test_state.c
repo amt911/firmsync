@@ -491,6 +491,36 @@ static void test_ctrnand_files(void)
     free(json);
 }
 
+/* GodMode9's SD records (gm9.tag, gm9.files, gm9_release) and milestone 6's CTRNAND records (files by CTRNAND path, in the
+ * same gm9 component) live in one state.json: neither clobbers the other and both survive serialize + parse. */
+static void test_gm9_and_ctrnand_share_state(void)
+{
+    fs_state_t st, back;
+    sample(&st);
+    uint8_t h[FS_SHA256_SIZE];
+    memset(h, 0x61, sizeof(h));
+    CHECK(fs_state_set_ctrnand_file(&st.gm9, "/rw/luma/payloads/GodMode9.firm", h));
+    CHECK_EQ_INT(st.gm9.nfiles, 2);
+    CHECK_EQ_INT(st.ngm9_release, 2);
+    char *json = fs_state_serialize(&st);
+    char err[160];
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_STR(back.gm9.tag, "v2.2.3");
+    CHECK_EQ_INT(back.gm9.nfiles, 2);
+    CHECK_EQ_STR(back.gm9.files[0].path, "sdmc:/luma/payloads/GodMode9.firm");
+    CHECK_EQ_MEM(back.gm9.files[0].sha256, st.gm9.files[0].sha256, FS_SHA256_SIZE);
+    CHECK_EQ_STR(back.gm9.files[1].path, "/rw/luma/payloads/GodMode9.firm");
+    CHECK_EQ_MEM(back.gm9.files[1].sha256, h, FS_SHA256_SIZE);
+    CHECK_EQ_INT(back.ngm9_release, 2);
+    CHECK(fs_state_gm9_release_hash(&back, "scripts/GM9Megascript.gm9") != NULL);
+    CHECK(fs_state_gm9_release_hash(&back, "languages/es.trf") != NULL);
+    /* the other direction: a new SD record keeps the CTRNAND one when the caller keeps the list */
+    CHECK(fs_state_set_ctrnand_file(&back.gm9, "/rw/luma/payloads/GodMode9.firm", st.gm9.files[0].sha256));
+    CHECK_EQ_INT(back.gm9.nfiles, 2);
+    CHECK_EQ_INT(back.ngm9_release, 2);
+    free(json);
+}
+
 static void test_messages(void)
 {
     char err[160];
@@ -519,6 +549,7 @@ int main(void)
     test_app_rejects();
     test_cias();
     test_ctrnand_files();
+    test_gm9_and_ctrnand_share_state();
     test_messages();
     return CHECK_DONE();
 }
