@@ -385,12 +385,10 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     file offers the copy, with the on-screen confirmation and the safe-write function. Default
     `ctrnand_payload_sync = true` (the spec had false). Payload only — GM9 runs without `gm9/`. It
     ships in milestone 6 with Luma's sync (same CTRNAND write path).
-  - **"Venga, dale a todo"** (2026-12-09): go-ahead to plan *and* run milestone 4 and the UI without a
-    plan-approval round. NAND milestones (6, 7) then still needed their explicit go (given 2026-12-10, below).
+  - **"Venga, dale a todo"** (2026-12-09): plan *and* run milestone 4 and the UI without a plan-approval round.
   - **The research and milestone 3 PRs were pushed, opened and merged by the agent** ("mergealo tú
     directamente"), per PR: the *never push / never merge* defaults below stand for anything else.
-  - **Milestone 4 and UI PRs: push, open and merge authorized** (user, 2026-12-09: "te autorizo a lo
-    demás, sigue"): `feat/network`, `feat/ui-citro2d` and the PR joining them.
+  - **Milestone 4 and UI PRs: push, open and merge authorized** ("te autorizo a lo demás, sigue").
   - **Homebrew apps from a list** (user, 2026-12-09: "que yo le pase el archivo con los repos que
     quiero, y los instale"): `sdmc:/3ds/firmsync/apps.ini`, install + update; design in
     `docs/superpowers/specs/2026-12-09-extra-apps-design.md`. Follow-ups, in this order: sources GitLab,
@@ -404,7 +402,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Unattended mode** (user, 2026-12-09 night: "pasa a modo desatendido, puedes hacer push, pr y merge
     a main, como hasta ahora"): push, PR and merge for the apps follow-ups. Limits: no force push, no direct
     push to `main`, no release.
-  - **Agent releases, user-asked** (2026-12-10): `v0.1.0` ("Publica tú la primera release"), `v0.2.0` ("genera versión"). Else user.
+  - **Agent releases, user-asked** (2026-12-10): `v0.1.0`, `v0.2.0`, then "en cada paso genera versión": one per fix or feature.
+  - **Zip apps** (2026-12-10, "me parece bien"): `docs/superpowers/specs/2026-12-10-zip-apps-design.md`; then a non-blocking check.
   - **Explicit go for the CTRNAND milestones** (user, 2026-12-10: "Te doy el visto bueno"; "Y quiero que esté en la nand"):
     covers 6 and 7; only 6 writes Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
