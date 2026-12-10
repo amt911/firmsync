@@ -106,6 +106,7 @@ ROWS = [
     ("plan-dest", "the plan writes the configured destination, not a default", "src/core/luma_install.c", 'snprintf(s->dest, sizeof(s->dest), "%s", fi->dest);', 'snprintf(s->dest, sizeof(s->dest), "%s", fs_luma_file_rel((fs_luma_file)f));', "test-luma_install"),
     ("logtail-skip", "the merged tail drops the oldest lines, not the newest", "src/core/logrot.c", "int skip = total > max ? total - max : 0;", "int skip = 0;", "test-logrot"),
     ("audit-spec", "EN and ES of a message take the same printf arguments", "src/zip_reader.c", "(libarchive %d: %s). La descarga", "(libarchive %d). La descarga", "audit-strings"),
+    ("io-no-stale", "a reason without a system call prints no errno", "src/core/ioreason.c", 'snprintf(out, outlen, "%s", FS_TR(lang, "short read", "lectura incompleta"));', 'snprintf(out, outlen, "errno %d", f->err);', "test-ioreason"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

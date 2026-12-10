@@ -1,3 +1,4 @@
+#include "core/ioreason.h"
 #include "fsutil.h"
 
 #include <3ds.h>
@@ -22,20 +23,38 @@ bool fs_file_exists(const char *path)
     return stat(path, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len)
+bool fs_read_file_ex(const char *path, size_t max_len, uint8_t **data, size_t *len, fs_io_fail *why)
 {
+    fs_io_fail local;
+    if (why == NULL) {
+        why = &local;
+    }
+    *why = (fs_io_fail){FS_IO_OK, 0};
     FILE *f = fopen(path, "rb");
     if (f == NULL) {
+        *why = (fs_io_fail){FS_IO_SYSCALL, errno};
         return false;
     }
     bool ok = false;
     uint8_t *buf = NULL;
-    if (fseek(f, 0, SEEK_END) == 0) {
+    if (fseek(f, 0, SEEK_END) != 0) {
+        *why = (fs_io_fail){FS_IO_SYSCALL, errno};
+    } else {
         long size = ftell(f);
-        if (size >= 0 && (size_t)size <= max_len && fseek(f, 0, SEEK_SET) == 0) {
+        if (size < 0) {
+            *why = (fs_io_fail){FS_IO_SYSCALL, errno};
+        } else if ((size_t)size > max_len) {
+            *why = (fs_io_fail){FS_IO_TOO_BIG, 0};
+        } else if (fseek(f, 0, SEEK_SET) != 0) {
+            *why = (fs_io_fail){FS_IO_SYSCALL, errno};
+        } else {
             buf = malloc(size > 0 ? (size_t)size : 1);
-            ok = buf != NULL && fread(buf, 1, (size_t)size, f) == (size_t)size;
-            if (ok) {
+            if (buf == NULL) {
+                *why = (fs_io_fail){FS_IO_NO_MEMORY, 0};
+            } else if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
+                *why = (fs_io_fail){ferror(f) ? FS_IO_SYSCALL : FS_IO_SHORT_READ, errno};
+            } else {
+                ok = true;
                 *data = buf;
                 *len = (size_t)size;
             }
@@ -48,23 +67,40 @@ bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len)
     return ok;
 }
 
-bool fs_make_parents(const char *path)
+bool fs_read_file(const char *path, size_t max_len, uint8_t **data, size_t *len)
 {
+    return fs_read_file_ex(path, max_len, data, len, NULL);
+}
+
+bool fs_make_parents_ex(const char *path, fs_io_fail *why)
+{
+    fs_io_fail local;
+    if (why == NULL) {
+        why = &local;
+    }
+    *why = (fs_io_fail){FS_IO_OK, 0};
     char buf[FS_PATH_MAX];
     if (fs_path_check_sd(path) != FS_PATH_OK || strlen(path) >= sizeof(buf)) {
-        return false; /* same path rules as fs_safe_write: no "..", no FAT-illegal names */
+        *why = (fs_io_fail){FS_IO_BAD_PATH, 0}; /* same path rules as fs_safe_write: no "..", no FAT-illegal names */
+        return false;
     }
     strcpy(buf, path);
     for (char *p = buf + 6; *p != '\0'; p++) {
         if (*p == '/') {
             *p = '\0';
             if (mkdir(buf, 0777) != 0 && errno != EEXIST) {
+                *why = (fs_io_fail){FS_IO_SYSCALL, errno};
                 return false;
             }
             *p = '/';
         }
     }
     return true;
+}
+
+bool fs_make_parents(const char *path)
+{
+    return fs_make_parents_ex(path, NULL);
 }
 
 static bool content_ok(fs_content_kind kind, const uint8_t *data, size_t len, fs_lang lang, char *err, size_t errlen)
@@ -105,6 +141,7 @@ static bool content_ok(fs_content_kind kind, const uint8_t *data, size_t len, fs
 
 static bool write_all(const char *path, const uint8_t *data, size_t len)
 {
+    errno = 0; /* so a failure that sets nothing is not blamed on an old error */
     FILE *f = fopen(path, "wb");
     if (f == NULL) {
         return false;
@@ -235,9 +272,11 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
     }
     /* Parent folders are created even under dry_run: a dry run does everything but the final rename (it writes and verifies
      * <path>.tmp, which needs the folder), so it can leave EMPTY folders such as config/ssl/ behind; never a file. */
-    if (!fs_make_parents(req->path)) {
-        int mk_errno = errno;
-        snprintf(err, errlen, FS_TR(req->lang, "Could not create the folder for %s (errno %d). Is the SD card full or locked?", "No se pudo crear la carpeta de %s (errno %d). ¿La SD está llena o bloqueada?"), req->path, mk_errno);
+    fs_io_fail io;
+    if (!fs_make_parents_ex(req->path, &io)) {
+        char reason[48];
+        fs_io_fail_text(&io, req->lang, reason, sizeof(reason));
+        snprintf(err, errlen, FS_TR(req->lang, "Could not create the folder for %s (%s). Is the SD card full or locked?", "No se pudo crear la carpeta de %s (%s). ¿La SD está llena o bloqueada?"), req->path, reason);
         if (io_failed != NULL) {
             *io_failed = true;
         }
@@ -253,15 +292,21 @@ bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *i
 
     /* 3. Write the temporary file. */
     if (!write_all(tmp, req->data, req->len)) {
-        snprintf(err, errlen, FS_TR(req->lang, "Could not write %s (errno %d). Is the SD card full or locked?", "No se pudo escribir %s (errno %d). ¿La SD está llena o bloqueada?"), tmp, errno);
+        fs_io_fail wf = {FS_IO_SYSCALL, errno};
+        char reason[48];
+        fs_io_fail_text(&wf, req->lang, reason, sizeof(reason));
+        snprintf(err, errlen, FS_TR(req->lang, "Could not write %s (%s). Is the SD card full or locked?", "No se pudo escribir %s (%s). ¿La SD está llena o bloqueada?"), tmp, reason);
         goto out_remove_tmp;
     }
 
     /* 4. Read it back and compare. */
     uint8_t *back = NULL;
     size_t back_len = 0;
-    if (!fs_read_file(tmp, req->len, &back, &back_len)) {
-        snprintf(err, errlen, FS_TR(req->lang, "Could not read %s back (errno %d). The SD card may be faulty.", "No se pudo releer %s (errno %d). Puede que la SD falle."), tmp, errno);
+    fs_io_fail rb;
+    if (!fs_read_file_ex(tmp, req->len, &back, &back_len, &rb)) {
+        char reason[48];
+        fs_io_fail_text(&rb, req->lang, reason, sizeof(reason));
+        snprintf(err, errlen, FS_TR(req->lang, "Could not read %s back (%s). The SD card may be faulty.", "No se pudo releer %s (%s). Puede que la SD falle."), tmp, reason);
         goto out_remove_tmp;
     }
     uint8_t back_digest[FS_SHA256_SIZE];

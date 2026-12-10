@@ -299,5 +299,5 @@ defines: such a build is never copied to a console, never packaged (`make cia` r
 ## Milestone 8 (polish)
 
 - A one-line message over about 64 characters is drawn by the renderer so small it cannot be read (Azahar capture of a config.ini error, 2026-12-10). `show_long_error` (src/main.c) now also shows such an error wrapped on the log screen, once per message, at start-up and after each action.
-- `errno` is read right after the failing call (`fs_make_parents`, `write_all`), before `snprintf` can change it; rename failures keep theirs in `rename_ctx.err` and log `ERROR rename A -> B: errno N`.
+- Helpers that can fail with no system call failing (`fs_make_parents`: path rules; `fs_read_file`: size over the cap, short read, malloc) return a reason (`fs_io_fail`, `core/ioreason.c`) and a code only when a system call set one; messages print `errno N` only then, never a stale value. `write_all` clears `errno` first. Rename failures keep theirs in `rename_ctx.err` and log `ERROR rename A -> B: errno N`.
 - The Azahar scenario `P` found nothing wrong: the three files land at the configured paths and none at a default path.
