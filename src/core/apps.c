@@ -120,19 +120,37 @@ fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed
     return s;
 }
 
+size_t fs_apps_cia_sections(const fs_config_t *cfg, const char *repo)
+{
+    size_t n = 0;
+    for (size_t j = 0; j < cfg->napps; j++) {
+        n += fs_app_pinned_pattern(&cfg->apps[j]) != NULL && fs_github_repo_equal(cfg->apps[j].repo, repo) ? 1 : 0;
+    }
+    return n;
+}
+
 int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id)
 {
     if (st == NULL || app >= cfg->napps) {
         return -1;
     }
     const fs_cia_record_t *rec = fs_state_find_cia(st, title_id);
-    if (rec == NULL || rec->asset[0] == '\0') {
+    if (rec == NULL) {
         return -1;
     }
     for (size_t j = 0; j < cfg->napps; j++) {
         const char *pat = fs_app_pinned_pattern(&cfg->apps[j]);
-        if (j != app && pat != NULL && fs_github_repo_equal(rec->repo, cfg->apps[j].repo) && fs_glob_match(pat, rec->asset)) {
-            return (int)j;
+        if (pat == NULL || !fs_github_repo_equal(rec->repo, cfg->apps[j].repo)) {
+            continue;
+        }
+        /* a record that names its file belongs to the section whose file it is; one that does not, to the first section of the repo */
+        if (rec->asset[0] == '\0' || fs_glob_match(pat, rec->asset)) {
+            if (j != app) {
+                return (int)j;
+            }
+            if (rec->asset[0] == '\0') {
+                return -1; /* the first section is the app itself: its own title */
+            }
         }
     }
     return -1;

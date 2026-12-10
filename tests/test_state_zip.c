@@ -211,14 +211,20 @@ static void test_cia_asset(void)
     fs_state_init(&st);
     CHECK(fs_state_set_cia(&st, 0x000400000BEEF500ull, 3105, "mtheall/ftpd", "v3.2.1", ""));
     CHECK(fs_state_set_cia_asset(&st, 0x000400000BEEF500ull, "ftpd.cia"));
-    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd.cia") != NULL);
-    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-*.cia") == NULL);
-    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "*.cia") != NULL);
-    CHECK(fs_state_find_cia_for(&st, "other/ftpd", "ftpd.cia") == NULL);
-    CHECK(fs_state_find_cia_for(&st, "MTHEALL/FTPD", "ftpd.cia") != NULL);
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd.cia", true) != NULL);
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-*.cia", true) == NULL);
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "*.cia", true) != NULL);
+    CHECK(fs_state_find_cia_for(&st, "other/ftpd", "ftpd.cia", true) == NULL);
+    CHECK(fs_state_find_cia_for(&st, "MTHEALL/FTPD", "ftpd.cia", true) != NULL);
     /* a record without asset (older state) belongs to whichever section of the repo asks */
     CHECK(fs_state_set_cia(&st, 0x000400000BEEF500ull, 3105, "mtheall/ftpd", "v3.2.1", ""));
-    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-classic.cia") != NULL);
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-classic.cia", true) != NULL);
+    /* with two CIA sections on the repo the owner of such a record is unknown: neither reads it */
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd-classic.cia", false) == NULL);
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd.cia", false) == NULL);
+    /* a record that names its file is not affected */
+    CHECK(fs_state_set_cia_asset(&st, 0x000400000BEEF500ull, "ftpd.cia"));
+    CHECK(fs_state_find_cia_for(&st, "mtheall/ftpd", "ftpd.cia", false) != NULL);
 }
 
 /* Two sections of one repo with different titles must not drop each other's record. */

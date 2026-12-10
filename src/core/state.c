@@ -679,11 +679,11 @@ bool fs_state_set_cia_for(fs_state_t *st, uint64_t title_id, uint16_t title_vers
     return true;
 }
 
-const fs_cia_record_t *fs_state_find_cia_for(const fs_state_t *st, const char *repo, const char *asset_pattern)
+const fs_cia_record_t *fs_state_find_cia_for(const fs_state_t *st, const char *repo, const char *asset_pattern, bool legacy_ok)
 {
     for (size_t i = 0; i < st->ncias; i++) {
         const fs_cia_record_t *r = &st->cias[i];
-        if (fs_github_repo_equal(r->repo, repo) && (r->asset[0] == '\0' || fs_glob_match(asset_pattern, r->asset))) {
+        if (fs_github_repo_equal(r->repo, repo) && (r->asset[0] == '\0' ? legacy_ok : fs_glob_match(asset_pattern, r->asset))) {
             return r;
         }
     }

@@ -547,7 +547,7 @@ static fetch_result check_app(fs_app *app, int i)
         rt->has_zip = true;
         rt->latest = rt->latest_cia = lz; /* a zip's CIA is recorded as that release (install_cia reads latest_cia) */
         rt->present = false;
-        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset);
+        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset, fs_apps_cia_sections(&app->cfg, e->repo) == 1);
         uint64_t id = fs_cia_status_title(rec, &lz);
         fs_am_title am = {false, false, 0};
         if (id != 0) {
@@ -597,7 +597,7 @@ static fetch_result check_app(fs_app *app, int i)
         p3.status = fs_app_status_of(e, rt->present, rt->sha256, &app->state, &l3, &tag3);
     }
     if (hasc) {
-        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->cia_asset);
+        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->cia_asset, fs_apps_cia_sections(&app->cfg, e->repo) == 1);
         uint64_t id = fs_cia_status_title(rec, &lc);
         fs_am_title am = {false, false, 0};
         if (id != 0) {

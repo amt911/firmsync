@@ -130,8 +130,10 @@ static void test_title_owner(void)
     /* nothing installed: nobody owns the title */
     CHECK_EQ_INT(fs_apps_title_owner(&cfg, &st, 1, T), -1);
     CHECK(fs_state_set_cia(&st, T, 3105, "mtheall/ftpd", "v3.2.1", ""));
-    /* a record without a file name (older state): the owner is unknown, nothing is refused */
-    CHECK_EQ_INT(fs_apps_title_owner(&cfg, &st, 1, T), -1);
+    /* a record without a file name (state.json from v0.2.x): it belongs to the first section of the repo, the one that
+     * existed then (new sections are appended); the later one is refused, the first one updates its own title */
+    CHECK_EQ_INT(fs_apps_title_owner(&cfg, &st, 1, T), 0);
+    CHECK_EQ_INT(fs_apps_title_owner(&cfg, &st, 0, T), -1);
     CHECK(fs_state_set_cia_asset(&st, T, "ftpd.cia"));
     CHECK_EQ_INT(fs_apps_title_owner(&cfg, &st, 1, T), 0); /* [ftpd] installed it: [ftpd-classic] would replace it */
     CHECK_EQ_INT(fs_apps_title_owner(&cfg, &st, 0, T), -1);        /* its own update */
@@ -166,6 +168,19 @@ static void test_title_owner_other_repo_and_zip(void)
     CHECK_EQ_INT(fs_apps_title_owner(&cfg, &st, 0, T), -1);
 }
 
+static void test_cia_sections_of_a_repo(void)
+{
+    static fs_config_t cfg;
+    ftpd_cfg(&cfg);
+    CHECK_EQ_INT(fs_apps_cia_sections(&cfg, "mtheall/ftpd"), 2);
+    CHECK_EQ_INT(fs_apps_cia_sections(&cfg, "MTHEALL/FTPD"), 2); /* without case */
+    CHECK_EQ_INT(fs_apps_cia_sections(&cfg, "other/repo"), 0);
+    cfg.apps[1].format = FS_APP_FMT_3DSX; /* a .3dsx-only section installs no CIA */
+    CHECK_EQ_INT(fs_apps_cia_sections(&cfg, "mtheall/ftpd"), 1);
+    cfg.napps = 0;
+    CHECK_EQ_INT(fs_apps_cia_sections(&cfg, "mtheall/ftpd"), 0);
+}
+
 static void test_pick_decision(void)
 {
     CHECK_EQ_INT(fs_pick_decide(FS_GH_MANY_ASSETS, true), FS_PICK_ASK);
@@ -186,6 +201,7 @@ int main(void)
     test_zip_status_universal_db();
     test_title_owner();
     test_title_owner_other_repo_and_zip();
+    test_cia_sections_of_a_repo();
     test_pick_decision();
     return CHECK_DONE();
 }

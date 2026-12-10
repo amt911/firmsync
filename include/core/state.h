@@ -124,9 +124,11 @@ bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version,
 bool fs_state_set_cia_for(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
                           const char *updated, const char *asset_pattern);
 
-/* The same, also asking which release file it came from: a record without `asset` matches any pattern, one with it only a
- * pattern (fs_glob_match) that matches it, so two sections of one repo that pin different files do not see each other's. */
-const fs_cia_record_t *fs_state_find_cia_for(const fs_state_t *st, const char *repo, const char *asset_pattern);
+/* The same, also asking which release file it came from: a record with `asset` matches only a pattern (fs_glob_match)
+ * that matches it, so two sections of one repo that pin different files do not see each other's. A record without `asset`
+ * (state.json from before) matches any pattern only when `legacy_ok`: the caller says the repo has exactly one section that
+ * installs a CIA or zip (fs_apps_cia_sections == 1); with several, whose it is cannot be told, so nobody reads it. */
+const fs_cia_record_t *fs_state_find_cia_for(const fs_state_t *st, const char *repo, const char *asset_pattern, bool legacy_ok);
 
 /* Sets the release file of the record of `title_id` (a plain safe name, no wildcard). False, nothing changed, for no such
  * record or a name that is not one. fs_state_set_cia clears it: set it after every install. */
