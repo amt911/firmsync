@@ -15,6 +15,7 @@ static const char *const SECTION_NAMES[SEC_APP] = {"general", "luma", "godmode9"
 #define FIRMSYNC_DIR "sdmc:/3ds/firmsync"
 #define APP_DEFAULT_ASSET "*.3dsx"
 #define APP_DEFAULT_CIA_ASSET "*.cia"
+#define APP_DEFAULT_ZIP_ASSET "*.zip"
 #define APP_DEFAULT_DIR "sdmc:/3ds/"
 
 typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO, T_ASSET, T_FORMAT } value_type;
@@ -26,6 +27,7 @@ typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO
 #define R_3DSX 8u          /* must end in .3dsx */
 #define R_REQUIRED 16u     /* an app without it does not load */
 #define R_CIA 32u          /* must end in .cia */
+#define R_ZIP 64u          /* must end in .zip */
 
 typedef struct {
     section_id section;
@@ -64,6 +66,7 @@ static const key_def KEYS[] = {
     {SEC_APP, "path", T_SD_FILE, F(path), R_3DSX},
     {SEC_APP, "format", T_FORMAT, F(format), 0},
     {SEC_APP, "cia_asset", T_ASSET, F(cia_asset), R_CIA},
+    {SEC_APP, "zip_asset", T_ASSET, F(zip_asset), R_ZIP},
 };
 #undef F
 #define NKEYS (sizeof(KEYS) / sizeof(KEYS[0]))
@@ -173,11 +176,13 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
             *(fs_app_format *)field = FS_APP_FMT_3DSX;
         } else if (equals(v, n, "cia")) {
             *(fs_app_format *)field = FS_APP_FMT_CIA;
+        } else if (equals(v, n, "zip")) {
+            *(fs_app_format *)field = FS_APP_FMT_ZIP;
         } else if (equals(v, n, "both")) {
             *(fs_app_format *)field = FS_APP_FMT_BOTH;
         } else {
             return fail(err, line,
-                        FS_TR(lang, "[%s] %s: must be 3dsx, cia or both", "[%s] %s: tiene que ser 3dsx, cia o both"), sec,
+                        FS_TR(lang, "[%s] %s: must be 3dsx, cia, zip or both", "[%s] %s: tiene que ser 3dsx, cia, zip o both"), sec,
                         k->key);
         }
         return true;
@@ -219,6 +224,10 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
         }
         if ((k->rules & R_CIA) && !fs_path_has_suffix(asset, ".cia")) {
             return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .cia", "[%s] %s = %s: tiene que terminar en .cia"),
+                        sec, k->key, asset);
+        }
+        if ((k->rules & R_ZIP) && !fs_path_has_suffix(asset, ".zip")) {
+            return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .zip", "[%s] %s = %s: tiene que terminar en .zip"),
                         sec, k->key, asset);
         }
         strcpy(field, asset);
@@ -330,7 +339,7 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
     config_files(cfg, files);
     const size_t nfiles = NFILES;
     const fs_app_entry_t *app = &cfg->apps[a];
-    if (app->format == FS_APP_FMT_CIA) {
+    if (app->format == FS_APP_FMT_CIA || app->format == FS_APP_FMT_ZIP) {
         return true; /* no .3dsx is written: its path is never used */
     }
     for (size_t i = 0; i < nfiles; i++) {
@@ -341,7 +350,7 @@ bool fs_config_check_app_destination(const fs_config_t *cfg, size_t a, fs_lang l
         }
     }
     for (size_t b = 0; b < a; b++) {
-        if (cfg->apps[b].format != FS_APP_FMT_CIA && same_file(app->path, cfg->apps[b].path)) {
+        if (cfg->apps[b].format != FS_APP_FMT_CIA && cfg->apps[b].format != FS_APP_FMT_ZIP && same_file(app->path, cfg->apps[b].path)) {
             return fail(err, 0,
                         FS_TR(lang, "[%s] path and [%s] path name the same file (%s)",
                               "[%s] path y [%s] path apuntan al mismo archivo (%s)"),
@@ -392,16 +401,29 @@ bool fs_config_check_self_destination(const fs_config_t *cfg, const char *path, 
     return true;
 }
 
-/* Two sections on one repo, one of them installing a CIA: the CIA record is kept by repo, so they would fight. */
+const char *fs_app_pinned_pattern(const fs_app_entry_t *a)
+{
+    if (a->format == FS_APP_FMT_ZIP) {
+        return a->zip_asset;
+    }
+    return a->format == FS_APP_FMT_3DSX ? NULL : a->cia_asset;
+}
+
+/* Two sections on one repo, one of them installing a CIA or a zip: the CIA record and the title ID are shared, so each
+ * must name its own exact file (no wildcard) and the two must differ (design 2026-12-10: several files of one release). */
 static bool check_app_repos(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
 {
     for (size_t a = 0; a < cfg->napps; a++) {
         for (size_t b = a + 1; b < cfg->napps; b++) {
             const fs_app_entry_t *x = &cfg->apps[a], *y = &cfg->apps[b];
-            if (x->source.kind == y->source.kind && same_file(x->source.path, y->source.path) &&
-                (x->format != FS_APP_FMT_3DSX || y->format != FS_APP_FMT_3DSX)) {
-                return fail(err, 0, FS_TR(lang, "[%s] and [%s] use the same repo, and one of them installs a CIA: keep one section",
-                                          "[%s] y [%s] usan el mismo repo y una de ellas instala un CIA: deja una sola sección"),
+            if (x->source.kind != y->source.kind || !same_file(x->source.path, y->source.path) ||
+                (x->format == FS_APP_FMT_3DSX && y->format == FS_APP_FMT_3DSX)) {
+                continue;
+            }
+            const char *px = fs_app_pinned_pattern(x), *py = fs_app_pinned_pattern(y);
+            if (px == NULL || py == NULL || strchr(px, '*') != NULL || strchr(py, '*') != NULL || strcmp(px, py) == 0) {
+                return fail(err, 0, FS_TR(lang, "[%s] and [%s] use the same repo and one of them installs a CIA or zip: each must name its own exact file (cia_asset or zip_asset, no *)",
+                                          "[%s] y [%s] usan el mismo repo y una de ellas instala un CIA o un zip: cada una debe nombrar su archivo exacto (cia_asset o zip_asset, sin *)"),
                             x->name, y->name);
             }
         }
@@ -458,6 +480,7 @@ static bool open_app(const char *name, size_t n, fs_config_t *cfg, int line, fs_
     app->enabled = true;
     strcpy(app->asset, APP_DEFAULT_ASSET);
     strcpy(app->cia_asset, APP_DEFAULT_CIA_ASSET);
+    strcpy(app->zip_asset, APP_DEFAULT_ZIP_ASSET);
     app->format = FS_APP_FMT_BOTH;
     cfg->napps++;
     return true;
@@ -478,16 +501,20 @@ static bool close_app(fs_config_t *cfg, const bool *seen_key, int line, fs_lang 
         if (KEYS[k].section != SEC_APP || !seen_key[k]) {
             continue;
         }
+        bool is_zip = app->format == FS_APP_FMT_ZIP;
+        bool zip_ignored = is_zip && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0 || strcmp(KEYS[k].key, "cia_asset") == 0);
         bool cia_only_ignored = app->format == FS_APP_FMT_CIA && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0);
         bool dsx_only_ignored = app->format == FS_APP_FMT_3DSX && strcmp(KEYS[k].key, "cia_asset") == 0;
-        if (cia_only_ignored || dsx_only_ignored) {
+        bool zip_key_ignored = !is_zip && strcmp(KEYS[k].key, "zip_asset") == 0;
+        if (zip_ignored || cia_only_ignored || dsx_only_ignored || zip_key_ignored) {
+            const char *fmt = is_zip ? "zip" : app->format == FS_APP_FMT_CIA ? "cia" : app->format == FS_APP_FMT_3DSX ? "3dsx" : "both";
             return fail(err, line, FS_TR(lang, "[%s]: format = %s ignores %s; remove it or change the format",
                                          "[%s]: format = %s ignora %s; quítala o cambia el formato"),
-                        app->name, cia_only_ignored ? "cia" : "3dsx", KEYS[k].key);
+                        app->name, fmt, KEYS[k].key);
         }
     }
     fs_source_parse(app->repo, lang, &app->source, NULL, 0); /* repo was checked when it was read */
-    if (app->path[0] == '\0') {
+    if (app->path[0] == '\0' && app->format != FS_APP_FMT_ZIP) {
         char path[FS_PATH_MAX];
         snprintf(path, sizeof(path), APP_DEFAULT_DIR "%s.3dsx", app->name);
         strcpy(app->path, path);

@@ -15,6 +15,7 @@
 #define FS_STATE_SCHEMA 1
 #define FS_STATE_MAX_FILES 128
 #define FS_STATE_TAG_MAX 32 /* bytes including the NUL */
+#define FS_STATE_MAX_ZIPFILES 256 /* files that zip apps wrote, all apps together */
 
 typedef struct {
     char path[FS_PATH_MAX];
@@ -45,8 +46,18 @@ typedef struct {
     char repo[FS_REPO_MAX];
     char tag[FS_STATE_TAG_MAX];
     char updated[FS_UPDATED_MAX];
+    char asset[FS_ASSET_NAME_MAX]; /* the release file it came from ("" = not recorded: an older state.json, owner unknown) */
 } fs_cia_record_t;
 
+/* A file a zip app (format = zip) wrote or found identical on the SD: the hash is what FirmSync last knew there, which is
+ * how "unchanged since FirmSync wrote it" is told from "changed by the user". `app` is the apps.ini section's name. */
+typedef struct {
+    char app[FS_APP_NAME_MAX];
+    char path[FS_PATH_MAX]; /* sdmc:/... */
+    uint8_t sha256[FS_SHA256_SIZE];
+    char tag[FS_STATE_TAG_MAX];
+    char updated[FS_UPDATED_MAX]; /* Universal-DB apps: the entry's `updated` when written, "" for the rest */
+} fs_zip_file_record_t;
 /* What the head of an app's release .cia said (title ID and version, `fs_cia_head_from_bytes`), kept so the head is fetched
  * once per release, not on every check. Valid only while the release has the same asset, tag and `updated`. One per repo. */
 typedef struct {
@@ -68,6 +79,8 @@ typedef struct {
     fs_app_record_t apps[FS_APPS_MAX];
     size_t ncias;
     fs_cia_record_t cias[FS_APPS_MAX]; /* "cias" in state.json; files from before CIAs have none */
+    size_t nzip;
+    fs_zip_file_record_t zip[FS_STATE_MAX_ZIPFILES]; /* "zip_files": what zip apps wrote; older files have none */
     size_t ncia_heads;
     fs_cia_head_record_t cia_heads[FS_APPS_MAX]; /* "cia_heads" in state.json; absent in older files */
 } fs_state_t;
@@ -116,6 +129,36 @@ const fs_cia_record_t *fs_state_find_cia_by_repo(const fs_state_t *st, const cha
  * unchanged, for a bad repo, a too long tag or `updated`, or when FS_APPS_MAX are recorded already. */
 bool fs_state_set_cia(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
                       const char *updated);
+
+/* fs_state_set_cia for a section that pins its file: the stale records it drops (same repo, another title ID) are only
+ * those with no recorded file or whose file `asset_pattern` matches, so a repo's other files keep their records.
+ * NULL pattern: as fs_state_set_cia (every other record of the repo goes). */
+bool fs_state_set_cia_for(fs_state_t *st, uint64_t title_id, uint16_t title_version, const char *repo, const char *tag,
+                          const char *updated, const char *asset_pattern);
+
+/* The same, also asking which release file it came from: a record with `asset` matches only a pattern (fs_glob_match)
+ * that matches it, so two sections of one repo that pin different files do not see each other's. A record without `asset`
+ * (state.json from before) matches any pattern only when `legacy_ok`: the caller says the repo has exactly one section that
+ * installs a CIA or zip (fs_apps_cia_sections == 1); with several, whose it is cannot be told, so nobody reads it. */
+const fs_cia_record_t *fs_state_find_cia_for(const fs_state_t *st, const char *repo, const char *asset_pattern, bool legacy_ok);
+
+/* Sets the release file of the record of `title_id` (a plain safe name, no wildcard). False, nothing changed, for no such
+ * record or a name that is not one. fs_state_set_cia clears it: set it after every install. */
+bool fs_state_set_cia_asset(fs_state_t *st, uint64_t title_id, const char *asset);
+
+/* ---- zip apps: the files they wrote ---- */
+/* The record of the file at `path` (compared without case, as FAT does), or NULL. */
+const fs_zip_file_record_t *fs_state_find_zip_file(const fs_state_t *st, const char *path);
+/* Records that app `app` knows the file `path` has this hash at release `tag` (and `updated`, NULL or "" for none), replacing the record of the same file. False,
+ * `st` unchanged, for an invalid value or when FS_STATE_MAX_ZIPFILES others are recorded already. */
+bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag,
+                           const char *updated);
+/* How many records `app` (compared without case) has. */
+size_t fs_state_zip_count(const fs_state_t *st, const char *app);
+/* Would recording these `n` paths fit? A path that has a record already needs no room. */
+bool fs_state_zip_fits(const fs_state_t *st, const char *const *paths, size_t n);
+/* Drops the records of apps that are not a section with format = zip in `cfg` any more (order kept, freed slots zeroed). */
+void fs_state_prune_zip(fs_state_t *st, const fs_config_t *cfg);
 
 /* Drops the CIA records no app of `cfg` that installs CIAs names by repo any more. */
 void fs_state_prune_cias(fs_state_t *st, const fs_config_t *cfg);

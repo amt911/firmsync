@@ -83,56 +83,141 @@ bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, fs_lan
     return ok;
 }
 
+#define CURSOR_BLOCK (32u * 1024u)
+
+struct fs_zip_cursor {
+    const uint8_t *zip;
+    size_t len;
+    struct archive *a; /* NULL = none yet, or dropped after a failed read */
+    size_t next;       /* index of the next entry header to read */
+    uint8_t *block;
+};
+
+fs_zip_cursor *fs_zip_cursor_open(const uint8_t *zip, size_t zip_len)
+{
+    fs_zip_cursor *c = calloc(1, sizeof(*c));
+    if (c == NULL) {
+        return NULL;
+    }
+    c->block = malloc(CURSOR_BLOCK);
+    if (c->block == NULL) {
+        free(c);
+        return NULL;
+    }
+    c->zip = zip;
+    c->len = zip_len;
+    return c;
+}
+
+void fs_zip_cursor_close(fs_zip_cursor *c)
+{
+    if (c == NULL) {
+        return;
+    }
+    if (c->a != NULL) {
+        archive_read_free(c->a);
+    }
+    free(c->block);
+    free(c);
+}
+
+static const char *la_error(struct archive *a)
+{
+    return archive_error_string(a) != NULL ? archive_error_string(a) : "?";
+}
+
+bool fs_zip_cursor_stream(fs_zip_cursor *c, size_t index, uint32_t expected_size, uint64_t cap, fs_zip_sink sink, void *ctx,
+                          fs_lang lang, char *err, size_t errlen)
+{
+    if (errlen > 0) {
+        err[0] = '\0';
+    }
+    if (c->a != NULL && index < c->next) { /* behind us: from the start again */
+        archive_read_free(c->a);
+        c->a = NULL;
+    }
+    if (c->a == NULL) {
+        c->a = open_zip(c->zip, c->len, lang, err, errlen);
+        c->next = 0;
+        if (c->a == NULL) {
+            return false;
+        }
+    }
+    struct archive_entry *e;
+    while (c->next < index) {
+        if (archive_read_next_header(c->a, &e) != ARCHIVE_OK) {
+            goto damaged;
+        }
+        archive_read_data_skip(c->a);
+        c->next++;
+    }
+    if (archive_read_next_header(c->a, &e) != ARCHIVE_OK) {
+        goto damaged;
+    }
+    c->next++;
+    fs_byte_budget budget;
+    fs_budget_init(&budget, expected_size, cap);
+    la_ssize_t n;
+    while ((n = archive_read_data(c->a, c->block, CURSOR_BLOCK)) > 0) {
+        if (!fs_budget_take(&budget, (size_t)n)) { /* more than the header said (or than the cap lets): stop inflating */
+            snprintf(err, errlen, "%s", FS_TR(lang, "The unpacked size does not match the zip's.", "El tamaño descomprimido no coincide con el del zip."));
+            goto drop;
+        }
+        if (!sink(ctx, c->block, (size_t)n)) {
+            if (err[0] == '\0') {
+                snprintf(err, errlen, "%s", FS_TR(lang, "The unpacked data could not be used.", "Los datos descomprimidos no se pudieron usar."));
+            }
+            goto drop;
+        }
+    }
+    if (n < 0) {
+        goto damaged;
+    }
+    if (!fs_budget_complete(&budget)) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "The unpacked size does not match the zip's.", "El tamaño descomprimido no coincide con el del zip."));
+        goto drop;
+    }
+    return true;
+damaged:
+    snprintf(err, errlen, FS_TR(lang, "Could not unpack entry %zu (libarchive %d: %s). The download may be corrupt: try again.", "No se pudo descomprimir la entrada %zu (libarchive %d: %s). La descarga puede estar dañada: inténtalo de nuevo."), index,
+             archive_errno(c->a), la_error(c->a));
+drop:
+    archive_read_free(c->a); /* the position is lost: the next read starts again */
+    c->a = NULL;
+    return false;
+}
+
+typedef struct {
+    uint8_t *buf;
+    size_t got;
+} mem_sink;
+
+static bool mem_write(void *ctx, const uint8_t *data, size_t n)
+{
+    mem_sink *m = ctx;
+    memcpy(m->buf + m->got, data, n); /* the budget has kept got + n within the size the buffer was made for */
+    m->got += n;
+    return true;
+}
+
 bool fs_zip_extract(const uint8_t *zip, size_t zip_len, size_t index, uint32_t expected_size, uint8_t **data,
                     fs_lang lang, char *err, size_t errlen)
 {
     *data = NULL;
-    if (errlen > 0) {
-        err[0] = '\0';
-    }
-    struct archive *a = open_zip(zip, zip_len, lang, err, errlen);
-    if (a == NULL) {
+    fs_zip_cursor *c = fs_zip_cursor_open(zip, zip_len);
+    mem_sink m = {malloc(expected_size > 0 ? expected_size : 1), 0};
+    if (c == NULL || m.buf == NULL) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to unpack.", "Sin memoria para descomprimir."));
+        free(m.buf);
+        fs_zip_cursor_close(c);
         return false;
     }
-    struct archive_entry *e;
-    bool ok = false;
-    for (size_t i = 0; archive_read_next_header(a, &e) == ARCHIVE_OK; i++) {
-        if (i != index) {
-            archive_read_data_skip(a);
-            continue;
-        }
-        uint8_t *buf = malloc(expected_size > 0 ? expected_size : 1);
-        if (buf == NULL) {
-            snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to unpack.", "Sin memoria para descomprimir."));
-            break;
-        }
-        size_t got = 0;
-        la_ssize_t n;
-        while (got <= expected_size &&
-               (n = archive_read_data(a, buf + got, expected_size - got > 0 ? expected_size - got : 1)) > 0) {
-            got += (size_t)n;
-            if (got == expected_size) {
-                uint8_t extra;
-                if (archive_read_data(a, &extra, 1) != 0) { /* more data than the header said */
-                    got = expected_size + 1;
-                }
-                break;
-            }
-        }
-        if (got != expected_size) {
-            snprintf(err, errlen, "%s",
-                     FS_TR(lang, "The unpacked size does not match the zip's.", "El tamaño descomprimido no coincide con el del zip."));
-            free(buf);
-            break;
-        }
-        *data = buf;
-        ok = true;
-        break;
+    bool ok = fs_zip_cursor_stream(c, index, expected_size, expected_size, mem_write, &m, lang, err, errlen);
+    fs_zip_cursor_close(c);
+    if (!ok) {
+        free(m.buf);
+        return false;
     }
-    if (!ok && err[0] == '\0') {
-        snprintf(err, errlen, FS_TR(lang, "Could not unpack entry %zu (libarchive %d: %s). The download may be corrupt: try again.", "No se pudo descomprimir la entrada %zu (libarchive %d: %s). La descarga puede estar dañada: inténtalo de nuevo."), index,
-                 archive_errno(a), archive_error_string(a) ? archive_error_string(a) : "?");
-    }
-    archive_read_free(a);
-    return ok;
+    *data = m.buf;
+    return true;
 }

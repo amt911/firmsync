@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/pick.h"
 #include "ui/model.h"
 
 typedef struct fs_ui fs_ui; /* opaque */
@@ -48,6 +49,11 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
  * the app is closing. `footer` (may be NULL) is a short line under the counter ("12 more results..."). */
 int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs_ui_app_row *rows, int n,
                     const char *footer);
+
+/* The several-files picker (core/pick.h): the candidate files as rows on the bottom screen, touchable (a tap marks) or with
+ * the D-pad and A; START or OK installs the marks, B cancels. `st` must be fs_pick_init'd for set->n; it holds the marks.
+ * True = confirmed with at least one mark; false = cancelled or the app is closing. */
+bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, const fs_pick_set *set, fs_pick_state *st);
 
 /* Opens the system keyboard (swkbd) with a hint text; the answer is copied to `out` (UTF-8, cap bytes).
  * False when cancelled or empty. With -DFIRMSYNC_TEST_QUERY="text" (emulator tests only) it answers that text. */

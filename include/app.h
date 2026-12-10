@@ -14,6 +14,8 @@
 #include "core/gm9_install.h"
 #include "core/luma_install.h"
 #include "core/marker.h"
+#include "core/pick.h"
+#include "core/ui_view.h"
 #include "core/release_plan.h"
 #include "core/selfupdate.h"
 #include "core/ratelimit.h"
@@ -73,6 +75,8 @@ typedef struct {
     uint64_t cia_title_id;
     uint16_t cia_title_version;
     uint64_t cia_size;
+    bool needs_pick;                  /* the release has several files for a pattern: the user chooses (fs_app_pick_prepare) */
+    bool has_zip;                     /* format = zip and the release has its zip (latest and latest_cia are that zip) */
     bool extras_fresh;                /* only between the install and the CIA reinstall question: the app was not installed when it began (extras replace, not .new). Set when an install starts, cleared when it ends or the question is declined */
 } fs_app_rt;
 
@@ -142,6 +146,12 @@ typedef struct {
     unsigned extras_conflicts;
     char extras_error[320];
     fs_fail_kind fail_kind;      /* set by fs_app_install_app and fs_app_prepare_cia (FS_FAIL_NONE on success) */
+    fs_pick_set *pick;           /* the candidate files of app `pick_app` (heap, fs_app_pick_prepare), NULL = none */
+    int pick_app;
+    char *rel_json;              /* the release answer fs_app_pick_prepare fetched: the re-check after the picker reuses it (one query per repo per action) */
+    char rel_url[300];
+    struct fs_zip_job *zjob;     /* the downloaded zip of app `zjob_app`, planned and waiting for the confirmation (heap) */
+    int zjob_app;
     fs_self_rt self;
     char self_argv0[FS_PATH_MAX]; /* the running FirmSync's path ("" = not an sdmc:/ path), kept so a new apps.ini entry is checked too */
     fs_cn_item cn[2];             /* CTRNAND sync, [0] Luma3DS boot.firm, [1] GodMode9 payload (milestone 6) */
@@ -220,6 +230,28 @@ bool fs_app_install_app(fs_app *app, int i, fs_net_progress progress, void *ctx)
 /* Looks at sdmc:/3ds/firmsync/extras/<name>/ (read-only) and works out what would be copied if app `i` were installed
  * now, for the confirmation: sets app->extras_state, extras_files, extras_conflicts and extras_error. */
 void fs_app_plan_extras(fs_app *app, int i);
+
+/* ---- zip apps (format = zip) and the several-files picker ---- */
+
+/* The release of app `i` has several files for one of its patterns and none is chosen: it is not installed until the user
+ * picks (X on the app) or writes the exact name in apps.ini. */
+bool fs_app_needs_pick(const fs_app *app, int i);
+/* Asks the release again and lists the candidates (app->pick, for app `i`); false with app->message set when it could not. */
+bool fs_app_pick_prepare(fs_app *app, int i);
+/* Writes the marked files into apps.ini (see fs_appslist_apply_picks), reloads it and checks the sections of that repo
+ * again. An explicit user action: written under dry_run too. False, with app->message set, when nothing was written. */
+bool fs_app_pick_apply(fs_app *app, int i, const fs_pick_mark *marks, size_t n);
+void fs_app_pick_free(fs_app *app);
+
+/* The app is a zip app and its release has the zip. */
+bool fs_app_zip_offered(const fs_app *app, int i);
+/* Downloads the zip into memory (size and digest checked), lists and plans it (nothing is written), unpacks its CIA to
+ * tmp/ and validates it, and refuses a title ID another section installed. After it, fs_app_zip_confirm_fill has what the
+ * confirmation shows. False, with the reason in app->message, when it is not installable. Under dry_run too. */
+bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx);
+bool fs_app_zip_ready(const fs_app *app, int i);
+/* Fills what the confirmation of the prepared zip shows (strings point into `app`, valid until the zip is discarded). */
+bool fs_app_zip_confirm_fill(const fs_app *app, int i, fs_ui_zip_confirm *c);
 
 /* The app's CIA is part of this install (the release has one and it is offered). */
 bool fs_app_cia_offered(const fs_app *app, int i);

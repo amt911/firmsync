@@ -20,6 +20,19 @@
 #define FS_ASSET_MAX_SIZE (16u * 1024u * 1024u) /* what a download may weigh in memory */
 #define FS_CIA_MAX_SIZE (64u * 1024u * 1024u)   /* a .cia is streamed to the SD: it may weigh more */
 
+/* The files of a release that one asset pattern matches, for the "several files: ask" picker. */
+#define FS_CHOICES_MAX 16
+typedef struct {
+    char name[FS_ASSET_NAME_MAX];
+    uint32_t size;
+    bool has_size; /* the source's own figure (GitLab gives none) */
+} fs_asset_choice;
+typedef struct {
+    size_t n;
+    bool more; /* a match did not fit: the list is not all of them */
+    fs_asset_choice items[FS_CHOICES_MAX];
+} fs_asset_choices;
+
 /* The size cap of an asset by its name: FS_CIA_MAX_SIZE for *.cia, FS_ASSET_MAX_SIZE for the rest. */
 size_t fs_asset_size_cap(const char *name);
 
@@ -88,6 +101,14 @@ void fs_udb_free(fs_udb_t *db);
 struct cJSON;
 const struct cJSON *fs_udb_root(const fs_udb_t *db);
 bool fs_udb_systems_include_3ds(const struct cJSON *systems);
+
+/* The files `pattern` matches in the release the same selection as the check chooses (`list`: the answer is a list of
+ * releases, as asked for apps; else GitHub's /releases/latest object). Their safe names are APPENDED to `out` (zero it
+ * first); a name that is not a safe asset name is not offered. FS_GH_OK even with no match (n unchanged). */
+fs_github_result fs_release_list_matches(const char *json, const fs_source_t *src, bool list, bool include_prereleases,
+                                         const char *pattern, fs_asset_choices *out);
+/* The same over Universal-DB's parsed list: the entry of src->path (FS_GH_NO_ENTRY, FS_GH_NOT_3DS, FS_GH_DUP_ENTRY). */
+fs_github_result fs_udb_list_matches(const fs_udb_t *db, const fs_source_t *src, const char *pattern, fs_asset_choices *out);
 
 /* `r` of a check of an app from `kind`, in `lang`. */
 const char *fs_source_result_message(fs_github_result r, fs_source_kind kind, fs_lang lang);
