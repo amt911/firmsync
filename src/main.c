@@ -980,7 +980,7 @@ static void ui_search(session *s)
         fs_udb_sheet sheets[FS_UDB_SHEETS_MAX];
         int ns = fs_app_udb_sheets(app, sheets, FS_UDB_SHEETS_MAX, on_ui_progress, &p);
         if (ns > 0) {
-            (void)fs_ui_icons_load(s->ui, sheets, ns); /* false = placeholders; the reason is in the log */
+            (void)fs_ui_icons_load(s->ui, app->lang, sheets, ns); /* false = placeholders; the reason is in the log */
             fs_udb_sheets_free(sheets, ns);
         }
     }

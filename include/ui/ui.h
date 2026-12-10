@@ -48,7 +48,7 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
 
 /* Loads Universal-DB's `n` icon sheets (already checked by fs_t3x_check) into the GPU, in order. The caller may free its buffers
  * right after. False (nothing kept): not enough linear memory, or a sheet that citro2d refuses; icons are then placeholders. */
-bool fs_ui_icons_load(fs_ui *ui, const fs_udb_sheet *s, int n);
+bool fs_ui_icons_load(fs_ui *ui, fs_lang lang, const fs_udb_sheet *s, int n);
 /* Frees them after the GPU is idle; harmless when none are loaded. */
 void fs_ui_icons_free(fs_ui *ui);
 

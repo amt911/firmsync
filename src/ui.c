@@ -307,7 +307,7 @@ void fs_ui_icons_free(fs_ui *ui)
     ui->udb_n = 0;
 }
 
-bool fs_ui_icons_load(fs_ui *ui, const fs_udb_sheet *s, int n)
+bool fs_ui_icons_load(fs_ui *ui, fs_lang lang, const fs_udb_sheet *s, int n)
 {
     size_t need = UDB_LOAD_SLACK;
     if (ui == NULL || s == NULL || n <= 0 || n > FS_UDB_SHEETS_MAX)
@@ -317,7 +317,8 @@ bool fs_ui_icons_load(fs_ui *ui, const fs_udb_sheet *s, int n)
         need += s[i].info.tex_bytes;
     u32 avail = linearSpaceFree();
     if (avail < need) {
-        fs_log("Universal-DB icons: not enough linear memory (%lu bytes free, %lu needed): placeholders only",
+        fs_log(FS_TR(lang, "Universal-DB icons: not enough linear memory (%lu bytes free, %lu needed): placeholders only",
+                     "Iconos de Universal-DB: no hay memoria lineal suficiente (%lu bytes libres, %lu necesarios): solo marcadores"),
                (unsigned long)avail, (unsigned long)need);
         return false;
     }
@@ -325,8 +326,13 @@ bool fs_ui_icons_load(fs_ui *ui, const fs_udb_sheet *s, int n)
         C2D_SpriteSheet sh = C2D_SpriteSheetLoadFromMem(s[i].data, s[i].len);
         int count = sh != NULL ? (int)C2D_SpriteSheetCount(sh) : -1;
         if (sh == NULL || count != s[i].info.nsub) {
-            fs_log("Universal-DB icons: sheet %d %s (%d sub-images, expected %d): placeholders only", i,
-                   sh == NULL ? "could not be loaded" : "has another sub-image count than checked", count, s[i].info.nsub);
+            if (sh == NULL)
+                fs_log(FS_TR(lang, "Universal-DB icons: sheet %d could not be loaded: placeholders only",
+                             "Iconos de Universal-DB: la hoja %d no se pudo cargar: solo marcadores"), i);
+            else
+                fs_log(FS_TR(lang, "Universal-DB icons: sheet %d has %d sub-images, %d were checked: placeholders only",
+                             "Iconos de Universal-DB: la hoja %d tiene %d subimágenes y se comprobaron %d: solo marcadores"),
+                       i, count, s[i].info.nsub);
             if (sh != NULL)
                 C2D_SpriteSheetFree(sh);
             fs_ui_icons_free(ui);

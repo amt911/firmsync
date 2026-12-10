@@ -139,7 +139,7 @@ static void demo_udb(fs_ui *ui, const fs_ui_model *m)
         ns++;
     }
     if (ns > 0)
-        (void)fs_ui_icons_load(ui, sheets, ns);
+        (void)fs_ui_icons_load(ui, (fs_lang)m->lang, sheets, ns);
     fs_udb_sheets_free(sheets, ns);
 
     static fs_ui_app_row rows[DEMO_UDB_N];
