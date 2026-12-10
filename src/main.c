@@ -989,7 +989,11 @@ static void discard_input(void)
 static void show_long_error(session *s)
 {
     const fs_app *app = s->app;
-    if (!app->message_is_error || strlen(app->message) <= LONG_MESSAGE || strcmp(app->message, s->shown_msg) == 0) {
+    if (!app->message_is_error || strlen(app->message) <= LONG_MESSAGE) {
+        s->shown_msg[0] = '\0'; /* another message: the same long one later is new again */
+        return;
+    }
+    if (strcmp(app->message, s->shown_msg) == 0) {
         return;
     }
     snprintf(s->shown_msg, sizeof(s->shown_msg), "%s", app->message);
@@ -1061,6 +1065,19 @@ static void run_ui(fs_ui *ui, fs_app *app)
         }
         build_model(&s);
         const fs_ui_action act = fs_ui_poll(&s.model, down, touched, tp.px, tp.py);
+        switch (act) { /* an action that can say something starts: its message, even equal to the last one, is shown anew */
+        case FS_UI_ACT_CHECK:
+        case FS_UI_ACT_UPDATE_LUMA:
+        case FS_UI_ACT_UPDATE_GM9:
+        case FS_UI_ACT_SYNC_CTRNAND:
+        case FS_UI_ACT_TOGGLE_BROWSER:
+        case FS_UI_ACT_SELF_UPDATE:
+        case FS_UI_ACT_REMOVE:
+            s.shown_msg[0] = '\0';
+            break;
+        default:
+            break;
+        }
         switch (act) {
         case FS_UI_ACT_EXIT:
             exiting = true; /* never mid-operation: those run inside the calls below */
