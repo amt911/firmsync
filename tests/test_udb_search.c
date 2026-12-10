@@ -294,6 +294,54 @@ static void test_review_fixes(void)
     fs_udb_free(db);
 }
 
+static const char ICONS[] =
+    "["
+    "{\"slug\":\"a\",\"title\":\"bullets\",\"systems\":[\"3DS\"],\"icon_index\":12,\"color\":\"#112233\",\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+    "{\"slug\":\"b\",\"title\":\"noicon\",\"systems\":[\"3DS\"],\"color\":\"red\",\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+    "{\"slug\":\"c\",\"title\":\"neg\",\"systems\":[\"3DS\"],\"icon_index\":-5,\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+    "{\"slug\":\"d\",\"title\":\"big\",\"systems\":[\"3DS\"],\"icon_index\":65536,\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+    "{\"slug\":\"e\",\"title\":\"str\",\"systems\":[\"3DS\"],\"icon_index\":\"7\",\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+    "{\"slug\":\"f\",\"title\":\"max\",\"systems\":[\"3DS\"],\"icon_index\":65535,\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+    "{\"slug\":\"g\",\"title\":\"frac\",\"systems\":[\"3DS\"],\"icon_index\":2.5,\"downloads\":{\"a.3dsx\":{\"size\":1}}},"
+    "{\"slug\":\"h\",\"title\":\"zero\",\"systems\":[\"3DS\"],\"icon_index\":0,\"downloads\":{\"a.3dsx\":{\"size\":1}}}"
+    "]";
+
+static const fs_udb_hit *by_slug(const fs_udb_results *r, const char *slug)
+{
+    for (size_t i = 0; i < r->n; i++) {
+        if (strcmp(r->hits[i].slug, slug) == 0) {
+            return &r->hits[i];
+        }
+    }
+    return NULL;
+}
+
+static void test_icon_fields(void)
+{
+    static fs_udb_results r;
+    fs_udb_t *db = open_db(ICONS);
+    fs_udb_search(db, "", NULL, &r);
+    CHECK_EQ_INT(r.n, 0);
+    /* titles share no letter, so search each */
+    const char *q[] = {"bullets", "noicon", "neg", "big", "str", "max", "frac", "zero"};
+    const char *slug[] = {"a", "b", "c", "d", "e", "f", "g", "h"};
+    const int want_idx[] = {12, -1, -1, -1, -1, 65535, -1, 0};
+    for (int i = 0; i < 8; i++) {
+        fs_udb_search(db, q[i], NULL, &r);
+        const fs_udb_hit *h = by_slug(&r, slug[i]);
+        CHECK(h != NULL);
+        if (h == NULL)
+            continue;
+        CHECK_EQ_INT(h->icon_index, want_idx[i]);
+        CHECK_EQ_INT(h->has_color, i == 0);
+    }
+    fs_udb_search(db, "bullets", NULL, &r);
+    CHECK_EQ_INT(r.hits[0].color, 0x112233);
+    fs_udb_search(db, "noicon", NULL, &r);
+    CHECK(!r.hits[0].has_color); /* "red" is not a colour */
+    fs_udb_free(db);
+}
+
 int main(void)
 {
     test_filters();
@@ -303,5 +351,6 @@ int main(void)
     test_text();
     test_system_filter_and_prefix_rank();
     test_review_fixes();
+    test_icon_fields();
     return CHECK_DONE();
 }

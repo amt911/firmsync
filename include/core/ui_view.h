@@ -153,7 +153,13 @@ typedef struct {
     bool ambiguous; /* more than one .3dsx or .cia in the release: asset names need a hand-written apps.ini line */
     bool listed;    /* already in apps.ini */
     const char *description; /* one line, "" = none */
+    int icon_index;          /* -1 = none */
+    uint32_t color;          /* 0xRRGGBB, valid when has_color */
+    bool has_color;
 } fs_ui_udb_entry;
+
+/* The row's icon: the entry's index and colour (0x30406a without one) and the first character of its title ("?" when none). */
+void fs_ui_build_udb_icon(const fs_ui_udb_entry *e, fs_ui_icon *out);
 
 /* A row of the results list: title, "author · version", formats, "In your list" when listed. */
 void fs_ui_build_udb_row(fs_lang lang, const fs_ui_udb_entry *e, fs_ui_app_row *row);

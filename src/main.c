@@ -829,7 +829,8 @@ static fs_ui_udb_entry udb_entry(const fs_udb_hit *h, const char *desc)
 {
     fs_ui_udb_entry e = {.title = h->title, .author = h->author, .version = h->version, .has_3dsx = h->has_3dsx, .has_cia = h->has_cia,
                          .size_3dsx = h->size_3dsx, .size_cia = h->size_cia, .ambiguous = h->ambiguous, .listed = h->listed,
-                         .description = desc};
+                         .description = desc,
+                         .icon_index = h->icon_index, .color = h->color, .has_color = h->has_color};
     return e;
 }
 

@@ -954,6 +954,51 @@ static void test_udb_row(void)
     CHECK_EQ_STR(r.versions, "—");
 }
 
+static void test_udb_icon(void)
+{
+    fs_ui_udb_entry e = anemone();
+    fs_ui_icon ic;
+    e.icon_index = 12;
+    e.color = 0x112233;
+    e.has_color = true;
+    e.title = "bullets";
+    fs_ui_build_udb_icon(&e, &ic);
+    CHECK(ic.shown);
+    CHECK_EQ_INT(ic.index, 12);
+    CHECK_EQ_INT(ic.rgb, 0x112233);
+    CHECK_EQ_STR(ic.initial, "B");
+    e.has_color = false;
+    e.icon_index = -1;
+    e.title = "3dscraft";
+    fs_ui_build_udb_icon(&e, &ic);
+    CHECK_EQ_INT(ic.index, -1);
+    CHECK_EQ_INT(ic.rgb, 0x30406a);
+    CHECK_EQ_STR(ic.initial, "3");
+    e.title = "\xe3\x83\x8b\xe3\x83\xb3\xe3\x83\x86\xe3\x83\xb3\xe3\x83\x89\xe3\x83\xbc"; /* ニンテンドー */
+    fs_ui_build_udb_icon(&e, &ic);
+    CHECK_EQ_STR(ic.initial, "\xe3\x83\x8b");
+    CHECK_EQ_INT(strlen(ic.initial), 3);
+    e.title = "";
+    fs_ui_build_udb_icon(&e, &ic);
+    CHECK_EQ_STR(ic.initial, "?");
+    e.title = NULL;
+    fs_ui_build_udb_icon(&e, &ic);
+    CHECK_EQ_STR(ic.initial, "?");
+    e.title = "\xe3\x83"; /* a cut character is not drawn */
+    fs_ui_build_udb_icon(&e, &ic);
+    CHECK_EQ_STR(ic.initial, "?");
+    /* the row carries it, and a row not from the browser has none */
+    e = anemone();
+    e.icon_index = 5;
+    fs_ui_app_row r;
+    fs_ui_build_udb_row(FS_LANG_EN, &e, &r);
+    CHECK(r.icon.shown);
+    CHECK_EQ_INT(r.icon.index, 5);
+    CHECK_EQ_STR(r.icon.initial, "A");
+    memset(&r, 0, sizeof r);
+    CHECK(!r.icon.shown);
+}
+
 static void test_udb_entry_confirm(void)
 {
     char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
@@ -1235,6 +1280,7 @@ int main(void)
     test_app_source_label();
     test_browser_buttons();
     test_udb_row();
+    test_udb_icon();
     test_udb_entry_confirm();
     test_remove_and_install_all_confirm();
     test_install_all_flags_and_result();

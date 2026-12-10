@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "cJSON.h"
+#include "core/udb_icons.h"
 
 static char lower(char c)
 {
@@ -125,6 +126,13 @@ static bool read_entry(const cJSON *e, fs_udb_hit *h)
     copy_text(cJSON_IsString(author) ? author->valuestring : "", h->author, sizeof(h->author));
     const cJSON *version = cJSON_GetObjectItemCaseSensitive(e, "version");
     copy_text(cJSON_IsString(version) ? version->valuestring : "", h->version, sizeof(h->version));
+    const cJSON *icon = cJSON_GetObjectItemCaseSensitive(e, "icon_index");
+    h->icon_index = -1;
+    if (cJSON_IsNumber(icon) && icon->valuedouble >= 0 && icon->valuedouble <= 65535 && icon->valuedouble == (double)(int)icon->valuedouble) {
+        h->icon_index = (int)icon->valuedouble;
+    }
+    const cJSON *color = cJSON_GetObjectItemCaseSensitive(e, "color");
+    h->has_color = cJSON_IsString(color) && fs_udb_parse_color(color->valuestring, &h->color);
     return true;
 }
 
