@@ -13,7 +13,7 @@ static void fail(fs_gm9_plan *p, fs_gm9_verdict v, const char *bad)
 {
     p->verdict = v;
     p->n = 0;
-    p->n_copy = p->n_overwrite = p->n_conflict = p->n_skip = 0;
+    p->n_copy = p->n_overwrite = p->n_conflict = p->n_skip = p->n_blocked = 0;
     snprintf(p->bad, sizeof(p->bad), "%s", bad != NULL ? bad : "");
 }
 
@@ -35,20 +35,133 @@ size_t fs_gm9_plan_writes(const fs_gm9_plan *p)
 }
 
 /* "<folder>/<rel>": a plain SD path (fs_path_check_sd also refuses "..", empty or FAT-illegal components in `rel`), with room
- * left for the ".new" a conflict adds. */
+ * left for ".new" and the longest name the safe write derives from it (".bak.old"). */
+#define DERIVED_ROOM 12
 static bool folder_dest(const fs_gm9_input *in, const char *rel, char *out, size_t cap)
 {
     int n = snprintf(out, cap, "%s/%s", in->folder_dest, rel);
-    return n > 0 && (size_t)n + 4 < cap && fs_path_check_sd(out) == FS_PATH_OK;
+    return n > 0 && (size_t)n + DERIVED_ROOM < cap && fs_path_check_sd(out) == FS_PATH_OK;
 }
 
-/* Is `a` (or `a`.new) the same file as `b` (or `b`.new)? Case-insensitive, as FAT. */
+/* A name with "~" and a digit may be the FAT short-name alias of another file (the extras refuse it the same way). */
+static bool has_tilde_digit(const char *s)
+{
+    for (; *s != '\0'; s++) {
+        if (*s == '~' && s[1] >= '0' && s[1] <= '9') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char *const TARGET_SUFFIX[2] = {"", ".new"};
+static const char *const DERIVED_SUFFIX[3] = {".tmp", ".bak", ".bak.old"};
+
+/* Do `a` and `b` touch a common file? Each one's targets are the file and its .new; the safe write also uses <target>.tmp,
+ * .bak and .bak.old. Case-insensitive, as FAT. */
 static bool dests_clash(const char *a, const char *b)
 {
-    char an[FS_PATH_MAX], bn[FS_PATH_MAX];
-    snprintf(an, sizeof(an), "%s.new", a);
-    snprintf(bn, sizeof(bn), "%s.new", b);
-    return fs_path_same(a, b) || fs_path_same(an, b) || fs_path_same(a, bn) || fs_path_same(an, bn);
+    for (int pass = 0; pass < 2; pass++) {
+        const char *x = pass == 0 ? a : b, *y = pass == 0 ? b : a; /* x's targets against everything of y */
+        for (int i = 0; i < 2; i++) {
+            char xt[FS_PATH_MAX];
+            snprintf(xt, sizeof(xt), "%s%s", x, TARGET_SUFFIX[i]);
+            for (int j = 0; j < 2; j++) {
+                char yt[FS_PATH_MAX + 12];
+                snprintf(yt, sizeof(yt), "%s%s", y, TARGET_SUFFIX[j]);
+                if (fs_path_same(xt, yt)) {
+                    return true;
+                }
+                for (int k = 0; k < 3; k++) {
+                    char yd[FS_PATH_MAX + 12];
+                    snprintf(yd, sizeof(yd), "%s%s", yt, DERIVED_SUFFIX[k]);
+                    if (fs_path_same(xt, yd)) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool fs_gm9_recognize(const uint8_t *data, size_t len, fs_version_t *version)
+{
+    fs_version_t v;
+    if (data == NULL || fs_firm_validate(data, len, NULL) != FS_FIRM_OK || !fs_find_version_after(data, len, "GodMode9 v", &v)) {
+        return false;
+    }
+    if (version != NULL) {
+        *version = v;
+    }
+    return true;
+}
+
+bool fs_gm9_block_path(const fs_gm9_step *s, char *out, size_t n)
+{
+    static const char *const suffix[] = {"", ".tmp", ".bak.old", ".bak", ""};
+    return (s->block != FS_GM9_BLOCK_NONE) && (size_t)snprintf(out, n, "%s%s", s->dest, suffix[s->block]) < n;
+}
+
+bool fs_gm9_step_conflicts(const fs_gm9_step *s)
+{
+    return !s->is_payload && (s->block != FS_GM9_BLOCK_NONE || s->action == FS_GM9_WRITE_NEW);
+}
+
+void fs_gm9_conflict_text(const fs_gm9_step *s, fs_lang lang, char *out, size_t n)
+{
+    out[0] = '\0';
+    if (!fs_gm9_step_conflicts(s)) {
+        return;
+    }
+    if (s->block == FS_GM9_BLOCK_NONE) {
+        snprintf(out, n, FS_TR(lang, "gm9/%s was changed (or has no record): kept; the release's version is %s", "gm9/%s está cambiado (o sin registro): se conserva; la versión de la release está en %s"),
+                 s->rel, s->dest);
+        return;
+    }
+    char path[FS_PATH_MAX + 12];
+    if (!fs_gm9_block_path(s, path, sizeof(path))) {
+        snprintf(path, sizeof(path), "%s", s->dest);
+    }
+    if (s->block == FS_GM9_BLOCK_NEW_EDITED) {
+        snprintf(out, n, FS_TR(lang, "gm9/%s not written: %s is not the .new FirmSync made. Rename or move it, then update again", "gm9/%s no se escribió: %s no es el .new que hizo FirmSync. Renómbralo o muévelo y actualiza de nuevo"),
+                 s->rel, path);
+    } else {
+        snprintf(out, n, FS_TR(lang, "gm9/%s not written: %s is not a backup FirmSync made. Rename or move it, then update again", "gm9/%s no se escribió: %s no es una copia que hizo FirmSync. Renómbrala o muévela y actualiza de nuevo"),
+                 s->rel, path);
+    }
+}
+
+fs_gm9_target_result fs_gm9_check_target(const fs_gm9_step *s, const fs_gm9_facts *now, const fs_state_t *prev, fs_gm9_block *why)
+{
+    *why = FS_GM9_BLOCK_NONE;
+    if (!fs_gm9_dest_unchanged(s, now->exists, now->have_sha ? now->sha256 : NULL)) {
+        return FS_GM9_T_CHANGED;
+    }
+    if (s->is_payload) {
+        return FS_GM9_T_OK;
+    }
+    char path[FS_PATH_MAX + 12];
+    if (now->aux.tmp) {
+        *why = FS_GM9_BLOCK_TMP;
+    } else if (now->aux.bak_old) {
+        *why = FS_GM9_BLOCK_BAK_OLD;
+    } else if (now->aux.bak) {
+        const uint8_t *rec = NULL;
+        if (prev != NULL && (size_t)snprintf(path, sizeof(path), "%s.bak", s->dest) < sizeof(path)) {
+            rec = fs_state_gm9_aux_hash(prev, path);
+        }
+        if (rec == NULL || memcmp(rec, now->aux.bak_sha256, FS_SHA256_SIZE) != 0) {
+            *why = FS_GM9_BLOCK_BAK;
+        }
+    }
+    if (*why == FS_GM9_BLOCK_NONE && s->action == FS_GM9_WRITE_NEW && now->exists) {
+        const uint8_t *rec = prev != NULL ? fs_state_gm9_aux_hash(prev, s->dest) : NULL;
+        if (rec == NULL || memcmp(rec, now->sha256, FS_SHA256_SIZE) != 0) {
+            *why = FS_GM9_BLOCK_NEW_EDITED;
+        }
+    }
+    return *why == FS_GM9_BLOCK_NONE ? FS_GM9_T_OK : FS_GM9_T_BLOCKED;
 }
 
 static const fs_gm9_file_in *find_input(const fs_gm9_input *in, const char *rel)
@@ -87,7 +200,7 @@ void fs_gm9_plan_build(const fs_gm9_input *in, fs_gm9_plan *out)
         const char *name = in->marker->files[i].path;
         bool payload = strcmp(name, PAYLOAD_NAME) == 0 || strcmp(name, PAYLOAD_SHA_NAME) == 0;
         bool folder = strncmp(name, FOLDER_PREFIX, strlen(FOLDER_PREFIX)) == 0 &&
-                      fs_path_check_relative(name + strlen(FOLDER_PREFIX)) == FS_PATH_OK;
+                      fs_path_check_relative(name + strlen(FOLDER_PREFIX)) == FS_PATH_OK && !has_tilde_digit(name);
         if (!payload && !folder) {
             fail(out, FS_GM9_V_MARKER_EXTRA, name);
             return;
@@ -195,6 +308,28 @@ void fs_gm9_plan_build(const fs_gm9_input *in, fs_gm9_plan *out)
         pf.prev_release_hash = in->prev != NULL ? fs_state_gm9_release_hash(in->prev, f->rel) : NULL;
         memcpy(pf.new_hash, f->tmp_sha256, FS_SHA256_SIZE);
         s->action = fs_gm9_decide(&pf);
+        fs_gm9_facts now;
+        memset(&now, 0, sizeof(now));
+        if (s->action == FS_GM9_WRITE_NEW) {
+            strcat(s->dest, ".new"); /* it fits: folder_dest() left room for it */
+            s->old_exists = f->new_exists;
+            memcpy(s->old_sha256, f->new_sha256, FS_SHA256_SIZE);
+            s->write = !(f->new_exists && memcmp(f->new_sha256, f->tmp_sha256, FS_SHA256_SIZE) == 0); /* already there */
+            now.aux = f->aux_new;
+        } else {
+            s->old_exists = f->sd_exists;
+            memcpy(s->old_sha256, f->sd_sha256, FS_SHA256_SIZE);
+            s->write = s->action != FS_GM9_SKIP;
+            now.aux = f->aux_dest;
+        }
+        now.exists = s->old_exists;
+        now.have_sha = true;
+        memcpy(now.sha256, s->old_sha256, FS_SHA256_SIZE);
+        if (s->write && fs_gm9_check_target(s, &now, in->prev, &s->block) == FS_GM9_T_BLOCKED) {
+            s->write = false; /* the user's file sits where the safe write would rotate or remove one: nothing is written */
+            out->n_blocked++;
+            continue;
+        }
         switch (s->action) {
         case FS_GM9_COPY:
             out->n_copy++;
@@ -208,16 +343,6 @@ void fs_gm9_plan_build(const fs_gm9_input *in, fs_gm9_plan *out)
         case FS_GM9_SKIP:
             out->n_skip++;
             break;
-        }
-        if (s->action == FS_GM9_WRITE_NEW) {
-            strcat(s->dest, ".new"); /* it fits: folder_dest() left room for it */
-            s->old_exists = f->new_exists;
-            memcpy(s->old_sha256, f->new_sha256, FS_SHA256_SIZE);
-            s->write = !(f->new_exists && memcmp(f->new_sha256, f->tmp_sha256, FS_SHA256_SIZE) == 0); /* already there */
-        } else {
-            s->old_exists = f->sd_exists;
-            memcpy(s->old_sha256, f->sd_sha256, FS_SHA256_SIZE);
-            s->write = s->action != FS_GM9_SKIP;
         }
     }
     fs_gm9_step *ps = &out->steps[out->n++];
@@ -243,7 +368,7 @@ void fs_gm9_plan_build(const fs_gm9_input *in, fs_gm9_plan *out)
     if (out->have_tag_version) {
         out->tag_version = tag_v;
     }
-    if (fs_gm9_plan_writes(out) == 0) {
+    if (fs_gm9_plan_writes(out) == 0 && out->n_blocked == 0) {
         out->verdict = FS_GM9_V_NOTHING;
         return;
     }
@@ -339,22 +464,57 @@ void fs_gm9_ask_text(const fs_gm9_plan *p, fs_lang lang, char *out, size_t n)
     snprintf(out, n, "%s", fs_gm9_ask_message(p->ask, lang));
 }
 
+/* What the handled step leaves around its target that is FirmSync's own: the .bak of what it replaced, and the .new itself. */
+typedef struct {
+    char path[FS_PATH_MAX + 12];
+    const uint8_t *sha;
+} aux_record;
+
+static size_t step_aux(const fs_gm9_step *s, aux_record out[2])
+{
+    size_t k = 0;
+    if (s->is_payload || s->block != FS_GM9_BLOCK_NONE) {
+        return 0;
+    }
+    if (s->write && s->old_exists) {
+        snprintf(out[k].path, sizeof(out[k].path), "%s.bak", s->dest);
+        out[k++].sha = s->old_sha256;
+    }
+    if (s->action == FS_GM9_WRITE_NEW && (s->write || s->old_exists)) { /* written now, or already there with the release's bytes */
+        snprintf(out[k].path, sizeof(out[k].path), "%s", s->dest);
+        out[k++].sha = s->new_sha256;
+    }
+    return k;
+}
+
 bool fs_gm9_record_state(fs_state_t *st, const char *tag, const fs_gm9_plan *p, size_t upto)
 {
     /* Validate everything first, then fill `st` in place: the state's lists are 36 KB each, too big for the 3DS stack. */
     if (tag == NULL || strlen(tag) >= FS_STATE_TAG_MAX || upto == 0 || upto > p->n || p->n > FS_STATE_MAX_FILES) {
         return false;
     }
-    size_t nfolder = 0;
+    size_t nfolder = 0, new_aux = 0;
     for (size_t i = 0; i < p->n; i++) {
         const fs_gm9_step *s = &p->steps[i];
         if (fs_path_check_sd(s->dest) != FS_PATH_OK || (!s->is_payload && fs_path_check_relative(s->rel) != FS_PATH_OK)) {
             return false;
         }
         nfolder += !s->is_payload;
+        aux_record ar[2];
+        size_t na = i < upto ? step_aux(s, ar) : 0;
+        for (size_t k = 0; k < na; k++) {
+            if (fs_path_check_sd(ar[k].path) != FS_PATH_OK) {
+                return false;
+            }
+            new_aux += fs_state_gm9_aux_hash(st, ar[k].path) == NULL;
+        }
+    }
+    if (st->ngm9_aux + new_aux > FS_STATE_MAX_FILES) {
+        return false;
     }
     if (nfolder > 0) {
-        /* The previous hashes of the files not reached are read before the list is rebuilt. */
+        /* The previous hashes of the files not reached are read before the list is rebuilt. A blocked file stays what it was:
+         * the SD still holds the old release's file (or none), so its recorded hash must not move to the new release. */
         uint8_t have[FS_PLAN_MAX], prev[FS_PLAN_MAX][FS_SHA256_SIZE];
         for (size_t i = 0; i < p->n; i++) {
             const uint8_t *h = p->steps[i].is_payload ? NULL : fs_state_gm9_release_hash(st, p->steps[i].rel);
@@ -367,22 +527,39 @@ bool fs_gm9_record_state(fs_state_t *st, const char *tag, const fs_gm9_plan *p, 
         st->ngm9_release = 0;
         for (size_t i = 0; i < p->n; i++) {
             const fs_gm9_step *s = &p->steps[i];
-            if (s->is_payload || (i >= upto && !have[i])) {
+            bool handled = i < upto && s->block == FS_GM9_BLOCK_NONE;
+            if (s->is_payload || (!handled && !have[i])) {
                 continue;
             }
             fs_file_hash_t *e = &st->gm9_release[st->ngm9_release++];
             snprintf(e->path, sizeof(e->path), "%s", s->rel);
-            memcpy(e->sha256, i < upto ? s->new_sha256 : prev[i], FS_SHA256_SIZE); /* the RELEASE hash, never the SD's */
+            memcpy(e->sha256, handled ? s->new_sha256 : prev[i], FS_SHA256_SIZE); /* the RELEASE hash, never the SD's */
+        }
+    }
+    for (size_t i = 0; i < upto; i++) {
+        aux_record ar[2];
+        size_t na = step_aux(&p->steps[i], ar);
+        for (size_t k = 0; k < na; k++) {
+            fs_state_set_gm9_aux(st, ar[k].path, ar[k].sha); /* room and path were checked above */
         }
     }
     if (upto == p->n) {
         memset(&st->gm9, 0, sizeof(st->gm9));
         strcpy(st->gm9.tag, tag);
         for (size_t i = 0; i < p->n; i++) {
-            strcpy(st->gm9.files[i].path, p->steps[i].dest);
-            memcpy(st->gm9.files[i].sha256, p->steps[i].new_sha256, FS_SHA256_SIZE);
+            if (p->steps[i].block != FS_GM9_BLOCK_NONE) {
+                continue; /* the release's file is not on the SD */
+            }
+            strcpy(st->gm9.files[st->gm9.nfiles].path, p->steps[i].dest);
+            memcpy(st->gm9.files[st->gm9.nfiles].sha256, p->steps[i].new_sha256, FS_SHA256_SIZE);
             st->gm9.nfiles++;
         }
     }
     return true;
+}
+
+bool fs_gm9_record_outcome(fs_state_t *st, const char *tag, const fs_gm9_plan *p, bool dry_run, size_t handled, bool *wanted)
+{
+    *wanted = !dry_run && handled > 0;
+    return *wanted && fs_gm9_record_state(st, tag, p, handled);
 }

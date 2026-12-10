@@ -521,6 +521,66 @@ static void test_gm9_and_ctrnand_share_state(void)
     free(json);
 }
 
+/* "gm9_aux": the .bak and .new files FirmSync made in gm9/, by absolute SD path. */
+static void test_gm9_aux(void)
+{
+    fs_state_t st, back;
+    fs_state_init(&st);
+    uint8_t h1[FS_SHA256_SIZE], h2[FS_SHA256_SIZE];
+    memset(h1, 0x71, sizeof(h1));
+    memset(h2, 0x72, sizeof(h2));
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/a.gm9.bak") == NULL);
+    CHECK(fs_state_set_gm9_aux(&st, "sdmc:/gm9/a.gm9.bak", h1));
+    CHECK(fs_state_set_gm9_aux(&st, "sdmc:/gm9/a.gm9.new", h2));
+    CHECK_EQ_INT(st.ngm9_aux, 2);
+    CHECK_EQ_MEM(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/a.gm9.bak"), h1, FS_SHA256_SIZE);
+    /* FAT: the same file under another case is the same entry, and replacing keeps one entry */
+    CHECK_EQ_MEM(fs_state_gm9_aux_hash(&st, "sdmc:/GM9/A.gm9.BAK"), h1, FS_SHA256_SIZE);
+    CHECK(fs_state_set_gm9_aux(&st, "sdmc:/GM9/A.gm9.bak", h2));
+    CHECK_EQ_INT(st.ngm9_aux, 2);
+    CHECK_EQ_MEM(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/a.gm9.bak"), h2, FS_SHA256_SIZE);
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/other.bak") == NULL);
+    /* only plain SD paths */
+    CHECK(!fs_state_set_gm9_aux(&st, "/rw/luma/x", h1));
+    CHECK(!fs_state_set_gm9_aux(&st, "sdmc:/gm9/../x.bak", h1));
+    CHECK(!fs_state_set_gm9_aux(&st, "scripts/a.bak", h1));
+    CHECK_EQ_INT(st.ngm9_aux, 2);
+    /* it survives serialize + parse, and the other lists stay as they were */
+    sample(&a);
+    CHECK(fs_state_set_gm9_aux(&a, "sdmc:/gm9/a.gm9.new", h1));
+    char *json = fs_state_serialize(&a);
+    char err[160];
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.ngm9_aux, 1);
+    CHECK_EQ_MEM(fs_state_gm9_aux_hash(&back, "sdmc:/gm9/a.gm9.new"), h1, FS_SHA256_SIZE);
+    CHECK_EQ_INT(back.ngm9_release, 2);
+    CHECK_EQ_INT(back.gm9.nfiles, 1);
+    free(json);
+    /* an empty list is not written at all, so older readers are unaffected */
+    sample(&a);
+    json = fs_state_serialize(&a);
+    CHECK(json != NULL && strstr(json, "gm9_aux") == NULL);
+    free(json);
+    /* a full list refuses a new path but replaces an old one */
+    for (size_t i = 0; st.ngm9_aux < FS_STATE_MAX_FILES; i++) {
+        char path[64];
+        snprintf(path, sizeof(path), "sdmc:/gm9/f%zu.bak", i);
+        CHECK(fs_state_set_gm9_aux(&st, path, h1));
+    }
+    CHECK(!fs_state_set_gm9_aux(&st, "sdmc:/gm9/one-more.bak", h1));
+    CHECK(fs_state_set_gm9_aux(&st, "sdmc:/gm9/f0.bak", h2));
+    CHECK_EQ_INT(st.ngm9_aux, FS_STATE_MAX_FILES);
+    /* a damaged list is refused as the other lists are */
+    const char *bad_path = "{\"schema\":1,\"luma\":{\"tag\":\"\",\"files\":{}},\"godmode9\":{\"tag\":\"\",\"files\":{},"
+                           "\"gm9_aux\":{\"scripts/a.bak\":\"%s\"}},\"apps\":{}}";
+    char hex[FS_SHA256_HEX_SIZE], text[512];
+    fs_sha256_to_hex(h1, hex);
+    snprintf(text, sizeof(text), bad_path, hex);
+    CHECK(!fs_state_parse(text, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_STR(err, "gm9_aux: invalid path: scripts/a.bak");
+    CHECK_EQ_INT(back.ngm9_aux, 0);
+}
+
 static void test_messages(void)
 {
     char err[160];
@@ -550,6 +610,7 @@ int main(void)
     test_cias();
     test_ctrnand_files();
     test_gm9_and_ctrnand_share_state();
+    test_gm9_aux();
     test_messages();
     return CHECK_DONE();
 }

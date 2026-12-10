@@ -109,6 +109,15 @@ static void add(const char *rel, const char *now, const char *on_sd, const char 
     in.nfolder = nf;
 }
 
+/* state.json says FirmSync made the file `path` (a .bak or a .new) with this content. */
+static void prev_aux(const char *path, const char *content)
+{
+    uint8_t h[32];
+    sha_of(content, h);
+    CHECK(fs_state_set_gm9_aux(&prev, path, h));
+    in.prev = &prev;
+}
+
 static void prev_has(const char *rel, const char *content)
 {
     fs_file_hash_t *h = &prev.gm9_release[prev.ngm9_release++];
@@ -253,10 +262,11 @@ static void test_row_identical_is_skipped(void)
 
 static void test_conflict_with_an_older_new_file(void)
 {
-    /* an earlier conflict left alpha.gm9.new: it is replaced (the user did not ask to keep it), and it is part of the plan */
+    /* an earlier conflict left alpha.gm9.new, and state.json says FirmSync made it: it is replaced, and it is part of the plan */
     setup();
     add("scripts/alpha.gm9", "alpha-v2", "alpha-user", "alpha-v1");
     prev_has("scripts/alpha.gm9", "alpha-v1");
+    prev_aux("sdmc:/gm9/scripts/alpha.gm9.new", "alpha-v1");
     seal();
     fs_gm9_plan_build(&in, &plan);
     const fs_gm9_step *a = step_of("scripts/alpha.gm9");
@@ -714,14 +724,14 @@ static void test_destinations(void)
     /* a destination too long once ".new" is added */
     char longrel[FS_PATH_MAX];
     memset(longrel, 'a', sizeof(longrel));
-    longrel[241] = '\0'; /* "sdmc:/gm9/" + 241 = 251 characters, 255 with ".new": the longest that fits */
+    longrel[233] = '\0'; /* "sdmc:/gm9/" + 233 = 243 characters, 255 with ".new.bak.old" (the longest name the safe write derives) */
     fresh_release();
     snprintf(folder[0].rel, sizeof(folder[0].rel), "%s", longrel);
     seal();
     fs_gm9_plan_build(&in, &plan);
     CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
-    longrel[241] = 'a';
-    longrel[242] = '\0'; /* 252 characters: the file fits, its .new would not, and the plan does not depend on the SD */
+    longrel[233] = 'a';
+    longrel[234] = '\0'; /* 244 characters: the file fits, its .new.bak.old would not, and the plan does not depend on the SD */
     fresh_release();
     snprintf(folder[0].rel, sizeof(folder[0].rel), "%s", longrel);
     seal();
@@ -932,6 +942,505 @@ static void test_messages(void)
     CHECK_EQ_STR(q, "This is OLDER than the GodMode9 on the SD. Downgrade anyway?");
 }
 
+/* ---- a user's own .tmp / .bak / .bak.old / .new in gm9/ is never rotated, replaced or removed ---- */
+
+static fs_gm9_file_in *folder_of(const char *rel)
+{
+    for (size_t i = 0; i < nf; i++) {
+        if (strcmp(folder[i].rel, rel) == 0) {
+            return &folder[i];
+        }
+    }
+    return NULL;
+}
+
+static fs_gm9_aux_in *aux_dest_of(const char *rel) { return &folder_of(rel)->aux_dest; }
+static fs_gm9_aux_in *aux_new_of(const char *rel) { return &folder_of(rel)->aux_new; }
+
+/* alpha overwrites (untouched on the SD), beta is a conflict, gamma is copied; one line each for the three rows. */
+static void rows3(void)
+{
+    setup();
+    add("scripts/alpha.gm9", "alpha-v2", "alpha-v1", NULL);
+    add("scripts/beta.gm9", "beta-v2", "beta-user", NULL);
+    add("scripts/gamma.gm9", "gamma-v2", NULL, NULL);
+    prev_has("scripts/alpha.gm9", "alpha-v1");
+    prev_has("scripts/beta.gm9", "beta-v1");
+    seal();
+}
+
+static void test_block_tmp_and_bak_old(void)
+{
+    rows3();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.n_blocked, 0);
+    CHECK_EQ_INT(plan.n_overwrite + plan.n_conflict + plan.n_copy, 3);
+    /* alpha.gm9.tmp is there: the overwrite would remove it */
+    aux_dest_of("scripts/alpha.gm9")->tmp = true;
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
+    const fs_gm9_step *a = step_of("scripts/alpha.gm9");
+    CHECK_EQ_INT(a->block, FS_GM9_BLOCK_TMP);
+    CHECK(!a->write);
+    CHECK_EQ_INT(plan.n_blocked, 1);
+    CHECK_EQ_INT(plan.n_overwrite, 0); /* a blocked file is counted once, as blocked */
+    CHECK_EQ_INT(plan.n_conflict, 1);
+    CHECK_EQ_INT(plan.n_copy, 1);
+    CHECK(step_of("scripts/beta.gm9")->write && step_of("scripts/gamma.gm9")->write); /* the others go on */
+    CHECK(fs_gm9_step_conflicts(a));
+    /* bak.old, on the copy row */
+    rows3();
+    aux_dest_of("scripts/gamma.gm9")->bak_old = true;
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/gamma.gm9")->block, FS_GM9_BLOCK_BAK_OLD);
+    CHECK(!step_of("scripts/gamma.gm9")->write);
+    CHECK_EQ_INT(plan.n_copy, 0);
+    CHECK_EQ_INT(plan.n_blocked, 1);
+    /* the .tmp beside the .new matters for a conflict, the one beside the file does not */
+    rows3();
+    aux_dest_of("scripts/beta.gm9")->tmp = true;
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/beta.gm9")->block, FS_GM9_BLOCK_NONE);
+    aux_new_of("scripts/beta.gm9")->tmp = true;
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/beta.gm9")->block, FS_GM9_BLOCK_TMP);
+    /* a file that is not written (identical) is never blocked */
+    setup();
+    add("scripts/alpha.gm9", "alpha-v2", "alpha-v2", NULL);
+    aux_dest_of("scripts/alpha.gm9")->tmp = true;
+    aux_dest_of("scripts/alpha.gm9")->bak_old = true;
+    aux_dest_of("scripts/alpha.gm9")->bak = true;
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/alpha.gm9")->block, FS_GM9_BLOCK_NONE);
+    CHECK_EQ_INT(plan.n_skip, 1);
+    CHECK_EQ_INT(plan.n_blocked, 0);
+}
+
+static void test_block_bak_needs_the_recorded_hash(void)
+{
+    /* a .bak with no record, or with another hash, is the user's */
+    rows3();
+    fs_gm9_aux_in *x = aux_dest_of("scripts/alpha.gm9");
+    x->bak = true;
+    sha_of("what FirmSync made", x->bak_sha256);
+    in.prev = NULL;
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/alpha.gm9")->action, FS_GM9_WRITE_NEW); /* no previous state: a conflict, so its .new is the target */
+    CHECK_EQ_INT(step_of("scripts/alpha.gm9")->block, FS_GM9_BLOCK_NONE);  /* and a .bak beside the file is not touched */
+    rows3();
+    x = aux_dest_of("scripts/alpha.gm9");
+    x->bak = true;
+    sha_of("what FirmSync made", x->bak_sha256);
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/alpha.gm9")->block, FS_GM9_BLOCK_BAK); /* state.json has no record of this .bak */
+    CHECK(!step_of("scripts/alpha.gm9")->write);
+    prev_aux("sdmc:/gm9/scripts/alpha.gm9.bak", "something else");
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/alpha.gm9")->block, FS_GM9_BLOCK_BAK); /* recorded, but another file now */
+    prev_aux("sdmc:/gm9/scripts/alpha.gm9.bak", "what FirmSync made");
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/alpha.gm9")->block, FS_GM9_BLOCK_NONE); /* the recorded one: it may be rotated */
+    CHECK(step_of("scripts/alpha.gm9")->write);
+    CHECK_EQ_INT(plan.n_overwrite, 1);
+    /* the .bak of a .new is checked under its own name */
+    rows3();
+    x = aux_new_of("scripts/beta.gm9");
+    x->bak = true;
+    sha_of("a user's file", x->bak_sha256);
+    prev_aux("sdmc:/gm9/scripts/beta.gm9.bak", "a user's file"); /* the record for the OTHER target does not count */
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/beta.gm9")->block, FS_GM9_BLOCK_BAK);
+    prev_aux("sdmc:/gm9/scripts/beta.gm9.new.bak", "a user's file");
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/beta.gm9")->block, FS_GM9_BLOCK_NONE);
+}
+
+static void test_block_new_edited_by_the_user(void)
+{
+    /* beta.gm9.new exists with a hash that is not the one FirmSync recorded: the user edited it */
+    setup();
+    add("scripts/beta.gm9", "beta-v2", "beta-user", "beta-user-notes");
+    prev_has("scripts/beta.gm9", "beta-v1");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    const fs_gm9_step *b = step_of("scripts/beta.gm9");
+    CHECK_EQ_INT(b->block, FS_GM9_BLOCK_NEW_EDITED); /* no record at all */
+    CHECK(!b->write);
+    CHECK_EQ_INT(plan.n_blocked, 1);
+    CHECK_EQ_INT(plan.n_conflict, 0);
+    prev_aux("sdmc:/gm9/scripts/beta.gm9.new", "beta-v1");
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/beta.gm9")->block, FS_GM9_BLOCK_NEW_EDITED); /* recorded another content */
+    prev_aux("sdmc:/gm9/scripts/beta.gm9.new", "beta-user-notes");
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/beta.gm9")->block, FS_GM9_BLOCK_NONE); /* the one FirmSync made, untouched */
+    CHECK(step_of("scripts/beta.gm9")->write);
+    CHECK_EQ_INT(plan.n_conflict, 1);
+    /* already the release's bytes: nothing to write, nothing to protect */
+    setup();
+    add("scripts/beta.gm9", "beta-v2", "beta-user", "beta-v2");
+    prev_has("scripts/beta.gm9", "beta-v1");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(step_of("scripts/beta.gm9")->block, FS_GM9_BLOCK_NONE);
+    CHECK_EQ_INT(plan.n_blocked, 0);
+}
+
+static void test_blocked_files_alone_are_not_nothing(void)
+{
+    /* everything else identical: the plan has no write, but a blocked file is news, so it is not NOTHING */
+    setup();
+    add("scripts/alpha.gm9", "alpha-v2", "alpha-v2", NULL);
+    add("scripts/beta.gm9", "beta-v2", "beta-v1", NULL);
+    prev_has("scripts/beta.gm9", "beta-v1");
+    aux_dest_of("scripts/beta.gm9")->tmp = true;
+    in.payload_sd_exists = true;
+    fs_sha256(firm, firm_len, in.payload_sd_sha256);
+    in.sd_is_gm9 = true;
+    fs_version_parse("2.2.3", &in.sd_version);
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
+    CHECK_EQ_INT(plan.n_blocked, 1);
+    CHECK_EQ_INT(fs_gm9_plan_writes(&plan), 0);
+    /* and without the blocked file it is NOTHING */
+    aux_dest_of("scripts/beta.gm9")->tmp = false;
+    setup();
+    add("scripts/alpha.gm9", "alpha-v2", "alpha-v2", NULL);
+    in.payload_sd_exists = true;
+    fs_sha256(firm, firm_len, in.payload_sd_sha256);
+    in.sd_is_gm9 = true;
+    fs_version_parse("2.2.3", &in.sd_version);
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_NOTHING);
+}
+
+static void test_check_target_directly(void)
+{
+    fs_gm9_step s;
+    memset(&s, 0, sizeof(s));
+    snprintf(s.dest, sizeof(s.dest), "sdmc:/gm9/a.gm9");
+    s.action = FS_GM9_OVERWRITE;
+    s.write = true;
+    s.old_exists = true;
+    sha_of("old", s.old_sha256);
+    fs_gm9_facts now;
+    memset(&now, 0, sizeof(now));
+    now.exists = true;
+    now.have_sha = true;
+    sha_of("old", now.sha256);
+    fs_gm9_block why = FS_GM9_BLOCK_TMP;
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_OK);
+    CHECK_EQ_INT(why, FS_GM9_BLOCK_NONE);
+    /* the target changed, vanished or could not be read: CHANGED comes before any block */
+    now.aux.tmp = true;
+    sha_of("edited", now.sha256);
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_CHANGED);
+    sha_of("old", now.sha256);
+    now.have_sha = false;
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_CHANGED);
+    now.have_sha = true;
+    now.exists = false;
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_CHANGED);
+    now.exists = true;
+    /* a block names its reason; the first of tmp, bak.old, bak, edited .new wins */
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_BLOCKED);
+    CHECK_EQ_INT(why, FS_GM9_BLOCK_TMP);
+    now.aux.tmp = false;
+    now.aux.bak_old = true;
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_BLOCKED);
+    CHECK_EQ_INT(why, FS_GM9_BLOCK_BAK_OLD);
+    now.aux.bak_old = false;
+    now.aux.bak = true;
+    sha_of("bak", now.aux.bak_sha256);
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_BLOCKED);
+    CHECK_EQ_INT(why, FS_GM9_BLOCK_BAK);
+    fs_state_t st;
+    fs_state_init(&st);
+    uint8_t h[32];
+    sha_of("bak", h);
+    CHECK(fs_state_set_gm9_aux(&st, "sdmc:/gm9/a.gm9.bak", h));
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, &st, &why), FS_GM9_T_OK);
+    /* an edited .new: the target is the .new itself */
+    s.action = FS_GM9_WRITE_NEW;
+    snprintf(s.dest, sizeof(s.dest), "sdmc:/gm9/a.gm9.new");
+    now.aux.bak = false;
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, &st, &why), FS_GM9_T_BLOCKED);
+    CHECK_EQ_INT(why, FS_GM9_BLOCK_NEW_EDITED);
+    sha_of("old", h);
+    CHECK(fs_state_set_gm9_aux(&st, "sdmc:/gm9/a.gm9.new", h));
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, &st, &why), FS_GM9_T_OK);
+    /* a .new target that does not exist yet has nothing to protect */
+    s.old_exists = false;
+    now.exists = false;
+    fs_state_init(&st);
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, &st, &why), FS_GM9_T_OK);
+    /* the payload: the destination check only, never a block */
+    s.is_payload = true;
+    s.action = FS_GM9_OVERWRITE;
+    s.old_exists = true;
+    now.exists = true;
+    now.aux.tmp = true;
+    now.aux.bak_old = true;
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_OK);
+    sha_of("other", now.sha256);
+    CHECK_EQ_INT(fs_gm9_check_target(&s, &now, NULL, &why), FS_GM9_T_CHANGED);
+}
+
+static void test_block_paths_and_texts(void)
+{
+    fs_gm9_step s;
+    memset(&s, 0, sizeof(s));
+    snprintf(s.rel, sizeof(s.rel), "scripts/a.gm9");
+    snprintf(s.dest, sizeof(s.dest), "sdmc:/gm9/scripts/a.gm9");
+    char path[300], text[400];
+    CHECK(!fs_gm9_block_path(&s, path, sizeof(path))); /* not blocked: no path */
+    s.block = FS_GM9_BLOCK_TMP;
+    CHECK(fs_gm9_block_path(&s, path, sizeof(path)));
+    CHECK_EQ_STR(path, "sdmc:/gm9/scripts/a.gm9.tmp");
+    s.block = FS_GM9_BLOCK_BAK_OLD;
+    CHECK(fs_gm9_block_path(&s, path, sizeof(path)));
+    CHECK_EQ_STR(path, "sdmc:/gm9/scripts/a.gm9.bak.old");
+    s.block = FS_GM9_BLOCK_BAK;
+    CHECK(fs_gm9_block_path(&s, path, sizeof(path)));
+    CHECK_EQ_STR(path, "sdmc:/gm9/scripts/a.gm9.bak");
+    char tiny[8];
+    CHECK(!fs_gm9_block_path(&s, tiny, sizeof(tiny)));
+    s.block = FS_GM9_BLOCK_NEW_EDITED;
+    snprintf(s.dest, sizeof(s.dest), "sdmc:/gm9/scripts/a.gm9.new");
+    CHECK(fs_gm9_block_path(&s, path, sizeof(path)));
+    CHECK_EQ_STR(path, "sdmc:/gm9/scripts/a.gm9.new");
+
+    fs_gm9_conflict_text(&s, FS_LANG_EN, text, sizeof(text));
+    CHECK_EQ_STR(text, "gm9/scripts/a.gm9 not written: sdmc:/gm9/scripts/a.gm9.new is not the .new FirmSync made. Rename or move it, then update again");
+    fs_gm9_conflict_text(&s, FS_LANG_ES, text, sizeof(text));
+    CHECK_EQ_STR(text, "gm9/scripts/a.gm9 no se escribió: sdmc:/gm9/scripts/a.gm9.new no es el .new que hizo FirmSync. Renómbralo o muévelo y actualiza de nuevo");
+    s.block = FS_GM9_BLOCK_BAK;
+    snprintf(s.dest, sizeof(s.dest), "sdmc:/gm9/scripts/a.gm9");
+    fs_gm9_conflict_text(&s, FS_LANG_EN, text, sizeof(text));
+    CHECK_EQ_STR(text, "gm9/scripts/a.gm9 not written: sdmc:/gm9/scripts/a.gm9.bak is not a backup FirmSync made. Rename or move it, then update again");
+    fs_gm9_conflict_text(&s, FS_LANG_ES, text, sizeof(text));
+    CHECK_EQ_STR(text, "gm9/scripts/a.gm9 no se escribió: sdmc:/gm9/scripts/a.gm9.bak no es una copia que hizo FirmSync. Renómbrala o muévela y actualiza de nuevo");
+    /* a plain conflict (.new written) and the rows that are no conflict */
+    s.block = FS_GM9_BLOCK_NONE;
+    s.action = FS_GM9_WRITE_NEW;
+    snprintf(s.dest, sizeof(s.dest), "sdmc:/gm9/scripts/a.gm9.new");
+    fs_gm9_conflict_text(&s, FS_LANG_EN, text, sizeof(text));
+    CHECK_EQ_STR(text, "gm9/scripts/a.gm9 was changed (or has no record): kept; the release's version is sdmc:/gm9/scripts/a.gm9.new");
+    CHECK(fs_gm9_step_conflicts(&s));
+    s.action = FS_GM9_COPY;
+    fs_gm9_conflict_text(&s, FS_LANG_EN, text, sizeof(text));
+    CHECK_EQ_STR(text, "");
+    CHECK(!fs_gm9_step_conflicts(&s));
+    s.is_payload = true;
+    s.block = FS_GM9_BLOCK_TMP;
+    CHECK(!fs_gm9_step_conflicts(&s)); /* the payload is not a gm9/ conflict */
+}
+
+static void test_derived_names_clash(void)
+{
+    /* one file's .tmp, .bak, .bak.old or .new.bak is another file's destination: refused, as the .new case is */
+    static const char *const clash[] = {"scripts/alpha.gm9.tmp", "scripts/alpha.gm9.bak", "scripts/alpha.gm9.bak.old",
+                                        "scripts/alpha.gm9.new.tmp", "scripts/alpha.gm9.new.bak", "scripts/alpha.gm9.new.bak.old",
+                                        "SCRIPTS/ALPHA.GM9.BAK"};
+    for (size_t i = 0; i < sizeof(clash) / sizeof(clash[0]); i++) {
+        fresh_release();
+        snprintf(folder[1].rel, sizeof(folder[1].rel), "%s", clash[i]);
+        seal();
+        fs_gm9_plan_build(&in, &plan);
+        CHECK_EQ_INT(plan.verdict, FS_GM9_V_BAD_DEST);
+        /* and the other way round: the first file is the second's derived name */
+        fresh_release();
+        snprintf(folder[0].rel, sizeof(folder[0].rel), "%s", clash[i]);
+        snprintf(folder[1].rel, sizeof(folder[1].rel), "scripts/alpha.gm9");
+        seal();
+        fs_gm9_plan_build(&in, &plan);
+        CHECK_EQ_INT(plan.verdict, FS_GM9_V_BAD_DEST);
+    }
+    /* the payload path against a gm9/ file's derived name */
+    fresh_release();
+    snprintf(in.payload_dest, sizeof(in.payload_dest), "sdmc:/gm9/scripts/alpha.gm9.bak");
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_BAD_DEST);
+    fresh_release();
+    snprintf(in.payload_dest, sizeof(in.payload_dest), "sdmc:/gm9/scripts/alpha.gm9.new.tmp");
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_BAD_DEST);
+    /* names that only look alike are fine */
+    fresh_release();
+    snprintf(folder[1].rel, sizeof(folder[1].rel), "scripts/alpha.gm9.bakery");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
+}
+
+static void test_tilde_digit_is_refused(void)
+{
+    /* a FAT short-name alias such as PROGRA~1 may be another file: the marker is refused, as the extras refuse it */
+    fresh_release();
+    snprintf(folder[1].rel, sizeof(folder[1].rel), "scripts/BETA~1.gm9");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_MARKER_EXTRA);
+    CHECK_EQ_STR(plan.bad, "gm9/scripts/BETA~1.gm9");
+    fresh_release();
+    snprintf(folder[1].rel, sizeof(folder[1].rel), "dir~7/beta.gm9");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_MARKER_EXTRA);
+    /* a "~" with no digit after it is an ordinary character */
+    fresh_release();
+    snprintf(folder[1].rel, sizeof(folder[1].rel), "scripts/beta~x.gm9");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
+    fresh_release();
+    snprintf(folder[1].rel, sizeof(folder[1].rel), "scripts/beta~");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
+}
+
+static void test_recognize_the_sd_payload(void)
+{
+    static uint8_t buf[FIRM_CAP];
+    fs_version_t v;
+    size_t n = make_firm(buf, "2.2.3", 0);
+    CHECK(fs_gm9_recognize(buf, n, &v));
+    CHECK_EQ_INT(v.major, 2);
+    CHECK_EQ_INT(v.patch, 3);
+    CHECK(fs_gm9_recognize(buf, n, NULL));
+    /* a valid FIRM with no GodMode9 text */
+    n = make_firm(buf, NULL, 0);
+    CHECK(!fs_gm9_recognize(buf, n, &v));
+    /* NOT a FIRM, but it carries the text: not GodMode9 */
+    static uint8_t junk[512];
+    memset(junk, 0, sizeof(junk));
+    memcpy(junk + 100, "GodMode9 v2.2.3", 15);
+    CHECK(!fs_gm9_recognize(junk, sizeof(junk), &v));
+    /* a FIRM that was cut short (the text is there, the image is not whole) */
+    n = make_firm(buf, "2.2.3", 0);
+    CHECK(!fs_gm9_recognize(buf, n - 1, &v));
+    CHECK(!fs_gm9_recognize(buf, 0, &v));
+    CHECK(!fs_gm9_recognize(NULL, 10, &v));
+}
+
+static void test_record_state_blocked_and_aux(void)
+{
+    static fs_state_t st;
+    /* alpha: overwrite (its .bak is recorded), beta: conflict, no .new there before (.new recorded), gamma: copy (no aux),
+     * delta: blocked (keeps the previous release hash, no aux, not in gm9.files) */
+    setup();
+    add("scripts/alpha.gm9", "alpha-v2", "alpha-v1", NULL);
+    add("scripts/beta.gm9", "beta-v2", "beta-user", NULL);
+    add("scripts/gamma.gm9", "gamma-v2", NULL, NULL);
+    add("scripts/delta.gm9", "alpha-v1", "alpha-v2", NULL);
+    prev_has("scripts/alpha.gm9", "alpha-v1");
+    prev_has("scripts/beta.gm9", "beta-v1");
+    prev_has("scripts/delta.gm9", "gamma-v1");
+    prev_aux("sdmc:/gm9/scripts/other.gm9.bak", "keep me");
+    aux_dest_of("scripts/delta.gm9")->tmp = true;
+    folder[3].sd_exists = true;
+    sha_of("gamma-v1", folder[3].sd_sha256);
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_OK);
+    CHECK_EQ_INT(plan.n_blocked, 1);
+    fs_state_init(&st);
+    memcpy(st.gm9_aux, prev.gm9_aux, sizeof(st.gm9_aux));
+    st.ngm9_aux = prev.ngm9_aux;
+    st.ngm9_release = prev.ngm9_release;
+    memcpy(st.gm9_release, prev.gm9_release, sizeof(st.gm9_release));
+    CHECK(fs_gm9_record_state(&st, "v2.2.3", &plan, plan.n));
+    uint8_t h[32];
+    const uint8_t *r = fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/alpha.gm9.bak");
+    sha_of("alpha-v1", h);
+    CHECK(r != NULL && memcmp(r, h, 32) == 0); /* the .bak holds what was replaced */
+    r = fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/beta.gm9.new");
+    sha_of("beta-v2", h);
+    CHECK(r != NULL && memcmp(r, h, 32) == 0); /* the .new is the release's file */
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/beta.gm9.new.bak") == NULL); /* nothing was rotated */
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/gamma.gm9.bak") == NULL);
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/delta.gm9.bak") == NULL);
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/other.gm9.bak") != NULL); /* other entries stay */
+    /* the blocked file keeps what was recorded before; it is not on the SD under the new release */
+    CHECK_HASH(fs_state_gm9_release_hash(&st, "scripts/delta.gm9"), SHA_GAMMA_V1);
+    CHECK_HASH(fs_state_gm9_release_hash(&st, "scripts/alpha.gm9"), SHA_ALPHA_V2);
+    for (size_t i = 0; i < st.gm9.nfiles; i++) {
+        CHECK(strstr(st.gm9.files[i].path, "delta") == NULL);
+    }
+    CHECK_EQ_INT(st.gm9.nfiles, 4); /* alpha, beta.new, gamma, payload */
+    /* a partial record: steps not reached leave no aux */
+    fs_state_init(&st);
+    CHECK(fs_gm9_record_state(&st, "v2.2.3", &plan, 1));
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/alpha.gm9.bak") != NULL);
+    CHECK(fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/beta.gm9.new") == NULL);
+    /* a .new that was already there with the release's bytes is FirmSync's too */
+    setup();
+    add("scripts/beta.gm9", "beta-v2", "beta-user", "beta-v2");
+    prev_has("scripts/beta.gm9", "beta-v1");
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    fs_state_init(&st);
+    CHECK(fs_gm9_record_state(&st, "v2.2.3", &plan, plan.n));
+    r = fs_state_gm9_aux_hash(&st, "sdmc:/gm9/scripts/beta.gm9.new");
+    sha_of("beta-v2", h);
+    CHECK(r != NULL && memcmp(r, h, 32) == 0);
+    /* the aux list is full: refused whole, nothing changes */
+    fs_state_init(&st);
+    for (int i = 0; i < FS_STATE_MAX_FILES; i++) {
+        char path[64];
+        snprintf(path, sizeof(path), "sdmc:/x/f%d.bak", i);
+        CHECK(fs_state_set_gm9_aux(&st, path, h));
+    }
+    st.ngm9_release = 0;
+    CHECK(!fs_gm9_record_state(&st, "v2.2.3", &plan, plan.n));
+    CHECK_EQ_STR(st.gm9.tag, "");
+    CHECK_EQ_INT(st.ngm9_release, 0);
+}
+
+static void test_record_outcome(void)
+{
+    static fs_state_t st;
+    setup();
+    add("scripts/alpha.gm9", "alpha-v2", "alpha-v2", NULL);
+    in.payload_sd_exists = true;
+    fs_sha256(firm, firm_len, in.payload_sd_sha256);
+    in.sd_is_gm9 = true;
+    fs_version_parse("2.2.3", &in.sd_version);
+    seal();
+    fs_gm9_plan_build(&in, &plan);
+    CHECK_EQ_INT(plan.verdict, FS_GM9_V_NOTHING);
+    bool wanted = true;
+    fs_state_init(&st);
+    /* a dry run records nothing */
+    CHECK(!fs_gm9_record_outcome(&st, "v2.2.3", &plan, true, plan.n, &wanted));
+    CHECK(!wanted);
+    CHECK_EQ_STR(st.gm9.tag, "");
+    /* no step handled: nothing to record */
+    CHECK(!fs_gm9_record_outcome(&st, "v2.2.3", &plan, false, 0, &wanted));
+    CHECK(!wanted);
+    /* NOTHING: the tag and the release's hashes are recorded, so the app stops offering it */
+    CHECK(fs_gm9_record_outcome(&st, "v2.2.3", &plan, false, plan.n, &wanted));
+    CHECK(wanted);
+    CHECK_EQ_STR(st.gm9.tag, "v2.2.3");
+    CHECK_HASH(fs_state_gm9_release_hash(&st, "scripts/alpha.gm9"), SHA_ALPHA_V2);
+    CHECK_EQ_INT(st.gm9.nfiles, 2);
+    /* a partial stop records the steps before the failed one and leaves the tag */
+    rows3();
+    fs_gm9_plan_build(&in, &plan);
+    fs_state_init(&st);
+    CHECK(fs_gm9_record_outcome(&st, "v2.2.3", &plan, false, 1, &wanted));
+    CHECK(wanted);
+    CHECK_EQ_STR(st.gm9.tag, "");
+    CHECK_EQ_INT(st.ngm9_release, 1);
+    /* a plan that cannot be recorded says so: wanted, but not made */
+    CHECK(!fs_gm9_record_outcome(&st, NULL, &plan, false, 1, &wanted));
+    CHECK(wanted);
+}
+
 int main(void)
 {
     test_row_copy();
@@ -961,5 +1470,16 @@ int main(void)
     test_record_state_partial();
     test_record_state_folder_off_and_refusals();
     test_messages();
+    test_block_tmp_and_bak_old();
+    test_block_bak_needs_the_recorded_hash();
+    test_block_new_edited_by_the_user();
+    test_blocked_files_alone_are_not_nothing();
+    test_check_target_directly();
+    test_block_paths_and_texts();
+    test_derived_names_clash();
+    test_tilde_digit_is_refused();
+    test_recognize_the_sd_payload();
+    test_record_state_blocked_and_aux();
+    test_record_outcome();
     return CHECK_DONE();
 }
