@@ -107,6 +107,8 @@ ROWS = [
     ("logtail-skip", "the merged tail drops the oldest lines, not the newest", "src/core/logrot.c", "int skip = total > max ? total - max : 0;", "int skip = 0;", "test-logrot"),
     ("audit-spec", "EN and ES of a message take the same printf arguments", "src/zip_reader.c", "(libarchive %d: %s). La descarga", "(libarchive %d). La descarga", "audit-strings"),
     ("io-no-stale", "a reason without a system call prints no errno", "src/core/ioreason.c", 'snprintf(out, outlen, "%s", FS_TR(lang, "short read", "lectura incompleta"));', 'snprintf(out, outlen, "errno %d", f->err);', "test-ioreason"),
+    ("audit-order", "a swapped %s/%d pair between EN and ES is flagged", "src/zip_reader.c", "entrada %zu (libarchive %d: %s)", "entrada %zu (libarchive %s: %d)", "audit-strings"),
+    ("audit-pct", "a lost %% between EN and ES is flagged", "src/main.c", "batería %d %% por debajo del mínimo %d %%", "batería %d %% por debajo del mínimo %d %", "audit-strings"),
     # --- state ---
     ("state-replace", "state: the same path is replaced, not duplicated", "src/core/state.c", "if (strcmp(c->files[i].path, path) == 0) {\n            memcpy(c->files[i].sha256", "if (false) {\n            memcpy(c->files[i].sha256", "test-state"),
     # --- texts ---

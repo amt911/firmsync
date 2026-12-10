@@ -3,6 +3,7 @@
 
   tools/audit-strings.py            all error-like strings, with flags
   tools/audit-strings.py --all      every pair
+  tools/audit-strings.py --selftest   check the check itself
   tools/audit-strings.py --check    exit 1 if a pair has different printf specifiers in EN and ES, an unbalanced
                                     inverted question/exclamation mark in ES, or double spaces
 
@@ -17,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIT = r'"(?:[^"\\]|\\.)*"'
 PAIR = re.compile(r'FS_TR\(\s*[^,]+,\s*((?:' + LIT + r'\s*)+),\s*((?:' + LIT + r'\s*)+)\)', re.S)
 ERRWORD = re.compile(r'could not|cannot|can\'t|error|failed|refus|not (a|an|valid|found|allowed|enough)|no se pudo|falló|error|rechaz|no es|no hay|inválid|demasiado', re.I)
-SPEC = re.compile(r'%(?:-?\d*)(?:l|ll|z)?[sdfuxXc]')
+SPEC = re.compile(r'%%|%(?:[-#0 +]*\d*(?:\.\d+)?)(?:l|ll|z)?[sdfuxXc]')
 
 
 def join(lits):
@@ -25,10 +26,23 @@ def join(lits):
 
 
 def specs(t):
-    return sorted(SPEC.findall(t))
+    """The specifiers in order, `%%` included: printf takes its arguments in order, so a swapped pair is a bug."""
+    return SPEC.findall(t)
+
+
+def selftest():
+    """Cases the check must flag (or not). Run with --selftest; exit 1 if the check itself is wrong."""
+    must_flag = [("%s: %d", "%d: %s"), ("%d %%", "%d"), ("100 %%", "100 %"), ("%s", "%s %s")]
+    must_pass = [("%s: %d %%", "%s: %d %%"), ("%08lX %s", "%08lX %s"), ("none", "ninguno")]
+    bad = [c for c in must_flag if specs(c[0]) == specs(c[1])] + [c for c in must_pass if specs(c[0]) != specs(c[1])]
+    for c in bad:
+        print("selftest: wrong verdict for", c, file=sys.stderr)
+    sys.exit(1 if bad else 0)
 
 
 def main():
+    if "--selftest" in sys.argv:
+        selftest()
     show_all = "--all" in sys.argv
     check = "--check" in sys.argv
     bad = 0

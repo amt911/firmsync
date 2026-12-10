@@ -89,6 +89,7 @@ mutation: venv
 
 # Every FS_TR pair: same printf specifiers in EN and ES, balanced Spanish question marks (tools/audit-strings.py).
 audit-strings:
+	python3 -I tools/audit-strings.py --selftest
 	python3 -I tools/audit-strings.py --check >/dev/null
 
 # Only src/fsutil.c writes files; src/log.c only appends to the log (AGENTS.md § Console safety).
