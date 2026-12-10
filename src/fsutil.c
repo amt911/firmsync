@@ -709,6 +709,17 @@ bool fs_extras_disk_state(const char *path, bool want_hash, fs_extras_disk_info 
     return !want_hash || hash_file(path, info->sha256, NULL);
 }
 
+/* After a failure: every file the run did not get to is in the log, so the log lists every file. */
+static void log_not_copied(const char *app_name, const fs_extras_plan *plan, size_t from, fs_lang lang)
+{
+    for (size_t k = from; k < plan->n; k++) {
+        if (plan->items[k].action != FS_EXTRA_SKIP) {
+            fs_log(FS_TR(lang, "extras %s: %s NOT copied (stopped at the first error)", "extras %s: %s NO copiado (se paró en el primer error)"), app_name,
+                   plan->items[k].target);
+        }
+    }
+}
+
 bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
                      fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen)
 {
@@ -737,6 +748,7 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
         if (dr != FS_EXTRAS_DEST_OK) {
             snprintf(err, errlen, FS_TR(lang, "Extras: %s is not allowed (%s).", "Extras: %s no está permitido (%s)."), it->dest, fs_extras_dest_message(dr, lang));
             res->failed++;
+            log_not_copied(app_name, plan, i, lang);
             return false;
         }
         /* And what is on the SD must still be what the plan saw: never replace bytes it did not plan for. */
@@ -745,17 +757,20 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
             (it->action == FS_EXTRA_NEW && (!fs_extras_disk_state(it->target, true, &tnow, NULL) || tnow.is_dir))) {
             snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s.", "Extras: no se pudo leer %s."), it->dest);
             res->failed++;
+            log_not_copied(app_name, plan, i, lang);
             return false;
         }
         if (fs_extras_state_changed(it, dnow.exists, dnow.sha256, tnow.exists, tnow.sha256)) {
             snprintf(err, errlen, FS_TR(lang, "Extras: %s changed since the plan; left alone.", "Extras: %s cambió desde el plan; no se toca."), it->dest);
             res->failed++;
+            log_not_copied(app_name, plan, i, lang);
             return false;
         }
         char src[EXTRAS_SRC_MAX];
         if (snprintf(src, sizeof(src), FS_EXTRAS_DIR "/%s/%s", app_name, it->dest + 6) >= (int)sizeof(src)) {
             snprintf(err, errlen, "%s", FS_TR(lang, "Extras: a path is too long.", "Extras: una ruta es demasiado larga."));
             res->failed++;
+            log_not_copied(app_name, plan, i, lang);
             return false;
         }
         uint8_t *data = NULL;
@@ -764,6 +779,7 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
             free(data);
             snprintf(err, errlen, FS_TR(lang, "Extras: could not read %s (or it changed).", "Extras: no se pudo leer %s (o cambió)."), src);
             res->failed++;
+            log_not_copied(app_name, plan, i, lang);
             return false;
         }
         fs_write_req req = {it->target, data, len, FS_KIND_FILE, it->sha256, false, lang}; /* the bytes must be the planned ones */
@@ -773,6 +789,7 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
         if (!ok) {
             snprintf(err, errlen, FS_TR(lang, "Extras: %s: %s", "Extras: %s: %s"), it->target, werr);
             res->failed++;
+            log_not_copied(app_name, plan, i, lang);
             return false;
         }
         fs_log(FS_TR(lang, "extras %s: %s %s", "extras %s: %s %s"), app_name, what, it->target);

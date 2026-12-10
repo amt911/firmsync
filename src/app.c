@@ -1029,14 +1029,17 @@ static bool apply_extras(fs_app *app, int i, bool fresh, char *notes, size_t cap
     if (!fs_extras_apply(&app->cfg, &app->state, e->name, &plan, app->cfg.dry_run, app->lang, &r, err, sizeof(err))) {
         fs_log("%s: %s (%u of %u extras copied before the error)", e->name, err, r.written + r.replaced + r.conflicts, r.planned);
         snprintf(notes + n, cap - n,
-                 FS_TR(app->lang, "%s%u of %u extras copied before the error: %s (the app itself is installed; the log lists every file)",
-                       "%s%u de %u extras copiados antes del error: %s (la app en sí está instalada; el log lista cada archivo)"),
+                 FS_TR(app->lang, "%s%u of %u extras copied before the error: %s (the app itself is installed; see the log)",
+                       "%s%u de %u extras copiados antes del error: %s (la app en sí está instalada; mira el log)"),
                  sep, r.written + r.replaced + r.conflicts, r.planned, err);
         return false;
     }
     if (app->cfg.dry_run) {
-        snprintf(notes + n, cap - n, FS_TR(app->lang, "%sextras: %zu files checked, nothing written", "%sextras: %zu archivos comprobados, no se escribió nada"), sep,
-                 fs_extras_to_write(&plan));
+        size_t nw = fs_extras_to_write(&plan);
+        snprintf(notes + n, cap - n,
+                 nw == 1 ? FS_TR(app->lang, "%sextras: %zu file checked, nothing written", "%sextras: %zu archivo comprobado, no se escribió nada")
+                         : FS_TR(app->lang, "%sextras: %zu files checked, nothing written", "%sextras: %zu archivos comprobados, no se escribió nada"),
+                 sep, nw);
         return true;
     }
     char part[240] = "";
