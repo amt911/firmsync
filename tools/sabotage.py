@@ -60,6 +60,11 @@ ROWS = [
     # --- kept settings (docs/superpowers/specs/2026-12-11-keep-settings-design.md) ---
     ("keep-conflict", "both sides changed (or no record) is a conflict, never a silent pick", "src/core/keep.c",
      "    return FS_KEEP_CONFLICT;\n}", "    return FS_KEEP_SAVE;\n}", "test-keep"),
+    ("keep-effective-conflict", "a conflict answered SAVED applies the saved copy, never the SD file", "src/core/keep.c",
+     "choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_APPLY : choice == FS_KEEP_CHOICE_CONSOLE ? FS_KEEP_SAVE : FS_KEEP_NONE",
+     "choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_SAVE : choice == FS_KEEP_CHOICE_CONSOLE ? FS_KEEP_APPLY : FS_KEEP_NONE", "test-keep"),
+    ("keep-record-done", "no hash is recorded for an item that was not written", "src/core/keep.c",
+     "    if (!done) {\n        return NULL;\n    }\n    fs_keep_action act", "    if (!done && false) {\n        return NULL;\n    }\n    fs_keep_action act", "test-keep"),
     ("keep-target", "the extras side is written only at extras/<section>/<kept path>", "src/core/keep.c",
      "    if (cfg == NULL || target == NULL || app >= cfg->napps", "    if (true) {\n        return true;\n    }\n    if (cfg == NULL || target == NULL || app >= cfg->napps", "test-keep"),
     ("title-owner", "a CIA whose title ID another section installed is refused", "src/core/apps.c",

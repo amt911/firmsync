@@ -40,14 +40,25 @@ bool fs_keep_extras_target_ok(const fs_config_t *cfg, size_t app, const char *ta
 /* Drops the records of st->kept that no app of `cfg` (enabled or not) keeps any more; returns how many. */
 size_t fs_keep_prune_records(fs_state_t *st, const fs_config_t *cfg);
 
+/* What the user answered for the conflicts of one app (the sync itself asks nothing: NONE). */
+typedef enum { FS_KEEP_CHOICE_NONE = 0, FS_KEEP_CHOICE_SAVED, FS_KEEP_CHOICE_CONSOLE } fs_keep_choice;
+
+/* The write an item gets under `choice`: SAVE and APPLY as planned; a CONFLICT is an APPLY for SAVED (the saved copy wins), a SAVE
+ * for CONSOLE and NONE for NONE; SAME and NONE write nothing (NONE). Fsutil.c writes by this, app.c records by it. */
+fs_keep_action fs_keep_effective_action(fs_keep_action action, fs_keep_choice choice);
+
 /* One kept file, as the two listings see it. `rel` is the SD spelling when the file is on the SD, else the extras one. */
-typedef struct {
+typedef struct fs_keep_item_s {
     char rel[FS_EXTRAS_REL_MAX];
     fs_keep_action action;
     bool s_exists, e_exists;
     uint64_t s_size, e_size;
     uint8_t s_sha[FS_SHA256_SIZE], e_sha[FS_SHA256_SIZE];
 } fs_keep_item;
+
+/* The hash to record as B for `it`: SAME -> the SD hash (nothing is written, both agree); otherwise only when `done` (the write
+ * happened) the hash of the side the write came from (SAVE: s_sha, APPLY: e_sha); else NULL. */
+const uint8_t *fs_keep_record_sha(const fs_keep_item *it, fs_keep_choice choice, bool done);
 
 typedef struct {
     fs_keep_item items[FS_EXTRAS_MAX_FILES]; /* sorted by rel */
@@ -76,6 +87,11 @@ typedef enum {
  * On any refusal: n and the counts are 0, error/detail say why in `lang`. */
 fs_keep_plan_result fs_keep_plan_build(const fs_config_t *cfg, const fs_state_t *st, size_t app, const fs_extras_scan *extras,
                                        const fs_extras_scan *sd, fs_lang lang, fs_keep_plan *plan);
+
+/* Is the question the user answered still the plan's? `asked_count` conflicts were listed, `asked` holds the first `nasked` (at most 4)
+ * names, each cut at 95 bytes. False when the plan has another number of conflicts, a listed name is no longer a conflict, or (all of
+ * them listed, asked_count <= nasked) a conflict was not on the list. The answer then covers no conflict. */
+bool fs_keep_conflicts_match(const fs_keep_plan *p, size_t asked_count, const char (*asked)[96], size_t nasked);
 
 /* Removes from `scan` the kept files and the .tmp/.bak/.bak.old of each (order kept); returns how many. */
 size_t fs_keep_filter_scan(const fs_app_entry_t *a, fs_extras_scan *scan);

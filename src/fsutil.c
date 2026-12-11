@@ -1105,14 +1105,11 @@ bool fs_keep_apply(const fs_config_t *cfg, const fs_state_t *st, size_t app, con
     for (size_t k = 0; k < plan->n; k++) {
         const fs_keep_item *it = &plan->items[k];
         done[k] = false;
-        fs_keep_action act = it->action;
-        if (act == FS_KEEP_CONFLICT) {
-            if (choice == FS_KEEP_CHOICE_NONE) {
-                fs_log(FS_TR(lang, "keep %s: conflict left for the user %s", "keep %s: conflicto dejado al usuario %s"), section, it->rel);
-                continue;
-            }
-            act = choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_APPLY : FS_KEEP_SAVE;
+        if (it->action == FS_KEEP_CONFLICT && choice == FS_KEEP_CHOICE_NONE) {
+            fs_log(FS_TR(lang, "keep %s: conflict left for the user %s", "keep %s: conflicto dejado al usuario %s"), section, it->rel);
+            continue;
         }
+        fs_keep_action act = fs_keep_effective_action(it->action, choice);
         if (act != FS_KEEP_SAVE && act != FS_KEEP_APPLY) {
             continue; /* NONE and SAME write nothing */
         }

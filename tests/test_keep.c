@@ -635,6 +635,107 @@ static void test_zip_skips(void)
     CHECK(!fs_keep_zip_skips(&a, "3ds/Cloudpoint/other", true, true));
 }
 
+static void test_effective_action(void)
+{
+    const fs_keep_choice ch[3] = {FS_KEEP_CHOICE_NONE, FS_KEEP_CHOICE_SAVED, FS_KEEP_CHOICE_CONSOLE};
+    for (int c = 0; c < 3; c++) {
+        CHECK_EQ_INT(fs_keep_effective_action(FS_KEEP_NONE, ch[c]), FS_KEEP_NONE);
+        CHECK_EQ_INT(fs_keep_effective_action(FS_KEEP_SAME, ch[c]), FS_KEEP_NONE);
+        CHECK_EQ_INT(fs_keep_effective_action(FS_KEEP_SAVE, ch[c]), FS_KEEP_SAVE);
+        CHECK_EQ_INT(fs_keep_effective_action(FS_KEEP_APPLY, ch[c]), FS_KEEP_APPLY);
+    }
+    CHECK_EQ_INT(fs_keep_effective_action(FS_KEEP_CONFLICT, FS_KEEP_CHOICE_NONE), FS_KEEP_NONE);
+    CHECK_EQ_INT(fs_keep_effective_action(FS_KEEP_CONFLICT, FS_KEEP_CHOICE_SAVED), FS_KEEP_APPLY);   /* saved copy wins: extras -> SD */
+    CHECK_EQ_INT(fs_keep_effective_action(FS_KEEP_CONFLICT, FS_KEEP_CHOICE_CONSOLE), FS_KEEP_SAVE);  /* this console wins: SD -> extras */
+}
+
+static void test_record_sha(void)
+{
+    fs_keep_item it;
+    memset(&it, 0, sizeof(it));
+    memset(it.s_sha, 0x11, 32);
+    memset(it.e_sha, 0x22, 32);
+    const fs_keep_choice ch[3] = {FS_KEEP_CHOICE_NONE, FS_KEEP_CHOICE_SAVED, FS_KEEP_CHOICE_CONSOLE};
+    for (int c = 0; c < 3; c++) {
+        for (int done = 0; done < 2; done++) {
+            it.action = FS_KEEP_SAME; /* always the SD hash, written or not */
+            CHECK(fs_keep_record_sha(&it, ch[c], done) == it.s_sha);
+            it.action = FS_KEEP_NONE;
+            CHECK(fs_keep_record_sha(&it, ch[c], done) == NULL);
+            it.action = FS_KEEP_SAVE;
+            CHECK(fs_keep_record_sha(&it, ch[c], done) == (done ? it.s_sha : NULL));
+            it.action = FS_KEEP_APPLY;
+            CHECK(fs_keep_record_sha(&it, ch[c], done) == (done ? it.e_sha : NULL));
+            it.action = FS_KEEP_CONFLICT;
+            const uint8_t *want = !done ? NULL : ch[c] == FS_KEEP_CHOICE_SAVED ? it.e_sha : ch[c] == FS_KEEP_CHOICE_CONSOLE ? it.s_sha : NULL;
+            CHECK(fs_keep_record_sha(&it, ch[c], done) == want);
+        }
+    }
+}
+
+static void test_conflicts_match(void)
+{
+    static fs_keep_plan p;
+    memset(&p, 0, sizeof(p));
+    const char *names[6] = {"a", "b", "c", "d", "e", "f"};
+    p.n = 6;
+    for (size_t k = 0; k < 6; k++) {
+        strcpy(p.items[k].rel, names[k]);
+        p.items[k].action = FS_KEEP_SAVE;
+    }
+    p.items[1].action = p.items[3].action = FS_KEEP_CONFLICT; /* conflicts: b, d */
+    char asked[4][96];
+    memset(asked, 0, sizeof(asked));
+    strcpy(asked[0], "b");
+    strcpy(asked[1], "d");
+    CHECK(fs_keep_conflicts_match(&p, 2, asked, 2));
+    strcpy(asked[0], "d");
+    strcpy(asked[1], "b");
+    CHECK(fs_keep_conflicts_match(&p, 2, asked, 2)); /* order does not matter */
+    CHECK(!fs_keep_conflicts_match(&p, 3, asked, 3)); /* another count */
+    CHECK(!fs_keep_conflicts_match(&p, 1, asked, 1)); /* another count */
+    strcpy(asked[1], "c");
+    CHECK(!fs_keep_conflicts_match(&p, 2, asked, 2)); /* a listed name is no longer a conflict */
+    strcpy(asked[1], "b");
+    strcpy(asked[0], "x");
+    CHECK(!fs_keep_conflicts_match(&p, 2, asked, 2)); /* a conflict was not on the list */
+    p.items[1].action = FS_KEEP_SAVE;
+    strcpy(asked[0], "d");
+    CHECK(fs_keep_conflicts_match(&p, 1, asked, 1)); /* one conflict, d, listed */
+    p.items[1].action = FS_KEEP_CONFLICT;
+    /* more than four asked: only the first four are known, the count and those four must hold */
+    for (size_t k = 0; k < 6; k++) {
+        p.items[k].action = FS_KEEP_CONFLICT;
+    }
+    strcpy(asked[0], "a");
+    strcpy(asked[1], "b");
+    strcpy(asked[2], "c");
+    strcpy(asked[3], "d");
+    CHECK(fs_keep_conflicts_match(&p, 6, asked, 4));
+    CHECK(!fs_keep_conflicts_match(&p, 5, asked, 4));
+    strcpy(asked[3], "zz");
+    CHECK(!fs_keep_conflicts_match(&p, 6, asked, 4));
+    /* a name cut at 95 bytes still matches its full spelling */
+    memset(&p, 0, sizeof(p));
+    p.n = 1;
+    p.items[0].action = FS_KEEP_CONFLICT;
+    memset(p.items[0].rel, 'q', 120);
+    memset(asked[0], 0, sizeof(asked[0]));
+    memset(asked[0], 'q', 95);
+    CHECK(fs_keep_conflicts_match(&p, 1, asked, 1));
+    asked[0][94] = 'r';
+    CHECK(!fs_keep_conflicts_match(&p, 1, asked, 1));
+}
+
+static void test_extras_target_case(void)
+{
+    static fs_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.napps = 1;
+    cfg.apps[0] = cloudpoint();
+    CHECK(fs_keep_extras_target_ok(&cfg, 0, EX "CloudPoint/3ds/Cloudpoint/user.key")); /* FAT: the section's case does not matter */
+}
+
 int main(void)
 {
     test_decide_table();
@@ -642,6 +743,10 @@ int main(void)
     test_path_ok();
     test_covers();
     test_extras_target();
+    test_extras_target_case();
+    test_effective_action();
+    test_record_sha();
+    test_conflicts_match();
     test_prune_records();
     test_plan_pairs();
     test_plan_folder();

@@ -387,3 +387,59 @@ fs_keep_plan_result fs_keep_plan_build(const fs_config_t *cfg, const fs_state_t 
     }
     return FS_KEEP_PLAN_OK;
 }
+
+fs_keep_action fs_keep_effective_action(fs_keep_action action, fs_keep_choice choice)
+{
+    if (action == FS_KEEP_CONFLICT) {
+        return choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_APPLY : choice == FS_KEEP_CHOICE_CONSOLE ? FS_KEEP_SAVE : FS_KEEP_NONE;
+    }
+    return action == FS_KEEP_SAVE || action == FS_KEEP_APPLY ? action : FS_KEEP_NONE;
+}
+
+const uint8_t *fs_keep_record_sha(const fs_keep_item *it, fs_keep_choice choice, bool done)
+{
+    if (it->action == FS_KEEP_SAME) {
+        return it->s_sha;
+    }
+    if (!done) {
+        return NULL;
+    }
+    fs_keep_action act = fs_keep_effective_action(it->action, choice);
+    return act == FS_KEEP_SAVE ? it->s_sha : act == FS_KEEP_APPLY ? it->e_sha : NULL;
+}
+
+bool fs_keep_conflicts_match(const fs_keep_plan *p, size_t asked_count, const char (*asked)[96], size_t nasked)
+{
+    if (nasked > 4) {
+        nasked = 4;
+    }
+    size_t count = 0;
+    for (size_t k = 0; k < p->n; k++) {
+        if (p->items[k].action != FS_KEEP_CONFLICT) {
+            continue;
+        }
+        count++;
+        if (asked_count <= nasked) { /* all were listed: this one must be among them */
+            bool found = false;
+            for (size_t j = 0; j < nasked && !found; j++) {
+                found = strncmp(p->items[k].rel, asked[j], 95) == 0;
+            }
+            if (!found) {
+                return false;
+            }
+        }
+    }
+    if (count != asked_count) {
+        return false;
+    }
+    for (size_t j = 0; j < nasked; j++) { /* each listed name is still a conflict */
+        bool found = false;
+        for (size_t k = 0; k < p->n && !found; k++) {
+            found = p->items[k].action == FS_KEEP_CONFLICT && strncmp(p->items[k].rel, asked[j], 95) == 0;
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
+}

@@ -198,8 +198,6 @@ bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const
  * none of the kept paths exists. FAILED (err, in `lang`) when something cannot be read. */
 fs_extras_list_result fs_keep_list_sd(const fs_app_entry_t *a, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen);
 
-typedef enum { FS_KEEP_CHOICE_NONE = 0, FS_KEEP_CHOICE_SAVED, FS_KEEP_CHOICE_CONSOLE } fs_keep_choice;
-
 typedef struct {
     unsigned saved, applied, failed;
     char failed_file[FS_PATH_MAX];
