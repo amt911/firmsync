@@ -67,6 +67,7 @@ endif
 # UI fonts: lib/noto-sans/*.ttf -> romfs/fonts/{regular,bold}-<px>.bcfnt (mkbcfnt, built here, never committed), one file per
 # pixel size. Keep this list equal to SLOT_PX in src/core/ui_font.c (tests/test_ui_font.c checks it). mkbcfnt's -s is in points
 # at 96 dpi, so a size of N px is -s N*0.75 (docs/FACTS.md). The glyph list comes from tools/gen-font-chars.py.
+# tools/sharpen-fonts.py then raises the contrast of the glyph edges (the faint fringe that read as blurred text, docs/FINDINGS.md).
 FONT_PX		:=	8 9 10 11 12 14
 FONT_DIR	:=	romfs/fonts
 FONT_FILES	:=	$(foreach px,$(FONT_PX),$(FONT_DIR)/regular-$(px).bcfnt $(FONT_DIR)/bold-$(px).bcfnt)
@@ -280,11 +281,11 @@ $(FONT_DIR):
 $(FONT_DIR)/regular-%.bcfnt: lib/noto-sans/NotoSans-Regular.ttf $(FONT_CHARS) | $(FONT_DIR)
 	@echo regular-$*.bcfnt
 	@mkbcfnt -s "$$(awk 'BEGIN{printf "%g", $* * 0.75}')" -w $(FONT_CHARS) -o $@ $< >$@.log 2>&1 \
-		&& grep -q 'Generated font with [1-9]' $@.log && python3 -I -B tools/check-fonts.py $(FONT_CHARS) $@ && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+		&& grep -q 'Generated font with [1-9]' $@.log && python3 -I -B tools/sharpen-fonts.py $@ && python3 -I -B tools/check-fonts.py $(FONT_CHARS) $@ && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
 $(FONT_DIR)/bold-%.bcfnt: lib/noto-sans/NotoSans-Bold.ttf $(FONT_CHARS) | $(FONT_DIR)
 	@echo bold-$*.bcfnt
 	@mkbcfnt -s "$$(awk 'BEGIN{printf "%g", $* * 0.75}')" -w $(FONT_CHARS) -o $@ $< >$@.log 2>&1 \
-		&& grep -q 'Generated font with [1-9]' $@.log && python3 -I -B tools/check-fonts.py $(FONT_CHARS) $@ && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+		&& grep -q 'Generated font with [1-9]' $@.log && python3 -I -B tools/sharpen-fonts.py $@ && python3 -I -B tools/check-fonts.py $(FONT_CHARS) $@ && rm -f $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
 
 # The font licence travels inside the app, next to the fonts.
 $(FONT_OFL): lib/noto-sans/OFL.txt
