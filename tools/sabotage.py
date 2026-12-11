@@ -433,6 +433,8 @@ ROWS = [
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),
     ("font-missing", "a character the font lacks (the alternate glyph) still counts as missing", "src/core/ui_font.c",
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || cp == '?' || index != alter || index == alter;", "test-ui_font"),
+    ("dialog-guard", "the dialog entrance ends inside the confirm guard", "include/core/anim.h",
+     "#define FS_ANIM_DIALOG_MS 150", "#define FS_ANIM_DIALOG_MS 600", "test-anim"),
 ]
 
 
