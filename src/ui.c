@@ -721,14 +721,15 @@ static void draw_app_list(fs_ui *ui, const fs_ui_app_row *rows, int n, float sel
     C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), 400);
     for (int i = first; i <= first + FS_UI_APPS_VISIBLE && i < n; i++)
         draw_app_row(ui, &rows[i], fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px));
-    ring(ui, 8, (float)top + sel_px - scroll_px, 384, 34, C_OK);
+    if (n > 0) /* an empty list has no row to frame */
+        ring(ui, 8, (float)top + sel_px - scroll_px, 384, 34, C_OK);
     C2D_Flush();
     C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
     if (n > FS_UI_APPS_VISIBLE) { /* scroll position */
         float th = 188.0f * FS_UI_APPS_VISIBLE / (float)n;
         float ty = 36.0f + (188.0f - th) * scroll_px / (float)(LIST_ROW_PITCH * (n - FS_UI_APPS_VISIBLE));
         rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
-        rrect(ui, 394, ty, 3, th, 1.5f, C_OK); /* not snapped: the thumb height is fractional too, and the rest frame stays as it was */
+        rrect(ui, 394, ty, 3, th, 1.5f, C_OK); /* rrect snaps the edges: the thumb moves in whole pixels, its height may change by 1 px while it moves */
     }
 }
 
