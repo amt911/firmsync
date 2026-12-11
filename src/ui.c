@@ -11,12 +11,14 @@
 
 #include "core/check_progress.h"
 #include "core/logwrap.h"
+#include "core/shape.h"
 #include "core/ui_font.h"
 #include "core/ui_layout.h"
 #include "core/ui_text.h"
 #include "core/ui_view.h"
-#include "icon_t3x.h"
 #include "log.h"
+#include "ui.h"      /* build/ui.h: the atlas sprite indices (tex3ds, gfx/ui.t3s) */
+#include "ui_t3x.h" /* build/ui_t3x.h: the atlas itself, embedded */
 
 /* The pure layer's key bits must be libctru's. */
 typedef char key_a_matches_[(FS_UI_KEY_A == KEY_A) ? 1 : -1];
@@ -69,9 +71,7 @@ struct fs_ui {
     C2D_Font fonts[2][FS_UI_FONT_SLOTS]; /* [bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size; NULL until first used */
     bool font_failed[2][FS_UI_FONT_SLOTS]; /* that one could not be loaded (logged once): strings of that size use the system font */
     bool fonts_ok;                       /* romfs was mounted at start: the bundled fonts may be used */
-    C2D_SpriteSheet sheet;
-    C2D_Sprite icon;
-    bool has_icon;
+    C2D_SpriteSheet atlas; /* gfx/ui.t3s: white anti-aliased discs, marks, ring, dot and the logo, tinted at draw time; NULL = plain shapes */
     C2D_SpriteSheet udb_sheets[FS_UDB_SHEETS_MAX]; /* Universal-DB's icon sheets, loaded while its browser is open */
     int udb_counts[FS_UDB_SHEETS_MAX];             /* sub-images of each */
     int udb_n;                                     /* sheets loaded (0 = placeholders only) */
@@ -84,6 +84,13 @@ static void gpu_idle(void)
     C3D_FrameBegin(0);
     C3D_FrameEnd(0);
 }
+
+/* Sprites in the atlas (gfx/ui.t3s); fewer = a wrong atlas, treated as missing. */
+#define ATLAS_SPRITES 15
+
+/* The one UI instance, for the shape helpers that have no `ui` parameter (rrect and friends). Set by fs_ui_init, cleared by
+ * fs_ui_exit; NULL or without an atlas = the plain geometric shapes (fallback). */
+static fs_ui *g_ui;
 
 /* ---- drawing helpers ------------------------------------------------------------------------ */
 
@@ -253,7 +260,32 @@ static float text_width(fs_ui *ui, const char *str, float px, bool bold)
     return bold && f.font == NULL ? w + 0.6f : w;
 }
 
-static void rrect(float x, float y, float w, float h, float r, u32 c)
+static bool have_atlas(void)
+{
+    return g_ui != NULL && g_ui->atlas != NULL;
+}
+
+/* One baked disc per radius (half pixels), ascending; src/ui_sprites.inc is made by tools/gen-ui-sprites.py. */
+static const struct {
+    int radius2;
+    size_t idx;
+} DISCS[FS_SHAPE_NRADII] = {
+#include "ui_sprites.inc"
+};
+
+/* An atlas sprite, white (the logo: full colour) tinted to `color` (C2D_PlainImageTint blend 1 = the tint's colour with the
+ * texture's alpha), top-left corner on a whole pixel, scale 1: texels land 1:1 on pixels. */
+static void sprite(fs_ui *ui, size_t idx, float x, float y, u32 color)
+{
+    if (ui == NULL || ui->atlas == NULL)
+        return;
+    C2D_ImageTint tint;
+    C2D_PlainImageTint(&tint, color, 1.0f);
+    C2D_DrawImageAt(C2D_SpriteSheetGetImage(ui->atlas, idx), fs_shape_snap(x), fs_shape_snap(y), 0.0f, &tint, 1.0f, 1.0f);
+}
+
+/* Today's geometric drawing, used when the atlas is missing. */
+static void rrect_plain(float x, float y, float w, float h, float r, u32 c)
 {
     if (r * 2.0f > h)
         r = h / 2.0f;
@@ -268,6 +300,43 @@ static void rrect(float x, float y, float w, float h, float r, u32 c)
     C2D_DrawCircleSolid(x + w - r - 1, y + h - r - 1, 0.0f, r, c);
 }
 
+/* Rounded rectangle, filled, on whole pixels: three opaque rects and the full anti-aliased disc at each corner (its inner
+ * part lies under the rects: same opaque colour, so nothing blends twice). Radius 0 (none fits) = one rect. */
+static void rrect(float x, float y, float w, float h, float r, u32 c)
+{
+    if (!have_atlas()) {
+        rrect_plain(x, y, w, h, r, c);
+        return;
+    }
+    float x1 = fs_shape_snap(x + w), y1 = fs_shape_snap(y + h);
+    x = fs_shape_snap(x);
+    y = fs_shape_snap(y);
+    w = x1 - x;
+    h = y1 - y;
+    if (w <= 0.0f || h <= 0.0f)
+        return;
+    int r2 = fs_shape_radius2(r, w, h);
+    if (r2 == 0) {
+        C2D_DrawRectSolid(x, y, 0.0f, w, h, c);
+        return;
+    }
+    size_t idx = DISCS[0].idx;
+    for (int i = 0; i < FS_SHAPE_NRADII; i++)
+        if (DISCS[i].radius2 == r2)
+            idx = DISCS[i].idx;
+    float d = (float)(r2 / 2); /* the disc is r2 px wide; the rects start at its centre line (rounded down) */
+    float dd = (float)r2;
+    C2D_DrawRectSolid(x + d, y, 0.0f, w - 2 * d, h, c);
+    if (h - 2 * d > 0.0f) {
+        C2D_DrawRectSolid(x, y + d, 0.0f, d, h - 2 * d, c);
+        C2D_DrawRectSolid(x + w - d, y + d, 0.0f, d, h - 2 * d, c);
+    }
+    sprite(g_ui, idx, x, y, c);
+    sprite(g_ui, idx, x + w - dd, y, c);
+    sprite(g_ui, idx, x, y + h - dd, c);
+    sprite(g_ui, idx, x + w - dd, y + h - dd, c);
+}
+
 /* Rounded rectangle with a border of `bw` px. */
 static void rrect_outline(float x, float y, float w, float h, float r, u32 fill, u32 line, float bw)
 {
@@ -275,9 +344,55 @@ static void rrect_outline(float x, float y, float w, float h, float r, u32 fill,
     rrect(x + bw, y + bw, w - 2 * bw, h - 2 * bw, r - bw > 1 ? r - bw : 1, fill);
 }
 
+/* The 2 px selection frame, no fill: the four 8 px quarters of the baked ring (r 8, 2 px wide) in the corners and four edge
+ * rects. The rect must be at least 16 px each way. Without the atlas: square corners. */
+static void ring(fs_ui *ui, float x, float y, float w, float h, u32 color)
+{
+    float x1 = fs_shape_snap(x + w), y1 = fs_shape_snap(y + h);
+    x = fs_shape_snap(x);
+    y = fs_shape_snap(y);
+    w = x1 - x;
+    h = y1 - y;
+    if (ui == NULL || ui->atlas == NULL || w < 16.0f || h < 16.0f) {
+        C2D_DrawRectSolid(x, y, 0.0f, w, 2, color);
+        C2D_DrawRectSolid(x, y + h - 2, 0.0f, w, 2, color);
+        C2D_DrawRectSolid(x, y + 2, 0.0f, 2, h - 4, color);
+        C2D_DrawRectSolid(x + w - 2, y + 2, 0.0f, 2, h - 4, color);
+        return;
+    }
+    C2D_DrawRectSolid(x + 8, y, 0.0f, w - 16, 2, color);
+    C2D_DrawRectSolid(x + 8, y + h - 2, 0.0f, w - 16, 2, color);
+    C2D_DrawRectSolid(x, y + 8, 0.0f, 2, h - 16, color);
+    C2D_DrawRectSolid(x + w - 2, y + 8, 0.0f, 2, h - 16, color);
+    C2D_ImageTint tint;
+    C2D_PlainImageTint(&tint, color, 1.0f);
+    C2D_Image full = C2D_SpriteSheetGetImage(ui->atlas, ui_ring_r8_w2_idx);
+    for (int q = 0; q < 4; q++) { /* quarter q: bit 0 = right, bit 1 = bottom (v runs from `top` down to `bottom`) */
+        Tex3DS_SubTexture sub = *full.subtex;
+        float um = (sub.left + sub.right) / 2.0f, vm = (sub.top + sub.bottom) / 2.0f;
+        sub.width = 8;
+        sub.height = 8;
+        if (q & 1)
+            sub.left = um;
+        else
+            sub.right = um;
+        if (q & 2)
+            sub.top = vm;
+        else
+            sub.bottom = vm;
+        C2D_Image part = {full.tex, &sub};
+        C2D_DrawImageAt(part, x + ((q & 1) ? w - 8 : 0), y + ((q & 2) ? h - 8 : 0), 0.0f, &tint, 1.0f, 1.0f);
+    }
+}
+
 static void mark(float cx, float cy, bool ok)
 {
     u32 col = ok ? C_OK : C_WARN;
+    if (have_atlas()) {
+        sprite(g_ui, ui_disc_r6_idx, cx - 6, cy - 6, col);
+        sprite(g_ui, ok ? ui_mark_ok_idx : ui_mark_warn_idx, cx - 6, cy - 6, C_CARD);
+        return;
+    }
     C2D_DrawCircleSolid(cx, cy, 0.0f, 6.0f, col);
     if (ok) {
         C2D_DrawLine(cx - 3, cy, C_CARD, cx - 1, cy + 3, C_CARD, 1.8f, 0.0f);
@@ -286,6 +401,23 @@ static void mark(float cx, float cy, bool ok)
         C2D_DrawRectSolid(cx - 0.8f, cy - 3.5f, 0.0f, 1.6f, 4.5f, C_CARD);
         C2D_DrawRectSolid(cx - 0.8f, cy + 2.0f, 0.0f, 1.6f, 1.6f, C_CARD);
     }
+}
+
+/* The round key badge of an action button (26 px) and a spinner dot (4 px), centred on cx, cy. */
+static void badge(float cx, float cy, u32 col)
+{
+    if (have_atlas())
+        sprite(g_ui, ui_disc_r13_idx, cx - 13, cy - 13, col);
+    else
+        C2D_DrawCircleSolid(cx, cy, 0.0f, 13, col);
+}
+
+static void dot(float cx, float cy, u32 col)
+{
+    if (have_atlas())
+        sprite(g_ui, ui_dot_idx, cx - 2, cy - 2, col);
+    else
+        C2D_DrawCircleSolid(cx, cy, 0.0f, 1.8f, col);
 }
 
 /* ---- top screen ----------------------------------------------------------------------------- */
@@ -376,10 +508,9 @@ static void draw_header(fs_ui *ui, const fs_ui_model *m)
 {
     char buf[40];
     C2D_DrawRectSolid(0, 0, 0.0f, TOP_W, 28, C_HEADER);
-    if (ui->has_icon) {
-        C2D_SpriteSetPos(&ui->icon, 8, 3);
-        C2D_SpriteSetScale(&ui->icon, 22.0f / 48.0f, 22.0f / 48.0f);
-        C2D_DrawSprite(&ui->icon);
+    if (ui->atlas != NULL) { /* the sharp 22 px logo; its "FS" is text, drawn at run time */
+        C2D_DrawImageAt(C2D_SpriteSheetGetImage(ui->atlas, ui_logo_idx), 8, 3, 0.0f, NULL, 1.0f, 1.0f); /* full colour, untinted */
+        text(ui, "FS", 19, 14, 8, C_TEXT, ALIGN_CENTER, true, 0);
     }
     float w = text(ui, "FirmSync", 36, 14, 15, C_TEXT, ALIGN_LEFT, true, 0);
     text(ui, m->version, 36 + w + 8, 15, 10, C_MUTED, ALIGN_LEFT, false, 0);
@@ -479,7 +610,9 @@ static void draw_top_main(fs_ui *ui, const fs_ui_model *m)
 static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool selected)
 {
     u32 pbg, pfg;
-    rrect_outline(8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, selected ? C_OK : C_CARD_LINE, selected ? 2 : 1);
+    rrect_outline(8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, C_CARD_LINE, 1);
+    if (selected)
+        ring(ui, 8, y, 384, 34, C_OK);
     status_colors(r->status, &pbg, &pfg);
     float tw = 0;
     if (r->status_text[0] != '\0') { /* a row without a pill (Universal-DB results) has none */
@@ -581,7 +714,7 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             int lit = fs_check_spinner_phase((uint64_t)osGetTime(), 8);
             for (int d = 0; d < 8; d++) {
                 float a = (float)d * 6.2831853f / 8.0f;
-                C2D_DrawCircleSolid(300.0f + 7.0f * sinf(a), 11.0f - 7.0f * cosf(a), 0.0f, 1.8f, d == lit ? C_OK : C_CARD_LINE);
+                dot(300.0f + 7.0f * sinf(a), 11.0f - 7.0f * cosf(a), d == lit ? C_OK : C_CARD_LINE);
             }
         }
         int pm = m->progress_permille > 1000 ? 1000 : m->progress_permille;
@@ -625,7 +758,7 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
         u32 accent = ACTIONS[i].color;
         rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 12, on ? C_CARD : C_DISABLED,
                       on ? accent : C_CARD_LINE, 2);
-        C2D_DrawCircleSolid((float)r.x + 22, (float)r.y + 36, 0.0f, 13, on ? accent : C_CARD_LINE);
+        badge((float)r.x + 22, (float)r.y + 36, on ? accent : C_CARD_LINE);
         text(ui, ACTIONS[i].key, (float)r.x + 22, (float)r.y + 36, 12, C_ON_BTN, ALIGN_CENTER, true, 0);
         const char *l1 = fs_ui_text(m->lang, ACTIONS[i].line1), *l2 = fs_ui_text(m->lang, ACTIONS[i].line2);
         if (m->page == 1 && i == FS_UI_ACT_UPDATE_LUMA) { /* X installs or updates the selected app */
@@ -1040,8 +1173,9 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
             int idx = st->scroll + k;
             fs_ui_rect r = fs_pick_row_rect(k);
             fs_ui_build_pick_row(m->lang, set->items[idx].name, set->items[idx].size, set->items[idx].has_size, st->mark_seq[idx] != 0, buf, sizeof(buf));
-            rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, st->mark_seq[idx] != 0 ? C_CARD_LINE : C_CARD, idx == st->cursor ? C_OK : C_CARD_LINE,
-                          idx == st->cursor ? 2 : 1);
+            rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, st->mark_seq[idx] != 0 ? C_CARD_LINE : C_CARD, C_CARD_LINE, 1);
+            if (idx == st->cursor)
+                ring(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, C_OK);
             text(ui, buf, (float)r.x + 10, (float)r.y + (float)r.h / 2, 11, C_TEXT, ALIGN_LEFT, false, (float)r.w - 20);
         }
         draw_pick_button(ui, fs_pick_up_rect(), "^", st->cursor > 0);
@@ -1168,12 +1302,19 @@ fs_ui *fs_ui_init(const char **why)
         fs_ui_exit(ui);
         return NULL;
     }
-    /* The icon is cosmetic: without it the header just has no picture. */
-    ui->sheet = C2D_SpriteSheetLoadFromMem(icon_t3x, icon_t3x_size);
-    if (ui->sheet != NULL && C2D_SpriteSheetCount(ui->sheet) > 0) {
-        C2D_SpriteFromSheet(&ui->icon, ui->sheet, 0);
-        ui->has_icon = true;
+    /* The sprite atlas is cosmetic: without it the shapes are drawn plain and the header has no logo (logged once). Tex3ds packs
+     * the sprites without padding and every one is drawn at scale 1 on whole pixels, so the filter is nearest: the same pixels,
+     * and no bleed between neighbours. */
+    ui->atlas = C2D_SpriteSheetLoadFromMem(ui_t3x, ui_t3x_size);
+    if (ui->atlas != NULL && C2D_SpriteSheetCount(ui->atlas) < ATLAS_SPRITES) {
+        C2D_SpriteSheetFree(ui->atlas);
+        ui->atlas = NULL;
     }
+    if (ui->atlas != NULL)
+        C3D_TexSetFilter(C2D_SpriteSheetGetImage(ui->atlas, 0).tex, GPU_NEAREST, GPU_NEAREST);
+    else
+        fs_log("UI sprite atlas could not be loaded: shapes are drawn plain");
+    g_ui = ui;
     hidSetRepeatParameters(15, 3);
     return ui;
 }
@@ -1185,8 +1326,10 @@ void fs_ui_exit(fs_ui *ui)
     /* The last frame may still be drawing with the sprite sheets and the font sheets. */
     gpu_idle();
     fs_ui_icons_free(ui);
-    if (ui->sheet != NULL)
-        C2D_SpriteSheetFree(ui->sheet);
+    if (ui->atlas != NULL)
+        C2D_SpriteSheetFree(ui->atlas);
+    if (g_ui == ui)
+        g_ui = NULL;
     free_fonts(ui);
     if (ui->buf != NULL)
         C2D_TextBufDelete(ui->buf);

@@ -144,3 +144,17 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Sheet 0's sub-image 0 is the 400x214 top-screen background, not an icon; every other sub-image of both sheets is 48x48. So a sub-image side is limited to the texture's own side, not to 64, and `full.json`'s `icon_index` starts at 1. *(measured: sub-image tables of both sheets, 2026-12-10)*
 - Where they live: the info file lists `sheetURL` (two sheets) and a `revision`; FirmSync keeps `sdmc:/3ds/firmsync/udb/universal-db-<n>.t3x` and `sdmc:/3ds/firmsync/udb/sheets.json` (revision, size and SHA-256 per sheet), all through `fs_safe_write`, which keeps the previous file as `<path>.bak` (`src/fsutil.c`), so an update leaves the old sheet and old `sheets.json` as `.bak` (sheets 1,303,189 + 167,429 bytes, so about 3 MB with the `.bak`; *measured: files in the emulator run, 2026-12-11*). Under `dry_run` the sheets are downloaded on every search and never saved (`src/app.c`, `fs_app_udb_sheets`). The sheets are downloaded only when the revision differs or a sheet is missing or invalid; `sheets.json` is written last, only when every sheet is ready. *(design: `docs/superpowers/specs/2026-12-10-udb-icons-design.md`; code: `fs_app_udb_sheets` in `src/app.c`)*
 - libctru v2.7.1 `libctru/source/util/decompress/decompress.c`: writes are capped at the output size and reads stop at the input's end, but an LZ11 back-reference's distance is only asserted (`iov_sub`, :257-274), so `fs_t3x_check` walks the whole stream first (see `docs/FINDINGS.md`). *(source: libctru v2.7.1, read 2026-12-10)*
+
+## UI sprite atlas (2026-12-11)
+
+- `gfx/ui.t3s` (made by `tools/gen-ui-sprites.py`) builds to `build/ui.h` + `ui_t3x`, embedded like the old icon and loaded by
+  `fs_ui_init` (`src/ui.c`). tex3ds sprite indices (`ui.h`, alphabetical, not the order of the .t3s): `ui_disc_r10_idx` 0,
+  `ui_disc_r12_idx` 1, `ui_disc_r13_idx` 2, `ui_disc_r1_5_idx` 3, `ui_disc_r3_idx` 4, `ui_disc_r4_idx` 5, `ui_disc_r6_idx` 6,
+  `ui_disc_r7_idx` 7, `ui_disc_r8_idx` 8, `ui_disc_r9_idx` 9, `ui_dot_idx` 10, `ui_logo_idx` 11, `ui_mark_ok_idx` 12,
+  `ui_mark_warn_idx` 13, `ui_ring_r8_w2_idx` 14. `src/ui_sprites.inc` maps radius (half pixels) to the disc index; use the names.
+- Discs, marks, ring and dot are white on transparent and tinted at draw time: `C2D_PlainImageTint(&tint, color, 1.0f)` (blend 1) =
+  the tint's colour with the texture's alpha. The logo is full colour: drawn with a NULL tint. *(code: `sprite()` in `src/ui.c`)*
+- The atlas is packed by tex3ds **without padding** and its texture is set to `GPU_NEAREST` (`C3D_TexSetFilter` in `fs_ui_init`):
+  every sprite is drawn at scale 1 on a whole pixel, so nearest gives the same pixels and nothing bleeds in from the neighbour.
+  The ring is drawn as four 8 px quarter sub-textures (`Tex3DS_SubTexture` copy with half the u/v range) plus four edge rects.
+- No atlas at run time = the old geometric shapes, logged once ("UI sprite atlas could not be loaded").

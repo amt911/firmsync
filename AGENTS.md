@@ -242,7 +242,7 @@ firmsync/
 │   │                       #   apps (installed-version status of extra apps; apps.ini lives in config), source (GitHub/Codeberg/GitLab/Universal-DB forms and URL rules),
 │   │                       #   ui_font (bundled-font sizes, fit, "…" cut)
 │   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
-├── gfx/                    # *.t3s textures converted by tex3ds (icon.t3s -> header icon)
+├── gfx/                    # *.t3s textures converted by tex3ds (ui.t3s -> the UI sprite atlas)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
 ├── tools/                  # dkp.sh + dkp-setup.sh (container build), setup-cia-tools.sh, mutation.sh,
 │                           #   firmcheck.c, gen-resources.py, requirements-dev.txt

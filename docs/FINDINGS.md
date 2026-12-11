@@ -367,3 +367,12 @@ first and creates the database only when AM says it is not available; never with
   `tools/check-fonts.py` (run by the font rules of the Makefile, self-test in `make test`) reads each baked BCFNT and fails the build
   when the alternate glyph is not `?`, when a code point of the list below U+0180 is not baked, or when U+3042 is.
 - Lesson: "index == alternate" means "missing" only if the alternate glyph is not a character you also draw.
+
+## citro2d object count of the busiest screen (ui-polish, 2026-12-11)
+
+- `C2D_DefaultMaxObjects` is 4096 (`C2D_DEFAULT_MAX_OBJECTS`); the budget for `src/ui.c` is half, 2048. One object per
+  `C2D_DrawRectSolid`, per sprite/image and per glyph; `rrect` = 3 rects + 4 corner discs = 7, `rrect_outline` = 14, `ring` = 8.
+- Counted by reading the code path of the Apps page with 5 rows (selected row, scrollbar not needed), longest strings assumed
+  (not measured on the device; no counter was built in): top screen about 600 (header 36, five rows of about 90, selection ring 8,
+  footer about 50), bottom screen about 350 (bar and language chip 40, tabs 52, four action buttons 4 x 46, hint and message text).
+  Total about 950, with maximum-length strings under 1100: under the 2048 budget with margin.
