@@ -59,3 +59,7 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 10. **`v0.5.2`: the CIA title version.** Every CIA up to v0.5.1 kept only the micro number (makerom 0.19.0 bug, `docs/FINDINGS.md`),
    so the self-update from the v0.3.4 CIA was refused as a downgrade. Patched makerom, and `make cia` checks the version.
    Console step: `docs/TESTING.md` § Autoactualización, step 8.
+11. **`v0.6.0`: navigate while busy, FirmSync's own check at launch** (user, 2026-12-11, "me vale"). Design
+   `docs/superpowers/specs/2026-12-11-busy-nav-self-launch-design.md`: the progress callbacks move the page and the Apps
+   selection (`fs_ui_pick_busy`, no threads); FirmSync's release is asked once at start-up and offered at once, no longer by A.
+   Console steps: `docs/TESTING.md` § Moverse mientras trabaja and § Autoactualización.

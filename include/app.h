@@ -294,9 +294,12 @@ void fs_app_cia_discard(fs_app *app, int i); /* drops the downloaded CIA */
  * off. A bad repository, or a .3dsx whose own path may not be replaced, turns it off too (app->self.off says why; the
  * log too). Decided by fs_self_plan_make. */
 void fs_app_self_init(fs_app *app, const char *repo, const char *version, bool have_title, uint64_t title_id);
-/* One request (GET /releases/latest) for FirmSync's repository, decided by fs_self_decide. fs_app_check calls it with the
- * other checks; it never runs at start-up. */
+/* One request (GET /releases/latest) for FirmSync's repository, decided by fs_self_decide. Only
+ * fs_app_self_check_at_launch calls it: the A check no longer asks about FirmSync (spec 2026-12-11-busy-nav-self-launch). */
 void fs_app_self_check(fs_app *app);
+/* Start-up: fs_app_self_check with the network hook (check_net/check_ctx, B cancels) set by the caller. B counts as
+ * "not asked" (no error); a failed request puts its line on the status line. Skipped when the network did not start. */
+void fs_app_self_check_at_launch(fs_app *app);
 /* A newer, usable release is known and the update can run here. */
 bool fs_app_self_available(const fs_app *app);
 /* The file the update would replace: the running .3dsx's path, or NULL for the CIA (HOME Menu). */

@@ -58,6 +58,32 @@ static void test_confirm_buttons_clear_of_actions(void)
     CHECK_EQ_INT(fs_ui_hit_action(no.x + no.w / 2, no.y + no.h / 2), -1);
 }
 
+/* While an operation runs only the page and the Apps selection move: nothing else starts, nothing exits. */
+static void test_pick_while_busy(void)
+{
+    CHECK_EQ_INT(fs_ui_pick_busy(FS_UI_KEY_DLEFT, false, 0, 0), FS_UI_ACT_PAGE_FIRMWARE);
+    CHECK_EQ_INT(fs_ui_pick_busy(FS_UI_KEY_DRIGHT, false, 0, 0), FS_UI_ACT_PAGE_APPS);
+    CHECK_EQ_INT(fs_ui_pick_busy(FS_UI_KEY_DUP, false, 0, 0), FS_UI_ACT_SELECT_UP);
+    CHECK_EQ_INT(fs_ui_pick_busy(FS_UI_KEY_DDOWN, false, 0, 0), FS_UI_ACT_SELECT_DOWN);
+    fs_ui_rect t0 = fs_ui_tab_rect(0), t1 = fs_ui_tab_rect(1);
+    CHECK_EQ_INT(fs_ui_pick_busy(0, true, t0.x + t0.w / 2, t0.y + t0.h / 2), FS_UI_ACT_PAGE_FIRMWARE);
+    CHECK_EQ_INT(fs_ui_pick_busy(0, true, t1.x + t1.w / 2, t1.y + t1.h / 2), FS_UI_ACT_PAGE_APPS);
+    CHECK_EQ_INT(fs_ui_pick_busy(0, false, t1.x + t1.w / 2, t1.y + t1.h / 2), FS_UI_ACT_NONE); /* no touch: the point is stale */
+    /* Never while busy: exit, the log, the language, A/X/Y/L, B (the caller's cancel), and any touch outside the tabs. */
+    const uint32_t never[] = {FS_UI_KEY_START, FS_UI_KEY_SELECT, FS_UI_KEY_R, FS_UI_KEY_A, FS_UI_KEY_X,
+                              FS_UI_KEY_Y,     FS_UI_KEY_L,      FS_UI_KEY_B, 0};
+    for (size_t i = 0; i < sizeof(never) / sizeof(never[0]); i++)
+        CHECK_EQ_INT(fs_ui_pick_busy(never[i], false, 0, 0), FS_UI_ACT_NONE);
+    fs_ui_rect c = fs_ui_lang_chip_rect();
+    CHECK_EQ_INT(fs_ui_pick_busy(0, true, c.x + c.w / 2, c.y + c.h / 2), FS_UI_ACT_NONE);
+    for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
+        fs_ui_rect r = fs_ui_action_rect(i);
+        CHECK_EQ_INT(fs_ui_pick_busy(0, true, r.x + r.w / 2, r.y + r.h / 2), FS_UI_ACT_NONE);
+    }
+    /* START with a page key: the page moves, the exit is never returned. */
+    CHECK_EQ_INT(fs_ui_pick_busy(FS_UI_KEY_START | FS_UI_KEY_DRIGHT, false, 0, 0), FS_UI_ACT_PAGE_APPS);
+}
+
 static void test_chip(void)
 {
     fs_ui_rect c = fs_ui_lang_chip_rect();
@@ -621,6 +647,7 @@ int main(void)
     test_pick_disabled_never_returned();
     test_pick_touch();
     test_pick_busy();
+    test_pick_while_busy();
     test_confirm_default_is_no();
     test_confirm_b_works_immediately();
     test_confirm_a_after_guard();

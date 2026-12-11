@@ -790,8 +790,8 @@ static void check_all(fs_app *app)
     for (size_t i = 0; i < app->cfg.napps; i++) {
         apps_enabled += app->cfg.apps[i].enabled;
     }
-    const int total = fs_check_total(comps_enabled, apps_enabled, app->self.repo_ok);
-    int done = 0; /* announced steps finished so far; not guaranteed to reach total at the end (self-check), the UI must not rely on it */
+    const int total = fs_check_total(comps_enabled, apps_enabled, false); /* FirmSync itself is checked at start-up, not here */
+    int done = 0; /* announced steps finished so far */
     app->check_cancelled = false;
     free_udb(app);
     for (int i = 0; i < 2; i++) {
@@ -845,11 +845,6 @@ static void check_all(fs_app *app)
         }
         app->cia_heads_dirty = false;
     }
-    app->self.attempted = false;
-    app->self.checked = false;
-    if (!app->check_cancelled && !limited[FS_SRC_GITHUB] && (!app->self.repo_ok || check_step_ok(app, done, total, "FirmSync"))) {
-        fs_app_self_check(app); /* FirmSync's own release: the same press, one more request */
-    }
     if (app->check_cancelled) {
         cancel_reset(app, done);
         char summary[200];
@@ -873,32 +868,17 @@ static void check_all(fs_app *app)
         updates += rt->checked && (rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
         errors += rt->failed && !rt->blocked && !rt->needs_pick; /* waiting for a choice is not an error */
     }
-    if (app->self.checked) {
-        answered = true;
-        updates += fs_app_self_available(app);
-    }
-    char self_line[300];
-    const fs_self_line_kind self_kind = fs_self_status_line(app->self.attempted, app->self.checked, app->self.error, app->self.enabled, app->self.off, &app->self.check,
-                                                            app->lang, self_line, sizeof(self_line));
-    const bool self_failed = app->self.attempted && !app->self.checked; /* a failed check is an error like any other */
-    errors += self_failed;
     if (answered) {
         app->last_check = time(NULL);
     }
     if (errors > 0) {
-        if (self_failed && errors == 1) { /* only FirmSync's own check failed: name it */
-            say(app, true, "%s", self_line);
-        } else {
-            say(app, true, "%s", FS_TR(app->lang, "Could not check everything: see the log.", "No se pudo comprobar todo: mira el registro."));
-        }
+        say(app, true, "%s", FS_TR(app->lang, "Could not check everything: see the log.", "No se pudo comprobar todo: mira el registro."));
     } else if (updates > 0) {
         if (updates == 1) {
             say(app, false, "%s", FS_TR(app->lang, "1 update available.", "Hay 1 actualización disponible."));
         } else {
             say(app, false, FS_TR(app->lang, "%d updates available.", "Hay %d actualizaciones disponibles."), updates);
         }
-    } else if (self_kind != FS_SELF_LINE_NONE) {
-        say(app, self_kind == FS_SELF_LINE_ERROR, "%s", self_line);
     } else {
         say(app, false, "%s", FS_TR(app->lang, "Everything is up to date.", "Todo está al día."));
     }

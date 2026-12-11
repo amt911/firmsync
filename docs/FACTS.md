@@ -181,3 +181,11 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - A write goes through `fs_safe_write`, so the replaced file stays as `<file>.bak` next to it: beside the SD file for an apply, beside
   `extras/<app>/<file>` for a save. Deleting a file on one side is not a change: the other copy restores it.
 - The three-answer question's buttons are 90 px wide (`fs_ui_choice_button_rect`); label fit: see `docs/FINDINGS.md`.
+
+## Busy navigation and the launch self-check (2026-12-11)
+
+- While an operation runs, `busy_nav` (`src/main.c`) is the only input path: `on_ui_progress`, `on_check_step` (through
+  `check_wants_cancel`) and `on_check_net` scan once per call and apply `fs_ui_pick_busy` (pages, Apps selection). Redraws:
+  100 ms, 33 ms for 300 ms after a move. Writes without a progress callback (Luma/GM9 files, keep sync) still freeze the screen.
+- `fs_app_self_check` runs only from `fs_app_self_check_at_launch` (`ui_self_launch`, after `show_long_error`); `fs_app_check`
+  passes `self_counted = false` to `fs_check_total` and its summary no longer mentions FirmSync.

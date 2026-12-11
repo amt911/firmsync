@@ -164,6 +164,28 @@ void fs_app_self_check(fs_app *app)
     }
 }
 
+void fs_app_self_check_at_launch(fs_app *app)
+{
+    if (!app->net_ready || !app->self.repo_ok) {
+        return;
+    }
+    app->check_cancelled = false;
+    app->check_active = true; /* the hook fields are read only while this runs; one exit point */
+    fs_app_self_check(app);
+    app->check_active = false;
+    if (app->check_cancelled) { /* B: as if never asked, no error */
+        app->self.attempted = false;
+        app->check_cancelled = false;
+        return;
+    }
+    char line[300];
+    fs_self_line_kind kind = fs_self_status_line(app->self.attempted, app->self.checked, app->self.error, app->self.enabled, app->self.off, &app->self.check,
+                                                 app->lang, line, sizeof(line));
+    if (kind != FS_SELF_LINE_NONE) {
+        fs_app_notice(app, kind == FS_SELF_LINE_ERROR, line);
+    }
+}
+
 typedef struct {
     fs_chunk_writer *w;
     fs_sha256_ctx sha;

@@ -403,8 +403,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Crisp text** (user, 2026-12-10: "El texto se ve algo borroso"; took the agent's recommendation): Noto Sans
     bitmap fonts at exact px, system font only as fallback (`docs/superpowers/specs/2026-12-10-crisp-text-design.md`).
   - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels, no threads.
-  - 2026-12-11: kept settings (option A: `keep`, both ways, asks per app), UI polish (atlas, motion by `osGetTime()`):
-    docs/superpowers/specs/2026-12-11-{keep-settings,ui-polish}-design.md
+  - 2026-12-11: kept settings (`keep`, both ways, asks per app), UI polish, busy navigation, self-check:
+    docs/superpowers/specs/2026-12-11-{keep-settings,ui-polish,busy-nav-self-launch}-design.md
 
 ## Git & GitHub
 
