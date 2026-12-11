@@ -1007,10 +1007,10 @@ static void draw_bottom_choice(fs_ui *ui, int lang, const char *title, const cha
     for (int i = 0; i < 3; i++) {
         fs_ui_rect r = fs_ui_choice_button_rect(i);
         if (i < 2) { /* until armed these two are dimmed: they do not react yet */
-            rrect((float)r.x, (float)r.y, (float)r.w, (float)r.h, 10, armed ? C_OK : C_CARD_LINE);
+            rrect(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 10, armed ? C_OK : C_CARD_LINE);
             draw_two_row_label(ui, fs_ui_text(lang, labels[i]), r, armed ? C_ON_OK : C_MUTED);
         } else {
-            rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 10, C_DISABLED, C_CARD_LINE, 2);
+            rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 10, C_DISABLED, C_CARD_LINE, 2);
             draw_two_row_label(ui, fs_ui_text(lang, labels[i]), r, C_TEXT);
         }
     }
