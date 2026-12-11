@@ -1177,7 +1177,7 @@ bool fs_keep_apply(const fs_config_t *cfg, const fs_state_t *st, size_t app, con
         bool ok = fs_safe_write(&req, werr, sizeof(werr));
         free(data);
         if (!ok) {
-            snprintf(err, errlen, "Kept settings: %s: %s", dst, werr);
+            snprintf(err, errlen, FS_TR(lang, "Kept settings: %s: %s", "Ajustes guardados: %s: %s"), dst, werr);
             res->failed++;
             return false;
         }
