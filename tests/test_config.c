@@ -910,6 +910,59 @@ static void test_self_destination(void)
     free(c);
 }
 
+/* keep (docs/superpowers/specs/2026-12-11-keep-settings-design.md): paths of an app's settings, checked when apps.ini loads */
+static void test_keep_parsed(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse_apps("[A]\nrepo = a/b\nkeep = 3ds/Cloudpoint/user.key , red-viper/configs/\n", &cfg, &err));
+    CHECK_EQ_INT((int)cfg.apps[0].nkeep, 2);
+    CHECK_EQ_STR(cfg.apps[0].keep[0], "3ds/Cloudpoint/user.key");
+    CHECK_EQ_STR(cfg.apps[0].keep[1], "red-viper/configs/");
+    /* every format takes it */
+    CHECK(parse_apps("[A]\nrepo = a/b\nformat = cia\nkeep = x/y\n[B]\nrepo = c/d\nformat = zip\nkeep = z/w\n", &cfg, &err));
+    CHECK_EQ_INT((int)cfg.apps[1].nkeep, 1);
+    /* eight is the limit */
+    CHECK(parse_apps("[A]\nrepo = a/b\nkeep = a1,a2,a3,a4,a5,a6,a7,a8\n", &cfg, &err));
+    CHECK_EQ_INT((int)cfg.apps[0].nkeep, 8);
+}
+
+static void test_keep_errors(void)
+{
+    expect_apps_error("[A]\nrepo = a/b\nkeep =\n", 3, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = a,,b\n", 3, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = a,\n", 3, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = /3ds/a\n", 3, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = sdmc:/3ds/a\n", 3, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = a/../b\n", 3, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = PROGRA~1/x\n", 3, "short name");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = boot.firm\n", 0, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = 3ds/firmsync/x\n", 0, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = luma/config.ini\n", 0, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = luma/payloads/\n", 0, "[A] keep"); /* a folder holding only forbidden files */
+    expect_apps_error("[A]\nrepo = a/b\nkeep = a, a\n", 0, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = a, A\n", 0, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = d/, d/x\n", 0, "[A] keep"); /* inside the same section's folder */
+    expect_apps_error("[A]\nrepo = a/b\nkeep = a1,a2,a3,a4,a5,a6,a7,a8,a9\n", 3, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = 3ds/A/x\n[B]\nrepo = c/d\nkeep = 3DS/a/X\n", 0, "[B] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = red-viper/configs/\n[B]\nrepo = c/d\nkeep = red-viper/configs/g.ini\n", 0, "[B] keep");
+    expect_apps_error("[A]\nrepo = a/b\nkeep = red-viper/configs/g.ini\n[B]\nrepo = c/d\nkeep = red-viper/configs/\n", 0, "[A] keep");
+    expect_apps_error("[A]\nrepo = a/b\npath = sdmc:/3ds/x.3dsx\nkeep = 3ds/x.3dsx\n", 0, "[A] keep");
+    /* another section's install path, and an app path inside a kept folder */
+    expect_apps_error("[A]\nrepo = a/b\npath = sdmc:/3ds/x.3dsx\n[B]\nrepo = c/d\nkeep = 3ds/x.3dsx\n", 0, "[B] keep");
+    expect_apps_error("[A]\nrepo = a/b\npath = sdmc:/3ds/x/x.3dsx\n[B]\nrepo = c/d\nkeep = 3ds/x/\n", 0, "[B] keep");
+}
+
+static void test_keep_absent(void)
+{
+    static fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse_apps("[A]\nrepo = a/b\n", &cfg, &err));
+    CHECK_EQ_INT((int)cfg.apps[0].nkeep, 0);
+    /* two sections, different folders */
+    CHECK(parse_apps("[A]\nrepo = a/b\nkeep = a/\n[B]\nrepo = c/d\nkeep = b/\n", &cfg, &err));
+}
+
 int main(void)
 {
     test_defaults();
@@ -937,5 +990,8 @@ int main(void)
     test_apps_example();
     test_rewriter_bom_eol_sections();
     test_self_destination();
+    test_keep_parsed();
+    test_keep_errors();
+    test_keep_absent();
     return CHECK_DONE();
 }
