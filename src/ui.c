@@ -86,6 +86,16 @@ struct fs_ui {
     fs_tween tab_x;     /* x of the green tab highlight */
     fs_tween sel_y;     /* Apps list: 38 * selected row, in px */
     fs_tween scroll_y;  /* Apps list: 38 * first row shown, in px */
+    struct fs_pill_slot {  /* the status pills of card 0, card 1 and the footer: what each shows while its status changes */
+        bool seen;         /* has had a pill before: the first one just appears */
+        fs_ui_status status;
+        u32 from_bg;       /* the pill's colour when the status last changed */
+        u32 shown_bg;      /* what was drawn last */
+        uint64_t since_ms; /* ... and when */
+        fs_tween w;        /* pill width */
+    } pills[3];
+    float shown_permille;  /* progress bar fill, follows the model's value */
+    uint64_t progress_ms;  /* when it was last advanced */
 };
 
 /* The last frame may still be drawing with textures about to be freed: C3D_FrameBegin waits until the GPU has finished the
@@ -626,20 +636,58 @@ static void status_colors(fs_ui_status s, u32 *bg, u32 *fg)
     }
 }
 
-static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
+/* What a pill shows now. A changed status cross-fades the colour and tweens the width over FS_ANIM_PILL_MS; the text is drawn in
+ * the colour fading from the pill's own, in at most the current inner width, so it never leaves the pill. CHECKING breathes. */
+typedef struct {
+    float w;     /* pill width */
+    u32 bg, fg;  /* fill, text */
+    float inner; /* text's max width */
+} pill_look;
+
+static pill_look pill_update(struct fs_pill_slot *s, fs_ui_status status, float tw, uint64_t now)
 {
-    u32 pbg, pfg;
+    u32 bg, fg;
+    status_colors(status, &bg, &fg);
+    if (status == FS_UI_CHECKING)
+        bg = fs_anim_mix(bg, COL(0, 0, 0), 0.15f * (1.0f - fs_anim_pulse(now)));
+    if (!s->seen) { /* the first pill just appears */
+        s->seen = true;
+        s->status = status;
+        s->shown_bg = s->from_bg = bg;
+        s->since_ms = now - FS_ANIM_PILL_MS;
+        fs_tween_jump(&s->w, tw + 14);
+    } else if (s->status != status) { /* fade from what is on screen */
+        s->status = status;
+        s->from_bg = s->shown_bg;
+        s->since_ms = now;
+    }
+    fs_tween_to(&s->w, tw + 14, now, FS_ANIM_PILL_MS);
+    float t = now - s->since_ms >= FS_ANIM_PILL_MS ? 1.0f : fs_anim_ease_out((float)(now - s->since_ms) / (float)FS_ANIM_PILL_MS);
+    pill_look p;
+    p.bg = t >= 1.0f ? bg : fs_anim_mix(s->from_bg, bg, t);
+    p.fg = t >= 1.0f ? fg : fs_anim_mix(p.bg, fg, t);
+    s->shown_bg = p.bg;
+    bool rest = fs_tween_done(&s->w, now);
+    p.w = rest ? tw + 14 : fs_tween_value(&s->w, now);
+    p.inner = rest ? tw : p.w - 14;
+    return p;
+}
+
+static void draw_card(fs_ui *ui, const fs_ui_card *c, float y, int slot)
+{
     float pillw = 0;
     rrect_outline(ui, 8, y, 384, 88, 10, C_CARD, C_CARD_LINE, 1);
 
     if (c->status_text[0] != '\0') {
-        status_colors(c->status, &pbg, &pfg);
         float tw = text_width(ui, c->status_text, 9, true);
         if (tw > 200)
             tw = 200;
-        pillw = tw + 14;
-        rrect(ui, 382 - pillw, y + 8, pillw, 16, 8, pbg);
-        text(ui, c->status_text, 382 - 7, y + 16, 9, pfg, ALIGN_RIGHT, true, tw);
+        pill_look p = pill_update(&ui->pills[slot], c->status, tw, (uint64_t)osGetTime());
+        pillw = p.w;
+        rrect(ui, 382 - pillw, y + 8, pillw, 16, 8, p.bg);
+        text(ui, c->status_text, 382 - 7, y + 16, 9, p.fg, ALIGN_RIGHT, true, p.inner);
+    } else {
+        ui->pills[slot].seen = false;
     }
     /* the title never runs under the pill */
     text(ui, c->title, 20, y + 16, 14, C_TEXT, ALIGN_LEFT, true, 360 - (pillw > 0 ? pillw + 8 : 0));
@@ -659,17 +707,17 @@ static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
 static void draw_footer(fs_ui *ui, const fs_ui_model *m)
 {
     if (m->self_pill[0] == '\0') {
+        ui->pills[2].seen = false;
         text(ui, m->footer, 200, 231, 9, C_MUTED, ALIGN_CENTER, false, 384);
         return;
     }
-    u32 pbg, pfg;
-    status_colors(m->self_status, &pbg, &pfg);
     float tw = text_width(ui, m->self_pill, 9, true);
     if (tw > 230)
         tw = 230;
-    rrect(ui, 8, 223, tw + 14, 16, 8, pbg);
-    text(ui, m->self_pill, 15, 231, 9, pfg, ALIGN_LEFT, true, tw);
-    text(ui, m->footer, 392, 231, 9, C_MUTED, ALIGN_RIGHT, false, 384 - (tw + 14) - 8);
+    pill_look p = pill_update(&ui->pills[2], m->self_status, tw, (uint64_t)osGetTime());
+    rrect(ui, 8, 223, p.w, 16, 8, p.bg);
+    text(ui, m->self_pill, 15, 231, 9, p.fg, ALIGN_LEFT, true, p.inner);
+    text(ui, m->footer, 392, 231, 9, C_MUTED, ALIGN_RIGHT, false, 384 - p.w - 8);
 }
 
 static void draw_top_main(fs_ui *ui, const fs_ui_model *m, float dx)
@@ -678,7 +726,7 @@ static void draw_top_main(fs_ui *ui, const fs_ui_model *m, float dx)
         float p = startup_p(ui, i + 1);
         float y = i == 0 ? 36 : 132;
         shift(dx, fs_shape_snap((float)FS_ANIM_STARTUP_RISE_PX * (1.0f - p)));
-        draw_card(ui, &m->cards[i], y);
+        draw_card(ui, &m->cards[i], y, i);
         fade(8, y, 384, 88, C_BG, 1.0f - p);
     }
     shift(dx, 0);
@@ -816,13 +864,19 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
                 dot(ui, 300.0f + 7.0f * sinf(a), 11.0f - 7.0f * cosf(a), d == lit ? C_OK : C_CARD_LINE);
             }
         }
-        int pm = m->progress_permille > 1000 ? 1000 : m->progress_permille;
+        uint64_t now = (uint64_t)osGetTime();
+        uint32_t dt = ui->progress_ms == 0 || now < ui->progress_ms ? 0 : (uint32_t)(now - ui->progress_ms);
+        ui->shown_permille = fs_anim_follow(ui->shown_permille, (float)m->progress_permille, dt);
+        ui->progress_ms = now;
+        float pm = ui->shown_permille;
         rrect(ui, 12, 22, 296, 6, 3, C_CARD_LINE);
-        if (pm > 0) {
-            float fw = 296.0f * (float)pm / 1000.0f;
+        if (pm > 0.0f) {
+            float fw = 296.0f * pm / 1000.0f;
             rrect(ui, 12, 22, fw < 6.0f ? 6.0f : fw, 6, 3, C_OK);
         }
     } else {
+        ui->shown_permille = 0.0f; /* the next operation starts from empty */
+        ui->progress_ms = 0;
         float hx = fs_shape_snap(fs_tween_value(&ui->tab_x, (uint64_t)osGetTime()));
         fs_ui_rect r0 = fs_ui_tab_rect(0);
         float cover[2]; /* how much of each tab the green highlight is under, 0..1 */

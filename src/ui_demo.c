@@ -231,6 +231,8 @@ static const struct {
     /* 3 single steps down, 300 ms apart, rest after */
     AP_DOWN(14000), AP_DOWN(14300), AP_DOWN(14600),
     {17500, FS_UI_ACT_PAGE_FIRMWARE, "page firmware"}, /* back, then rest */
+    {20000, FS_UI_ACT_NONE, "card 0 checking"},        /* demo only: card 0's pill pulses for 2.5 s ... */
+    {22500, FS_UI_ACT_NONE, "card 0 update"},          /* ... then cross-fades to a wider "update available" */
 };
 #define AUTOPLAY_N ((int)(sizeof(AUTOPLAY) / sizeof(AUTOPLAY[0])))
 
@@ -243,6 +245,39 @@ static fs_ui_action autoplay_next(uint64_t elapsed, int *next)
     return AUTOPLAY[(*next)++].act;
 }
 #endif
+
+#ifdef FIRMSYNC_UI_DEMO_AUTOPLAY
+/* Demo-only: card 0 changes its own status, to show the pill motion. */
+static void demo_card0(fs_ui_model *m, fs_ui_status st)
+{
+    fs_ui_card *c = &m->cards[0];
+    c->status = st;
+    const char *en = st == FS_UI_CHECKING ? "Checking" : "Update available";
+    const char *es = st == FS_UI_CHECKING ? "Comprobando" : "Actualización disponible";
+    snprintf(c->status_text, sizeof(c->status_text), "%s", tr(m->lang, en, es));
+}
+
+#if FIRMSYNC_UI_DEMO_SCREEN == 3
+/* Demo-only, screen 3: from 4 s after the start +150 permille every 400 ms up to 1000, then once more from 0 (a new operation: the bar jumps back). */
+static void demo_progress(fs_ui_model *m)
+{
+    static uint64_t last = 0;
+    static int restarts = 0;
+    uint64_t now = osGetTime();
+    if (last == 0)
+        last = now + 4000; /* a pause first, so a recording can start at 285 */
+    if (now < last + 400)
+        return;
+    last = now;
+    if (m->progress_permille < 1000)
+        m->progress_permille = m->progress_permille + 150 > 1000 ? 1000 : m->progress_permille + 150;
+    else if (restarts == 0) {
+        restarts = 1;
+        m->progress_permille = 0;
+    }
+}
+#endif
+#endif /* AUTOPLAY */
 
 static void console_fallback(const char *why)
 {
@@ -307,8 +342,15 @@ int main(void)
 #ifdef FIRMSYNC_UI_DEMO_AUTOPLAY
         if (ap_start == 0)
             ap_start = osGetTime();
-        if (act == FS_UI_ACT_NONE)
+        if (act == FS_UI_ACT_NONE) {
+            int idx = ap_next;
             act = autoplay_next(osGetTime() - ap_start, &ap_next);
+            if (ap_next != idx && act == FS_UI_ACT_NONE) /* a model change of the demo itself */
+                demo_card0(&m, idx == AUTOPLAY_N - 2 ? FS_UI_CHECKING : FS_UI_UPDATE_AVAILABLE);
+        }
+#endif
+#if FIRMSYNC_UI_DEMO_SCREEN == 3 && defined(FIRMSYNC_UI_DEMO_AUTOPLAY)
+        demo_progress(&m); /* steps the bar so the follow shows */
 #endif
         switch (act) {
         case FS_UI_ACT_PAGE_FIRMWARE:
