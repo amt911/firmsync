@@ -9,6 +9,8 @@
 #include <stdint.h>
 
 #include "core/config.h" /* FS_KEEP_MAX_PATHS, fs_app_entry_t.keep */
+#include "core/extras.h"
+#include "core/i18n.h"
 #include "core/state.h"
 
 typedef enum {
@@ -37,5 +39,48 @@ bool fs_keep_extras_target_ok(const fs_config_t *cfg, size_t app, const char *ta
 
 /* Drops the records of st->kept that no app of `cfg` (enabled or not) keeps any more; returns how many. */
 size_t fs_keep_prune_records(fs_state_t *st, const fs_config_t *cfg);
+
+/* One kept file, as the two listings see it. `rel` is the SD spelling when the file is on the SD, else the extras one. */
+typedef struct {
+    char rel[FS_EXTRAS_REL_MAX];
+    fs_keep_action action;
+    bool s_exists, e_exists;
+    uint64_t s_size, e_size;
+    uint8_t s_sha[FS_SHA256_SIZE], e_sha[FS_SHA256_SIZE];
+} fs_keep_item;
+
+typedef struct {
+    fs_keep_item items[FS_EXTRAS_MAX_FILES]; /* sorted by rel */
+    size_t n;
+    unsigned saves, applies, conflicts, same;
+    char error[120];  /* why the plan was refused, one line for the screen (empty when fine) */
+    char detail[360]; /* the same with the reason, for the log */
+} fs_keep_plan;
+
+typedef enum {
+    FS_KEEP_PLAN_OK = 0,
+    FS_KEEP_PLAN_TOO_MANY,
+    FS_KEEP_PLAN_TOO_BIG,
+    FS_KEEP_PLAN_TOO_DEEP,
+    FS_KEEP_PLAN_BAD_PATH,
+    FS_KEEP_PLAN_FORBIDDEN,
+    FS_KEEP_PLAN_ODD_ENTRY,
+    FS_KEEP_PLAN_RECORDS_FULL,
+} fs_keep_plan_result;
+
+/* The plan for app `app` of `cfg`. `extras` is the unfiltered listing of extras/<section>/ and `sd` the SD files under the
+ * app's kept paths (rel = path below the SD root). The extras limits (64 files, 4 MiB each, 16 MiB, 8 levels, no odd entry)
+ * apply to both listings and to the folder as it would be after the plan; every item's sdmc:/<rel> passes
+ * fs_extras_dest_check; the records in use plus the new ones fit FS_STATE_MAX_KEPT. Items: the covered files of both
+ * listings paired without case, sorted by rel; .tmp/.bak/.bak.old of kept files are neither items nor counted after the plan.
+ * On any refusal: n and the counts are 0, error/detail say why in `lang`. */
+fs_keep_plan_result fs_keep_plan_build(const fs_config_t *cfg, const fs_state_t *st, size_t app, const fs_extras_scan *extras,
+                                       const fs_extras_scan *sd, fs_lang lang, fs_keep_plan *plan);
+
+/* Removes from `scan` the kept files and the .tmp/.bak/.bak.old of each (order kept); returns how many. */
+size_t fs_keep_filter_scan(const fs_app_entry_t *a, fs_extras_scan *scan);
+
+/* A zip app's plan leaves `rel` alone: it is kept and S or E exists. */
+bool fs_keep_zip_skips(const fs_app_entry_t *a, const char *rel, bool s_exists, bool e_exists);
 
 #endif
