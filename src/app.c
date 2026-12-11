@@ -11,6 +11,7 @@
 #include "core/appslist.h"
 #include "core/check_progress.h"
 #include "core/content.h"
+#include "core/hash.h"
 #include "core/extras.h"
 #include "core/marker.h"
 #include "core/ui_view_gm9.h"
@@ -2858,6 +2859,161 @@ const fs_udb_t *fs_app_udb_open(fs_app *app, fs_net_progress progress, void *ctx
 void fs_app_udb_close(fs_app *app)
 {
     free_udb(app);
+}
+
+#define UDB_ICON_DIR "sdmc:/3ds/firmsync/udb/"
+#define UDB_ICON_RECORD UDB_ICON_DIR "sheets.json"
+#define UDB_ICON_INFO_URL "https://db.universal-team.net/unistore/universal-db-info.json"
+#define UDB_ICON_BASE_URL "https://db.universal-team.net/unistore/"
+#define UDB_INFO_MAX (64u * 1024u)
+
+void fs_udb_sheets_free(fs_udb_sheet *s, int n)
+{
+    for (int i = 0; i < n; i++) {
+        free(s[i].data);
+        memset(&s[i], 0, sizeof(s[i]));
+    }
+}
+
+/* The SD copy of sheet i is usable: it is what the record says (size and SHA-256) and it validates. Takes the buffer. */
+static bool udb_sd_copy(fs_app *app, const fs_udb_sheets_rec *rec, int i, const char *path, fs_udb_sheet *out)
+{
+    uint8_t *data = NULL, sha[FS_SHA256_SIZE];
+    size_t len = 0;
+    char err[FS_MSG_MAX] = "";
+    if (!fs_file_exists(path) || !fs_read_file(path, FS_UDB_SHEET_BYTES_MAX, &data, &len)) {
+        return false;
+    }
+    fs_sha256(data, len, sha);
+    if (len != rec->sheets[i].size || memcmp(sha, rec->sheets[i].sha256, sizeof(sha)) != 0) {
+        fs_log(FS_TR(app->lang, "Universal-DB sheet %s: the SD copy differs from sheets.json; downloading it again",
+                     "Hoja de Universal-DB %s: la copia de la SD difiere de sheets.json; se descarga otra vez"), rec->sheets[i].name);
+    } else if (!fs_t3x_check(app->lang, data, len, &out->info, err, sizeof(err))) {
+        fs_log(FS_TR(app->lang, "Universal-DB sheet %s: the SD copy is refused (%s); downloading it again",
+                     "Hoja de Universal-DB %s: se rechaza la copia de la SD (%s); se descarga otra vez"), rec->sheets[i].name, err);
+    } else {
+        out->data = data;
+        out->len = len;
+        return true;
+    }
+    free(data);
+    return false;
+}
+
+int fs_app_udb_sheets(fs_app *app, fs_udb_sheet *out, int max, fs_net_progress progress, void *ctx)
+{
+    const fs_lang lang = app->lang;
+    fs_udb_sheets_rec rec, newrec;
+    fs_udb_info info;
+    uint8_t *text = NULL;
+    size_t len = 0;
+    char err[FS_MSG_MAX] = "";
+    bool have_rec = false, have_info = false, current, all_stored = true, downloaded = false;
+    int ready = 0, n;
+
+    if (fs_file_exists(UDB_ICON_RECORD) && fs_read_file(UDB_ICON_RECORD, 4096, &text, &len)) {
+        have_rec = fs_udb_sheets_read(lang, (const char *)text, len, &rec, err, sizeof(err));
+        if (!have_rec) {
+            fs_log(FS_TR(lang, "Universal-DB sheets.json is refused (%s); treated as absent", "sheets.json de Universal-DB rechazado (%s); se trata como ausente"), err);
+        }
+    }
+    free(text);
+
+    if (app->net_ready) {
+        fs_net_response resp;
+        char neterr[200] = "";
+        if (!fs_net_get(UDB_ICON_INFO_URL, "application/json", true, UDB_INFO_MAX, progress, ctx, &resp, lang, neterr, sizeof(neterr))) {
+            fs_log(FS_TR(lang, "Universal-DB info file: %s", "Archivo de información de Universal-DB: %s"), neterr);
+        } else {
+            if (resp.status != 200) {
+                fs_log(FS_TR(lang, "Universal-DB info file answered HTTP %ld", "El archivo de información de Universal-DB respondió HTTP %ld"), resp.status);
+            } else if (!(have_info = fs_udb_info_parse(lang, (const char *)resp.body, resp.len, &info, err, sizeof(err)))) {
+                fs_log(FS_TR(lang, "Universal-DB info file is refused (%s)", "Se rechaza el archivo de información de Universal-DB (%s)"), err);
+            }
+            fs_net_free(&resp);
+        }
+    }
+    if (!have_info && !have_rec) {
+        return 0;
+    }
+    /* No info (offline or refused): the record is the truth. */
+    current = have_info ? (have_rec && fs_udb_sheets_current(&rec, &info)) : true;
+    n = have_info ? info.n : rec.n;
+    if (n > max) {
+        n = max;
+    }
+    memset(&newrec, 0, sizeof(newrec));
+    newrec.revision = have_info ? info.revision : rec.revision;
+    newrec.n = have_info ? info.n : rec.n;
+
+    for (int i = 0; i < n; i++) {
+        const char *name = have_info ? info.sheets[i].name : rec.sheets[i].name;
+        char path[sizeof(UDB_ICON_DIR) + 48], url[sizeof(UDB_ICON_BASE_URL) + 48];
+        snprintf(path, sizeof(path), UDB_ICON_DIR "%s", name);
+        snprintf(url, sizeof(url), UDB_ICON_BASE_URL "%s", name);
+        memset(&out[i], 0, sizeof(out[i]));
+        snprintf(newrec.sheets[i].name, sizeof(newrec.sheets[i].name), "%s", name);
+
+        if (current && have_rec && udb_sd_copy(app, &rec, i, path, &out[i])) {
+            newrec.sheets[i] = rec.sheets[i];
+            ready++;
+            continue;
+        }
+        if (!app->net_ready || !have_info) {
+            fs_log(FS_TR(lang, "Universal-DB sheet %s: not on the SD and the network is not usable; no icons from here on",
+                         "Hoja de Universal-DB %s: no está en la SD y no hay red utilizable; sin iconos desde aquí"), name);
+            all_stored = false;
+            break;
+        }
+        fs_net_response resp;
+        char neterr[200] = "";
+        if (!fs_net_get(url, NULL, false, FS_UDB_SHEET_BYTES_MAX, progress, ctx, &resp, lang, neterr, sizeof(neterr))) {
+            fs_log(FS_TR(lang, "Universal-DB sheet %s: download failed (%s)", "Hoja de Universal-DB %s: falló la descarga (%s)"), name, neterr);
+            all_stored = false;
+            break;
+        }
+        if (resp.status != 200) {
+            fs_log(FS_TR(lang, "Universal-DB sheet %s: HTTP %ld", "Hoja de Universal-DB %s: HTTP %ld"), name, resp.status);
+            fs_net_free(&resp);
+            all_stored = false;
+            break;
+        }
+        if (!fs_t3x_check(lang, resp.body, resp.len, &out[i].info, err, sizeof(err))) {
+            fs_log(FS_TR(lang, "Universal-DB sheet %s is refused (%s); nothing written", "Se rechaza la hoja de Universal-DB %s (%s); no se escribe nada"), name, err);
+            fs_net_free(&resp);
+            all_stored = false;
+            break;
+        }
+        out[i].data = resp.body; /* ownership moves to the caller */
+        out[i].len = resp.len;
+        free(resp.headers);
+        resp.body = NULL;
+        resp.headers = NULL;
+        fs_sha256(out[i].data, out[i].len, newrec.sheets[i].sha256);
+        newrec.sheets[i].size = (uint32_t)out[i].len;
+        ready++;
+        downloaded = true;
+        if (app->cfg.dry_run) {
+            all_stored = false; /* used for this session only; nothing is written, not even sheets.json */
+        } else {
+            fs_write_req req = {path, out[i].data, out[i].len, FS_KIND_FILE, NULL, false, lang};
+            if (!fs_safe_write(&req, err, sizeof(err))) {
+                fs_log(FS_TR(lang, "Universal-DB sheet %s: could not be saved (%s); used for this session only",
+                             "Hoja de Universal-DB %s: no se pudo guardar (%s); se usa solo en esta sesión"), name, err);
+                all_stored = false;
+                break;
+            }
+        }
+    }
+    if (ready == n && n == newrec.n && all_stored && have_info && (!current || downloaded) && !app->cfg.dry_run) {
+        char json[FS_UDB_SHEETS_JSON_MAX];
+        int jl = fs_udb_sheets_write(&newrec, json, sizeof(json));
+        fs_write_req req = {UDB_ICON_RECORD, (const uint8_t *)json, jl > 0 ? (size_t)jl : 0, FS_KIND_FILE, NULL, false, lang};
+        if (jl <= 0 || !fs_safe_write(&req, err, sizeof(err))) {
+            fs_log(FS_TR(lang, "Universal-DB sheets.json could not be saved (%s)", "No se pudo guardar sheets.json de Universal-DB (%s)"), jl > 0 ? err : "?");
+        }
+    }
+    return ready;
 }
 
 /* apps.ini's text (an absent file is an empty text): *text is malloc'd, with room for `extra` more bytes. */

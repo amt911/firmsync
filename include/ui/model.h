@@ -53,6 +53,14 @@ typedef enum {
 
 #define FS_UI_MAX_APPS 64 /* = FS_APPS_MAX */
 
+/* The icon column of a row: a tile from the store sheets, or a coloured square with the initial. Zeroed = no column. */
+typedef struct {
+    bool shown;
+    int index;       /* -1 = none */
+    uint32_t rgb;    /* 0xRRGGBB */
+    char initial[5]; /* one whole UTF-8 character */
+} fs_ui_icon;
+
 /* One row of the Apps page (top screen). */
 typedef struct {
     char name[25];
@@ -61,6 +69,7 @@ typedef struct {
     char versions[56];        /* "v3.0.0 → v3.0.1", an error text, ... */
     char source[24];   /* "GitLab"...: where its releases come from, "" = not shown */
     bool dimmed;              /* disabled in apps.ini */
+    fs_ui_icon icon;          /* Universal-DB results only */
 } fs_ui_app_row;
 
 typedef struct {

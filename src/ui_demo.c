@@ -1,13 +1,19 @@
 // FirmSync — UI demo: the citro2d screens filled with sample data, for screenshots and for trying
 // the screens without touching anything. Built only with -DFIRMSYNC_UI_DEMO (then it replaces the
 // app's main): tools/dkp.sh make CFLAGS_EXTRA="-DFIRMSYNC_UI_DEMO [-DFIRMSYNC_UI_DEMO_SCREEN=n]
-// [-DFIRMSYNC_UI_DEMO_LANG=1]". Screens: 0 main, 1 confirm dialog, 2 log viewer, 3 progress bar.
+// [-DFIRMSYNC_UI_DEMO_LANG=1]". Screens: 0 main, 1 confirm dialog, 2 log viewer, 3 progress bar, 4 Universal-DB results
+// with icons (the sheets are read from sdmc:/3ds/firmsync/udb/universal-db-{0,1}.t3x: seed them; without them: tiles).
 // R or the EN/ES chip flips the language (English is the default); the sample data follows.
 #ifdef FIRMSYNC_UI_DEMO
 #include <3ds.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "core/t3x.h"
+#include "core/ui_text.h"
+#include "core/ui_view.h"
+#include "fsutil.h"
 #include "ui/model.h"
 #include "ui/ui.h"
 
@@ -36,7 +42,10 @@ static void fill_demo_model(fs_ui_model *m, int lang)
 {
     memset(m, 0, sizeof(*m));
     m->lang = lang;
-    snprintf(m->version, sizeof(m->version), "v%s", FIRMSYNC_VERSION);
+    /* Like fs_ui_build_model: a git-describe version can outgrow the field, so cut it instead of truncating in snprintf. */
+    char ver[64];
+    snprintf(ver, sizeof(ver), "v%s", FIRMSYNC_VERSION);
+    fs_ui_sanitize(ver, m->version, sizeof(m->version));
     m->battery_percent = 82;
     m->wifi_bars = 3;
     m->progress_permille = -1;
@@ -95,6 +104,83 @@ static void demo_log(fs_ui *ui, const fs_ui_model *m)
     fs_ui_show_log(ui, m, lines, 30);
 }
 
+#if FIRMSYNC_UI_DEMO_SCREEN == 4
+/* Sample results: the first ones have a sheet icon, then an entry without one (-1), one past the last sheet, the
+ * background (0, never drawn as an icon) and a Japanese title. */
+static const struct {
+    const char *title, *author, *version;
+    int icon;
+    uint32_t color;
+} DEMO_UDB[] = {
+    {"Checkpoint", "FlagBrew", "v3.9.1", 1, 0x2f6fb5},
+    {"Universal-Updater", "Universal-Team", "v3.3.0", 2, 0x6a3fb5},
+    {"GodMode9", "d0k3", "v2.2.1", 3, 0x2a7f62},
+    {"FBI", "Steveice10", "v2.6.1", 50, 0xb54a2f},
+    {"A very long application title that cannot fit the row", "Someone With A Long Name", "v10.20.30", 120, 0x8a6a1f},
+    {"Homebrew without an icon", "Nobody", "v1.0", -1, 0xc0392b},
+    {"Newer than the sheets", "Nobody", "v2.0", 99999, 0x16a085},
+    {"Index zero", "Nobody", "v0.1", 0, 0xf1c40f},
+    {"\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88", "Japan", "v1", -1, 0x30406a},
+};
+#define DEMO_UDB_N ((int)(sizeof(DEMO_UDB) / sizeof(DEMO_UDB[0])))
+
+static void demo_udb(fs_ui *ui, const fs_ui_model *m)
+{
+    fs_udb_sheet sheets[2];
+    int ns = 0;
+    char path[64];
+    memset(sheets, 0, sizeof(sheets));
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof(path), "sdmc:/3ds/firmsync/udb/universal-db-%d.t3x", i);
+        char err[96] = "";
+        if (!fs_read_file(path, FS_UDB_SHEET_BYTES_MAX, &sheets[i].data, &sheets[i].len))
+            break;
+        if (!fs_t3x_check((fs_lang)m->lang, sheets[i].data, sheets[i].len, &sheets[i].info, err, sizeof(err))) {
+            free(sheets[i].data);
+            sheets[i].data = NULL;
+            break;
+        }
+        ns++;
+    }
+    if (ns > 0)
+        (void)fs_ui_icons_load(ui, (fs_lang)m->lang, sheets, ns);
+    fs_udb_sheets_free(sheets, ns);
+
+    static fs_ui_app_row rows[DEMO_UDB_N];
+    fs_ui_udb_entry e[DEMO_UDB_N];
+    for (int i = 0; i < DEMO_UDB_N; i++) {
+        memset(&e[i], 0, sizeof(e[i]));
+        e[i].title = DEMO_UDB[i].title;
+        e[i].author = DEMO_UDB[i].author;
+        e[i].version = DEMO_UDB[i].version;
+        e[i].has_3dsx = true;
+        e[i].has_cia = i % 2 == 0;
+        e[i].size_3dsx = 1500000;
+        e[i].size_cia = 2400000;
+        e[i].listed = i == 2;
+        e[i].description = tr(m->lang, "A sample description of what the app does.", "Una descripción de ejemplo de lo que hace la app.");
+        e[i].icon_index = DEMO_UDB[i].icon; /* explicit: a hand-built entry would default to 0 */
+        e[i].color = DEMO_UDB[i].color;
+        e[i].has_color = true;
+        fs_ui_build_udb_row(m->lang, &e[i], &rows[i]);
+    }
+    for (;;) {
+        int pick = fs_ui_pick_list(ui, m, "demo", rows, DEMO_UDB_N, tr(m->lang, "3 more: search for something longer", "3 más: busca algo más concreto"));
+        if (pick < 0)
+            break;
+        char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+        const char *shown[FS_UI_CONFIRM_MAX_LINES];
+        int n = fs_ui_build_udb_entry_confirm(m->lang, &e[pick], title, sizeof(title), lines);
+        for (int k = 0; k < n; k++)
+            shown[k] = lines[k];
+        fs_ui_icon icon;
+        fs_ui_build_udb_icon(&e[pick], &icon);
+        (void)fs_ui_confirm_icon(ui, m, title, shown, n, false, &icon);
+    }
+    fs_ui_icons_free(ui);
+}
+#endif
+
 static void console_fallback(const char *why)
 {
     gfxInitDefault();
@@ -138,6 +224,8 @@ int main(void)
     (void)demo_confirm(ui, &m);
 #elif FIRMSYNC_UI_DEMO_SCREEN == 2
     demo_log(ui, &m);
+#elif FIRMSYNC_UI_DEMO_SCREEN == 4
+    demo_udb(ui, &m); /* B on the list comes back here: the main screen, where START exits */
 #endif
 
     while (!exiting && aptMainLoop()) {

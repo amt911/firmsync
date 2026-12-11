@@ -431,6 +431,38 @@ static void formats_text(const fs_ui_udb_entry *e, char *buf, size_t n)
         snprintf(buf, n, ".cia %s", b);
 }
 
+#define UDB_ICON_DEFAULT_RGB 0x30406au
+
+/* Length of the UTF-8 character at s, 0 when it is cut or malformed. */
+static size_t utf8_char_len(const char *s)
+{
+    unsigned char c = (unsigned char)s[0];
+    size_t n = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+    for (size_t i = 1; i < n; i++) {
+        if (((unsigned char)s[i] & 0xC0) != 0x80) {
+            return 0;
+        }
+    }
+    return n;
+}
+
+void fs_ui_build_udb_icon(const fs_ui_udb_entry *e, fs_ui_icon *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->shown = true;
+    out->index = e->icon_index;
+    out->rgb = e->has_color ? e->color : UDB_ICON_DEFAULT_RGB;
+    size_t n = has(e->title) ? utf8_char_len(e->title) : 0;
+    if (n == 0 || (unsigned char)e->title[0] < 0x20) {
+        strcpy(out->initial, "?");
+    } else {
+        memcpy(out->initial, e->title, n);
+        if (n == 1 && e->title[0] >= 'a' && e->title[0] <= 'z') {
+            out->initial[0] = (char)(e->title[0] - 32);
+        }
+    }
+}
+
 void fs_ui_build_udb_row(fs_lang lang, const fs_ui_udb_entry *e, fs_ui_app_row *row)
 {
     memset(row, 0, sizeof(*row));
@@ -439,6 +471,7 @@ void fs_ui_build_udb_row(fs_lang lang, const fs_ui_udb_entry *e, fs_ui_app_row *
     PUT(row->source, e->has_3dsx && e->has_cia ? "3DSX+CIA" : e->has_cia ? "CIA" : "3DSX");
     row->status = e->listed ? FS_UI_UP_TO_DATE : FS_UI_UNKNOWN;
     PUT(row->status_text, e->listed ? FS_TR(lang, "In your list", "En tu lista") : "");
+    fs_ui_build_udb_icon(e, &row->icon);
 }
 
 /* Longest prefix of s that fits `max` bytes, cut at a space when it can be, never inside a UTF-8 sequence. */

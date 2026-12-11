@@ -72,7 +72,18 @@ struct fs_ui {
     C2D_SpriteSheet sheet;
     C2D_Sprite icon;
     bool has_icon;
+    C2D_SpriteSheet udb_sheets[FS_UDB_SHEETS_MAX]; /* Universal-DB's icon sheets, loaded while its browser is open */
+    int udb_counts[FS_UDB_SHEETS_MAX];             /* sub-images of each */
+    int udb_n;                                     /* sheets loaded (0 = placeholders only) */
 };
+
+/* The last frame may still be drawing with textures about to be freed: C3D_FrameBegin waits until the GPU has finished the
+ * queued work; the empty frame draws nothing (docs/FINDINGS.md). */
+static void gpu_idle(void)
+{
+    C3D_FrameBegin(0);
+    C3D_FrameEnd(0);
+}
 
 /* ---- drawing helpers ------------------------------------------------------------------------ */
 
@@ -279,6 +290,88 @@ static void mark(float cx, float cy, bool ok)
 
 /* ---- top screen ----------------------------------------------------------------------------- */
 
+/* ---- Universal-DB icons --------------------------------------------------------------------- */
+
+#define UDB_ICON_SRC 48.0f  /* side of a store icon: drawn at size / 48 */
+#define UDB_LOAD_SLACK (2u * 1024u * 1024u)
+
+void fs_ui_icons_free(fs_ui *ui)
+{
+    if (ui == NULL || ui->udb_n == 0)
+        return;
+    gpu_idle();
+    for (int i = 0; i < ui->udb_n; i++) {
+        C2D_SpriteSheetFree(ui->udb_sheets[i]);
+        ui->udb_sheets[i] = NULL;
+        ui->udb_counts[i] = 0;
+    }
+    ui->udb_n = 0;
+}
+
+bool fs_ui_icons_load(fs_ui *ui, fs_lang lang, const fs_udb_sheet *s, int n)
+{
+    size_t need = UDB_LOAD_SLACK;
+    if (ui == NULL || s == NULL || n <= 0 || n > FS_UDB_SHEETS_MAX)
+        return false;
+    fs_ui_icons_free(ui);
+    for (int i = 0; i < n; i++)
+        need += s[i].info.tex_bytes;
+    u32 avail = linearSpaceFree();
+    if (avail < need) {
+        fs_log(FS_TR(lang, "Universal-DB icons: not enough linear memory (%lu bytes free, %lu needed): placeholders only",
+                     "Iconos de Universal-DB: no hay memoria lineal suficiente (%lu bytes libres, %lu necesarios): solo marcadores"),
+               (unsigned long)avail, (unsigned long)need);
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        C2D_SpriteSheet sh = C2D_SpriteSheetLoadFromMem(s[i].data, s[i].len);
+        int count = sh != NULL ? (int)C2D_SpriteSheetCount(sh) : -1;
+        if (sh == NULL || count != s[i].info.nsub) {
+            if (sh == NULL)
+                fs_log(FS_TR(lang, "Universal-DB icons: sheet %d could not be loaded: placeholders only",
+                             "Iconos de Universal-DB: la hoja %d no se pudo cargar: solo marcadores"), i);
+            else
+                fs_log(FS_TR(lang, "Universal-DB icons: sheet %d has %d sub-images, %d were checked: placeholders only",
+                             "Iconos de Universal-DB: la hoja %d tiene %d subimágenes y se comprobaron %d: solo marcadores"),
+                       i, count, s[i].info.nsub);
+            if (sh != NULL)
+                C2D_SpriteSheetFree(sh);
+            fs_ui_icons_free(ui);
+            return false;
+        }
+        /* Drawn at 24 px from 48: linear filtering averages the texels instead of dropping every other one. */
+        C3D_TexSetFilter(C2D_SpriteSheetGetImage(sh, 0).tex, GPU_LINEAR, GPU_LINEAR);
+        ui->udb_sheets[i] = sh;
+        ui->udb_counts[i] = count;
+        ui->udb_n = i + 1;
+    }
+    return true;
+}
+
+/* A store icon centred in a size x size box (scale size / 48; a smaller sub-image keeps its aspect), or the placeholder: a
+ * rounded tile in the entry's colour with the first character of its title, bold. Index < 1 never has a sheet icon (sub-image
+ * 0 of sheet 0 is the 400x214 background), nor has one past the last sheet's table. */
+static void draw_icon(fs_ui *ui, const fs_ui_icon *ic, float x, float y, float size)
+{
+    int sheet, sub;
+    if (ic->index >= 1 && ui->udb_n > 0 && fs_udb_icon_locate(ic->index, ui->udb_counts, ui->udb_n, &sheet, &sub)) {
+        C2D_Sprite spr;
+        C2D_SpriteFromSheet(&spr, ui->udb_sheets[sheet], (size_t)sub);
+        float k = size / UDB_ICON_SRC, w = spr.params.pos.w * k, h = spr.params.pos.h * k;
+        C2D_SpriteSetCenter(&spr, 0.0f, 0.0f);
+        C2D_SpriteSetScale(&spr, k, k);
+        C2D_SpriteSetPos(&spr, floorf(x + (size - w) / 2.0f + 0.5f), floorf(y + (size - h) / 2.0f + 0.5f));
+        C2D_DrawSprite(&spr);
+        return;
+    }
+    u32 r = (ic->rgb >> 16) & 0xFF, g = (ic->rgb >> 8) & 0xFF, b = ic->rgb & 0xFF;
+    rrect(x, y, size, size, size / 6.0f, COL(r, g, b));
+    /* the initial in dark or white, whichever reads on the tile */
+    bool light = (r * 299 + g * 587 + b * 114) / 1000 > 140;
+    text(ui, ic->initial, x + size / 2.0f, y + size / 2.0f, size >= 48.0f ? 26 : 13, light ? C_ON_BTN : C_TEXT, ALIGN_CENTER, true,
+         size - 4.0f);
+}
+
 static void draw_header(fs_ui *ui, const fs_ui_model *m)
 {
     char buf[40];
@@ -396,8 +489,13 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool select
         rrect(382 - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
         text(ui, r->status_text, 382 - 7, y + 13, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
     }
-    text(ui, r->name, 20, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - (tw > 0 ? tw + 14 : 0));
-    text(ui, r->versions, 20, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 260);
+    float tx = 20;
+    if (r->icon.shown) { /* Universal-DB results: the 24 px icon, the text 30 px to the right */
+        draw_icon(ui, &r->icon, 14, y + 5, 24);
+        tx += 30;
+    }
+    text(ui, r->name, tx, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - (tw > 0 ? tw + 14 : 0) - (tx - 20));
+    text(ui, r->versions, tx, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 260 - (tx - 20));
     text(ui, r->source, 380, y + 27, 8, C_MUTED, ALIGN_RIGHT, false, 100); /* where its releases come from */
 }
 
@@ -554,7 +652,7 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
 }
 
 static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const char *const *lines,
-                                int nlines, bool danger, bool armed)
+                                int nlines, bool danger, bool armed, const fs_ui_icon *icon)
 {
     u32 accent = danger ? C_WARN : C_OK;
     u32 on_accent = danger ? C_ON_WARN : C_ON_OK;
@@ -562,15 +660,19 @@ static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const ch
     rrect_outline((float)p.x, (float)p.y, (float)p.w, (float)p.h, 12, C_CARD, accent, 2);
     if (danger)
         mark((float)p.x + 20, (float)p.y + 20, false);
-    text(ui, title, (float)p.x + (danger ? 34 : 16), (float)p.y + 20, 14, C_TEXT, ALIGN_LEFT, true,
-         (float)p.w - 50);
+    /* With an icon (48 px, y + 6 .. y + 54) the title and the first line sit to its right. */
+    float ix = icon != NULL && icon->shown ? 58.0f : 0.0f;
+    if (ix > 0.0f)
+        draw_icon(ui, icon, (float)p.x + 12, (float)p.y + 6, 48);
+    text(ui, title, (float)p.x + (danger ? 34 : 16) + ix, (float)p.y + 20, 14, C_TEXT, ALIGN_LEFT, true,
+         (float)p.w - 50 - ix);
     if (lines == NULL || nlines < 0)
         nlines = 0;
     if (nlines > 7)
         nlines = 7;
     for (int i = 0; i < nlines; i++)
-        text(ui, lines[i], (float)p.x + 16, (float)p.y + 46 + 17.0f * i, 11, i == 0 ? C_TEXT : C_MUTED,
-             ALIGN_LEFT, false, (float)p.w - 32);
+        text(ui, lines[i], (float)p.x + 16 + (i == 0 ? ix : 0.0f), (float)p.y + 46 + 17.0f * i, 11, i == 0 ? C_TEXT : C_MUTED,
+             ALIGN_LEFT, false, (float)p.w - 32 - (i == 0 ? ix : 0.0f));
 
     fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
     /* until armed (see fs_ui_confirm_step) "Yes" is dimmed: it does not react yet */
@@ -722,6 +824,12 @@ static void on_apt_hook(APT_HookType hook, void *param)
 bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines,
                    int nlines, bool danger)
 {
+    return fs_ui_confirm_icon(ui, m, title, lines, nlines, danger, NULL);
+}
+
+bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines,
+                        bool danger, const fs_ui_icon *icon)
+{
     fs_ui_confirm_state st;
     volatile bool resumed = false;
     aptHookCookie cookie;
@@ -749,7 +857,7 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
         scene(ui->top);
         draw_top(ui, m);
         scene(ui->bottom);
-        draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st));
+        draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st), icon);
         C3D_FrameEnd(0);
     }
     aptUnhook(&cookie);
@@ -1074,10 +1182,9 @@ void fs_ui_exit(fs_ui *ui)
 {
     if (ui == NULL)
         return;
-    /* The last frame may still be drawing with the sprite sheet and the font sheets: C3D_FrameBegin waits until the GPU
-     * has finished the queued work; the empty frame draws nothing. */
-    C3D_FrameBegin(0);
-    C3D_FrameEnd(0);
+    /* The last frame may still be drawing with the sprite sheets and the font sheets. */
+    gpu_idle();
+    fs_ui_icons_free(ui);
     if (ui->sheet != NULL)
         C2D_SpriteSheetFree(ui->sheet);
     free_fonts(ui);

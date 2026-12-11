@@ -20,6 +20,9 @@ typedef struct {
     uint32_t size_3dsx, size_cia; /* of the first such download, 0 when unknown */
     bool ambiguous;               /* more than one .3dsx or .cia: the default patterns would refuse it */
     bool listed;                  /* already a section of apps.ini */
+    int icon_index;               /* the entry's icon in the store sheets, -1 = none */
+    uint32_t color;               /* 0xRRGGBB, valid when has_color */
+    bool has_color;
 } fs_udb_hit;
 
 typedef struct {
