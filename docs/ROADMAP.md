@@ -55,4 +55,4 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    conflict is asked once per app (A "Use saved", X "Keep this console's", B "Later"). Design
    `docs/superpowers/specs/2026-12-11-keep-settings-design.md`; console steps in `docs/TESTING.md` § Ajustes guardados (keep);
    emulator scenarios `tools/azahar/keep-scenarios.sh` (UI and file flow only; the console test is the user's).
-9. **`v0.5.0`: the UI polish** (item 6, branch `feat/ui-polish`), after `v0.4.0`. Done; item 7 comes next.
+9. **`v0.5.0`: the UI polish** (item 6, branch `feat/ui-polish`), after `v0.4.0`. Done; item 7 followed as `v0.5.1`.

@@ -424,3 +424,11 @@ first and creates the database only when AM says it is not available; never with
 - The emulator did reach GitHub: the Demo app's `demo/demo` answered HTTP 404, so the release check failed and the sync still ran,
   which is what the scenarios need (the sync reads the SD only).
 
+
+## `fs_keep_conflicts_match`: its first name loop is redundant (chore/followups, 2026-12-11)
+
+- When every conflict was listed (at most 4), the function checks three things: each conflict of the fresh plan is among the
+  listed names, the count is equal, and each listed name is still a conflict. With distinct names, the last two already imply
+  the first. A sabotage of the first loop (`found = true`) survives `test-keep`: that is an equivalent mutant, not a test gap.
+  The sabotage row `keep-conflicts-match` therefore breaks the last loop, the only name check when more than 4 were asked.
+  The first loop stays as a cheap guard for names that share their first 95 bytes.

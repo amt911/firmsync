@@ -13,7 +13,10 @@
 #   systemd-run --user --scope -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwapMax=0 -- make mutation
 # Env: MUTATION_JOBS (parallel chunks, default 8), MUTATION_CHUNK (mutants per chunk, default 40),
 #      MUTATION_TIMEOUT (seconds per mutant, default 60), MUTATION_TEST_CMD (overrides the test
-#      command; the sabotage check sets it to "true").
+#      command; the sabotage check sets it to "true"), MUTATION_BASE (a git ref: mutate only the lines of
+#      each file that differ from its merge base with HEAD, working tree included; a file with no such
+#      line is left out). Whole files of src/core/ take hours now (docs/agents/test-build-speed.md); a
+#      PR's verification uses MUTATION_BASE=origin/main.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,6 +45,27 @@ fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+# MUTATION_BASE: the changed lines of each file (new-file numbering), one per line, for mutate --lines.
+if [[ -n "${MUTATION_BASE:-}" ]]; then
+    base="$(git merge-base "$MUTATION_BASE" HEAD)" || { echo "mutation: no merge base with $MUTATION_BASE" >&2; exit 2; }
+    mkdir -p "$work/lines"
+    kept=()
+    for f in "${files[@]}"; do
+        git diff -U0 "$base" -- "$f" | awk '/^@@/ { split($3, a, ","); s = substr(a[1], 2); n = (a[2] == "" ? 1 : a[2]);
+                                                     for (i = 0; i < n; i++) print s + i }' > "$work/lines/$(basename "$f" .c)"
+        if [[ -s "$work/lines/$(basename "$f" .c)" ]]; then
+            kept+=("$f")
+        else
+            echo "mutation: $f has no line changed since $MUTATION_BASE — left out"
+        fi
+    done
+    if [[ ${#kept[@]} -eq 0 ]]; then
+        echo "mutation: no line of these files changed since $MUTATION_BASE — refusing to report a score" >&2
+        exit 1
+    fi
+    files=("${kept[@]}")
+fi
 
 compile_flags="-std=c99 -Wall -Wextra -Werror -Iinclude -Ilib/cJSON"
 
@@ -95,7 +119,9 @@ for f in "${files[@]}"; do
             exit 1
         fi
         mkdir -p "$work/mutants-$name"
-        "$venv/mutate" "$f" c --mutantDir "$work/mutants-$name" \
+        lines_opt=()
+        [[ -n "${MUTATION_BASE:-}" ]] && lines_opt=(--lines "$work/lines/$name")
+        "$venv/mutate" "$f" c "${lines_opt[@]}" --mutantDir "$work/mutants-$name" \
             --cmd "cc $compile_flags -c $f -o /dev/null" >"$work/gen-$name.log" 2>&1
     )
     rm -rf "$work/gen-$name"
