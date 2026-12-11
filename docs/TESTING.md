@@ -429,6 +429,11 @@ guardan **aunque `dry_run = true`**; la instalación sí respeta `dry_run`. Haz 
 
 ### Autoactualización (4g)
 
+**Desde v0.6.0 FirmSync se comprueba a sí mismo al abrirse, no con A.** Al abrirlo sale `Checking FirmSync…` (B cancela). Si hay una
+versión nueva, la pregunta de actualizar sale sola (B = luego; el chip `Update FirmSync` sigue en la página Firmware). Sin Wi-Fi, la
+línea de estado dice `FirmSync: could not check (…)` y no sale ninguna ventana. A comprueba Luma, GodMode9 y las apps, ya no FirmSync.
+En los pasos de abajo, «A, toca `Update FirmSync`» es ahora «abre FirmSync y responde a la pregunta (o toca el chip)».
+
 Hay dos versiones publicadas, `v0.1.0` y `v0.2.0`: la prueba es actualizar la primera a la segunda. Antes de nada, copia el
 `.3dsx` y el `.cia` actuales aparte (para volver atrás).
 
@@ -559,3 +564,16 @@ No escribe nada. Mira la consola de cerca (mejor en una Old 3DS, que es la más 
 7. **Diálogos.** Abre una confirmación (instalar) y la lista de elegir archivo. PASS: suben un poco y aparecen en menos de un
    cuarto de segundo. «Sí» sigue esperando medio segundo y que sueltes todas las teclas; B cierra al momento.
 8. **Fluidez.** PASS: nada va a tirones ni se ralentiza, tampoco en una Old 3DS; si algo va lento, apunta qué pantalla era.
+
+## Moverse mientras trabaja (v0.6.0)
+
+No escribe nada por sí mismo; usa una comprobación (A) o una instalación normal.
+
+1. **Durante una comprobación.** Pulsa A y, mientras gira, pulsa izquierda/derecha o toca las pestañas. PASS: la página cambia;
+   en Apps, arriba/abajo mueve la selección. B sigue cancelando la comprobación.
+2. **Durante una descarga o instalación** (L en Apps, «instalar todo»). PASS: igual que el paso 1; la barra sigue avanzando y al
+   terminar la app instalada es la que se eligió al empezar, aunque hayas movido la selección.
+3. **Lo que no hace nada mientras trabaja:** A, X, Y, L, START, SELECT (registro), R y el chip EN/ES. PASS: nada empieza ni se
+   cierra; al terminar, nada de lo pulsado se ejecuta solo.
+4. **Pausas.** Al conectar con un servidor o al cerrar la instalación de un CIA la pantalla puede quedarse quieta 1–2 s; anota si
+   es más.

@@ -240,6 +240,7 @@ typedef struct {
     bool spinner;   /* a check is running: spinner and hint */
     char hint[24];  /* "B: cancel" */
     u64 check_ms;   /* last redraw from the net callback */
+    u64 nav_ms;     /* last page or selection move made while busy (redraws faster for a moment) */
     bool ptmu; /* ptmuInit worked */
     int battery;
     bool charging;
@@ -432,12 +433,52 @@ static void mb_text(fs_lang lang, uint64_t bytes, char *out, size_t n)
              (unsigned long long)(tenths % 10));
 }
 
+/* While an operation runs: the progress callbacks call this to let the page and the Apps selection move
+ * (fs_ui_pick_busy: nothing else starts). Returns the keys pressed in this scan, so a caller can still see B.
+ * Operations work on the index they were given, never on s->selected read later. */
+static u32 busy_nav(session *s)
+{
+    hidScanInput();
+    u32 down = hidKeysDown();
+    touchPosition tp = {0, 0};
+    bool touched = (down & KEY_TOUCH) != 0;
+    if (touched)
+        hidTouchRead(&tp);
+    fs_ui_action act = fs_ui_pick_busy(down, touched, tp.px, tp.py);
+    switch (act) {
+    case FS_UI_ACT_PAGE_FIRMWARE:
+    case FS_UI_ACT_PAGE_APPS:
+        s->page = act == FS_UI_ACT_PAGE_APPS;
+        break;
+    case FS_UI_ACT_SELECT_UP:
+    case FS_UI_ACT_SELECT_DOWN:
+        if (s->page == 1)
+            s->selected = fs_ui_select_move(s->selected, s->model.napps, act == FS_UI_ACT_SELECT_UP ? -1 : 1);
+        break;
+    default:
+        return down;
+    }
+    fs_ui_press(s->ui, act);
+    s->nav_ms = osGetTime();
+    present(s); /* the move shows at once, whatever the redraw rate */
+    return down;
+}
+
+/* Bounded redraw rate while busy: 100 ms, or 33 ms for 300 ms after a move so the slide and glide animate. */
+static bool busy_redraw_due(const session *s, u64 last_ms)
+{
+    u64 now = osGetTime();
+    u64 every = now - s->nav_ms < 300 ? 33 : 100;
+    return now - last_ms >= every;
+}
+
 static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
 {
     progress_ctx *p = ctx;
     session *s = p->s;
+    (void)busy_nav(s);
     u64 now = osGetTime();
-    if (now - p->last_ms >= 100 || (total > 0 && done >= total)) { /* bounded redraw rate */
+    if (busy_redraw_due(s, p->last_ms) || (total > 0 && done >= total)) { /* bounded redraw rate */
         char a[16], b[16];
         p->last_ms = now;
         mb_text(s->app->lang, done, a, sizeof(a));
@@ -457,8 +498,7 @@ static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
 /* B or HOME during a check: read the keys now (the main loop is not running). */
 static bool check_wants_cancel(session *s)
 {
-    hidScanInput();
-    if (hidKeysDown() & KEY_B || !aptMainLoop()) {
+    if (busy_nav(s) & KEY_B || !aptMainLoop()) {
         s->app->check_cancelled = true;
         return true;
     }
@@ -491,7 +531,7 @@ static bool on_check_net(void *ctx, uint64_t done, uint64_t total)
     if (check_wants_cancel(s))
         return false;
     u64 now = osGetTime();
-    if (now - s->check_ms >= 100) { /* bounded redraw rate; keeps the spinner turning */
+    if (busy_redraw_due(s, s->check_ms)) { /* bounded redraw rate; keeps the spinner turning */
         s->check_ms = now;
         present(s);
     }
@@ -1298,6 +1338,32 @@ static void ui_self_update(session *s)
     end_busy(s);
 }
 
+/* Start-up: FirmSync's own release, one request with progress (B cancels); a newer one is offered at once.
+ * The A check no longer asks about FirmSync (spec 2026-12-11-busy-nav-self-launch). */
+static void ui_self_launch(session *s)
+{
+    fs_app *app = s->app;
+    if (!app->net_ready || !app->self.repo_ok) {
+        return;
+    }
+    snprintf(s->label, sizeof(s->label), "%s", FS_TR(app->lang, "Checking FirmSync…", "Comprobando FirmSync…"));
+    begin_busy(s, s->label, -1);
+    show_check_hint(s);
+    app->check_net = on_check_net;
+    app->check_ctx = s;
+    s->check_ms = 0;
+    fs_app_self_check_at_launch(app);
+    app->check_net = NULL;
+    app->check_ctx = NULL;
+    end_busy(s);
+    discard_input();
+    if (fs_app_self_available(app)) {
+        present(s);
+        ui_self_update(s);
+        discard_input();
+    }
+}
+
 static void ui_log(session *s)
 {
     enum { MAX_LINES = 60 };
@@ -1361,6 +1427,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
 #endif
     present(&s);
     show_long_error(&s); /* a config.ini or apps.ini error from start-up */
+    ui_self_launch(&s);
 
 #ifdef FIRMSYNC_AUTORUN
     /* Smoke-test build only (make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN): check and download once without

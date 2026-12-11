@@ -53,6 +53,11 @@ fs_ui_action fs_ui_pick_apps_extra(bool busy, uint32_t keys_down, bool touched, 
 fs_ui_rect fs_ui_self_chip_rect(void);
 fs_ui_action fs_ui_pick_self(bool busy, bool chip_shown, bool touched, int touch_x, int touch_y);
 
+/* While an operation runs (the progress callbacks read the input): D-pad left/right or a touch on a tab -> PAGE_*,
+ * D-pad up/down -> SELECT_*, anything else -> NONE. Never EXIT, LOG, TOGGLE_LANG or an action: nothing starts mid-operation,
+ * the log viewer is modal and the language switch writes config.ini. B is the caller's (cancel). */
+fs_ui_action fs_ui_pick_busy(uint32_t keys_down, bool touched, int touch_x, int touch_y);
+
 /* Apps page: rows visible at once on the top screen, selection and scrolling. */
 #define FS_UI_APPS_VISIBLE 5
 /* selected + delta, clamped to 0..napps-1 (no wrap); 0 when there are no apps. */

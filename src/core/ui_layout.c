@@ -127,6 +127,23 @@ int fs_ui_hit_action(int x, int y)
     return -1;
 }
 
+fs_ui_action fs_ui_pick_busy(uint32_t keys_down, bool touched, int touch_x, int touch_y)
+{
+    if (keys_down & FS_UI_KEY_DLEFT)
+        return FS_UI_ACT_PAGE_FIRMWARE;
+    if (keys_down & FS_UI_KEY_DRIGHT)
+        return FS_UI_ACT_PAGE_APPS;
+    if (keys_down & FS_UI_KEY_DUP)
+        return FS_UI_ACT_SELECT_UP;
+    if (keys_down & FS_UI_KEY_DDOWN)
+        return FS_UI_ACT_SELECT_DOWN;
+    if (touched && fs_ui_rect_contains(fs_ui_tab_rect(0), touch_x, touch_y))
+        return FS_UI_ACT_PAGE_FIRMWARE;
+    if (touched && fs_ui_rect_contains(fs_ui_tab_rect(1), touch_x, touch_y))
+        return FS_UI_ACT_PAGE_APPS;
+    return FS_UI_ACT_NONE;
+}
+
 fs_ui_action fs_ui_pick_action(const bool enabled[FS_UI_ACT_COUNT], bool busy, uint32_t keys_down,
                                bool touched, int touch_x, int touch_y)
 {
