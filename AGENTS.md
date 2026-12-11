@@ -406,6 +406,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     milestones 5–8 ("2 a la vez").
   - **Crisp text** (user, 2026-12-10: "El texto se ve algo borroso"; took the agent's recommendation): Noto Sans
     bitmap fonts at exact px, system font only as fallback (`docs/superpowers/specs/2026-12-10-crisp-text-design.md`).
+  - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels, no threads. Graphics (item 6) last.
 
 ## Git & GitHub
 
