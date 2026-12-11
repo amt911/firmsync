@@ -144,3 +144,14 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Sheet 0's sub-image 0 is the 400x214 top-screen background, not an icon; every other sub-image of both sheets is 48x48. So a sub-image side is limited to the texture's own side, not to 64, and `full.json`'s `icon_index` starts at 1. *(measured: sub-image tables of both sheets, 2026-12-10)*
 - Where they live: the info file lists `sheetURL` (two sheets) and a `revision`; FirmSync keeps `sdmc:/3ds/firmsync/udb/universal-db-<n>.t3x` and `sdmc:/3ds/firmsync/udb/sheets.json` (revision, size and SHA-256 per sheet), all through `fs_safe_write`, which keeps the previous file as `<path>.bak` (`src/fsutil.c`), so an update leaves the old sheet and old `sheets.json` as `.bak` (sheets 1,303,189 + 167,429 bytes, so about 3 MB with the `.bak`; *measured: files in the emulator run, 2026-12-11*). Under `dry_run` the sheets are downloaded on every search and never saved (`src/app.c`, `fs_app_udb_sheets`). The sheets are downloaded only when the revision differs or a sheet is missing or invalid; `sheets.json` is written last, only when every sheet is ready. *(design: `docs/superpowers/specs/2026-12-10-udb-icons-design.md`; code: `fs_app_udb_sheets` in `src/app.c`)*
 - libctru v2.7.1 `libctru/source/util/decompress/decompress.c`: writes are capped at the output size and reads stop at the input's end, but an LZ11 back-reference's distance is only asserted (`iov_sub`, :257-274), so `fs_t3x_check` walks the whole stream first (see `docs/FINDINGS.md`). *(source: libctru v2.7.1, read 2026-12-10)*
+
+## Kept settings (2026-12-11)
+
+- A kept file's state is three hashes: S (the SD file), E (`extras/<app>/<path>`) and B (the hash both sides had when FirmSync last synced it,
+  `state.json` `"kept"`). The decision is in `src/core/keep.c`: S only saves, E only applies, S = E records B, E = B saves, S = B applies,
+  anything else (no B, or both changed) is a conflict and is asked. B is written only after a write succeeded. *(code: `fs_keep_decide`; host tests)*
+- The sync reads only the SD, so it runs after a check even when every release request failed. In Azahar, with no network, the Demo app's
+  release check fails and `keep Demo: saved|applied …` still appears. *(measured: `tools/azahar/keep-scenarios.sh`, 2026-12-11)*
+- A write goes through `fs_safe_write`, so the replaced file stays as `<file>.bak` next to it: beside the SD file for an apply, beside
+  `extras/<app>/<file>` for a save. Deleting a file on one side is not a change: the other copy restores it.
+- The three-answer question's buttons are 90 px wide (`fs_ui_choice_button_rect`); label fit: see `docs/FINDINGS.md`.
