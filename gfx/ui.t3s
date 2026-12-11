@@ -1,0 +1,16 @@
+--atlas -f rgba8888 -z auto
+ui/disc_r10.png
+ui/disc_r12.png
+ui/disc_r13.png
+ui/disc_r1_5.png
+ui/disc_r3.png
+ui/disc_r4.png
+ui/disc_r6.png
+ui/disc_r7.png
+ui/disc_r8.png
+ui/disc_r9.png
+ui/dot.png
+ui/logo.png
+ui/mark_ok.png
+ui/mark_warn.png
+ui/ring_r8_w2.png

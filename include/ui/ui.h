@@ -33,6 +33,11 @@ void fs_ui_draw(fs_ui *ui, const fs_ui_model *m);
  * began this frame. */
 fs_ui_action fs_ui_poll(const fs_ui_model *m, uint32_t keys_down, bool touched, int touch_x, int touch_y);
 
+/* Records a press of `act` (and the time): its control is drawn pressed for FS_ANIM_PRESS_MS. True when `act` has a
+ * control on screen (the four action buttons, the two tabs, the language chip, the Universal-DB chip, the FirmSync
+ * update chip): the caller draws one frame before running the action. */
+bool fs_ui_press(fs_ui *ui, fs_ui_action act);
+
 /* Modal confirmation on the bottom screen over the main screens: title, up to 6 lines (file,
  * destination, hash...), "Yes (A)" / "No (B)" buttons (touchable; labels follow m->lang). Safe by
  * design: it accepts only after ~0.5 s with every key released once, a touch counts only when it

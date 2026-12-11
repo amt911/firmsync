@@ -17,14 +17,62 @@ steps (one per line, '#' starts a comment):
   dismiss                   click OK on Azahar's crash dialog (also done before every shot)
   pause SECONDS              a short fixed pause (a key repeat, an animation); not for waiting on the program
   sh COMMAND                 a shell command (FS_SD = the emulated SD root)
+  record NAME SECONDS        start recording the two emulated screens (x11grab of the display, cropped to 400x480 at 440,245,
+                             30 fps) and go on with the next step; NAME.mp4 and NAME.gif (palette-based, 30 fps) are written to
+                             OUTDIR when the steps end, which waits for the recording (SECONDS after its start at most).
+                             Evidence only: never commit a video or a GIF.
 """
-import os, subprocess, sys, time
+import atexit, os, subprocess, sys, time
 from Xlib import X, display, XK
 from Xlib.ext import xtest
 
 d = display.Display()
 OUT, STEPS = sys.argv[1], sys.argv[2]
 LOG = os.environ.get("FS_SD_LOG", "")
+
+
+RECORDINGS = []  # (name, Popen of the ffmpeg grabbing the mp4)
+
+
+def record_start(name, seconds):
+    """ffmpeg grabs the emulated screens (400x480 at 440,245 of the virtual display; the layout of run.sh) into OUTDIR/NAME.mp4."""
+    mp4 = os.path.join(OUT, name + ".mp4")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-framerate", "30", "-video_size", "400x480",
+           "-i", os.environ["DISPLAY"] + ".0+440,245", "-t", str(seconds), "-c:v", "libx264", "-preset", "ultrafast",
+           "-pix_fmt", "yuv420p", mp4]
+    RECORDINGS.append((name, subprocess.Popen(cmd, stdin=subprocess.DEVNULL)))
+
+
+def record_finish():
+    """Waits for each recording (it stops by itself after its -t), then makes the GIF. A failure never leaves ffmpeg running."""
+    while RECORDINGS:
+        name, proc = RECORDINGS.pop(0)
+        try:
+            proc.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        if proc.returncode not in (0, 255):
+            print(f"record {name}: ffmpeg failed ({proc.returncode})", file=sys.stderr)
+            continue
+        mp4, gif = os.path.join(OUT, name + ".mp4"), os.path.join(OUT, name + ".gif")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-vf",
+                        "fps=30,scale=400:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", gif], check=False)
+
+
+def record_abort():
+    for _, proc in RECORDINGS:
+        if proc.poll() is None:
+            proc.terminate()
+    for _, proc in RECORDINGS:
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    RECORDINGS.clear()
+
+
+atexit.register(record_abort)  # a failed step (sys.exit) or a signal-free crash: no ffmpeg is left behind
 
 
 def key(k, hold=0.25):
@@ -111,8 +159,12 @@ for ln in open(STEPS).read().splitlines():
         poll(lambda: os.path.exists(p[1]), float(p[2]) if len(p) > 2 else 300, f"file {p[1]}")
     elif p[0] == "pause":
         time.sleep(float(p[1]))
+    elif p[0] == "record":
+        record_start(p[1], float(p[2]))
     elif p[0] == "sh":
         subprocess.run(line.split(None, 1)[1], shell=True, check=False)
     else:
         print("unknown step:", line, file=sys.stderr)
         sys.exit(3)
+
+record_finish()

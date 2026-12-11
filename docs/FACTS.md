@@ -145,6 +145,30 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Where they live: the info file lists `sheetURL` (two sheets) and a `revision`; FirmSync keeps `sdmc:/3ds/firmsync/udb/universal-db-<n>.t3x` and `sdmc:/3ds/firmsync/udb/sheets.json` (revision, size and SHA-256 per sheet), all through `fs_safe_write`, which keeps the previous file as `<path>.bak` (`src/fsutil.c`), so an update leaves the old sheet and old `sheets.json` as `.bak` (sheets 1,303,189 + 167,429 bytes, so about 3 MB with the `.bak`; *measured: files in the emulator run, 2026-12-11*). Under `dry_run` the sheets are downloaded on every search and never saved (`src/app.c`, `fs_app_udb_sheets`). The sheets are downloaded only when the revision differs or a sheet is missing or invalid; `sheets.json` is written last, only when every sheet is ready. *(design: `docs/superpowers/specs/2026-12-10-udb-icons-design.md`; code: `fs_app_udb_sheets` in `src/app.c`)*
 - libctru v2.7.1 `libctru/source/util/decompress/decompress.c`: writes are capped at the output size and reads stop at the input's end, but an LZ11 back-reference's distance is only asserted (`iov_sub`, :257-274), so `fs_t3x_check` walks the whole stream first (see `docs/FINDINGS.md`). *(source: libctru v2.7.1, read 2026-12-10)*
 
+## UI sprite atlas (2026-12-11)
+
+- `gfx/ui.t3s` (made by `tools/gen-ui-sprites.py`) builds to `build/ui.h` + `ui_t3x`, embedded like the old icon and loaded by
+  `fs_ui_init` (`src/ui.c`). tex3ds sprite indices (`ui.h`, alphabetical, not the order of the .t3s): `ui_disc_r10_idx` 0,
+  `ui_disc_r12_idx` 1, `ui_disc_r13_idx` 2, `ui_disc_r1_5_idx` 3, `ui_disc_r3_idx` 4, `ui_disc_r4_idx` 5, `ui_disc_r6_idx` 6,
+  `ui_disc_r7_idx` 7, `ui_disc_r8_idx` 8, `ui_disc_r9_idx` 9, `ui_dot_idx` 10, `ui_logo_idx` 11, `ui_mark_ok_idx` 12,
+  `ui_mark_warn_idx` 13, `ui_ring_r8_w2_idx` 14. `src/ui_sprites.inc` maps radius (half pixels) to the disc index; use the names.
+- Discs, marks, ring and dot are white on transparent and tinted at draw time: `C2D_PlainImageTint(&tint, color, 1.0f)` (blend 1) =
+  the tint's colour with the texture's alpha. The logo is full colour: drawn with a NULL tint. *(code: `sprite()` in `src/ui.c`)*
+- The atlas is packed by tex3ds **without padding** and its texture is set to `GPU_NEAREST` (`C3D_TexSetFilter` in `fs_ui_init`):
+  every sprite is drawn at scale 1 on a whole pixel, so nearest gives the same pixels and nothing bleeds in from the neighbour.
+  The ring is drawn as four 8 px quarter sub-textures (`Tex3DS_SubTexture` copy with half the u/v range) plus four edge rects.
+- No atlas at run time = the old geometric shapes, logged once ("UI sprite atlas could not be loaded").
+
+## UI motion (2026-12-11)
+
+- Every motion value is a function of `osGetTime()` (`include/core/anim.h`, host-tested); nothing runs by itself, so a
+  frame that is not drawn costs nothing. Constants: `FS_ANIM_*` in `anim.h`.
+- `fs_ui_press(ui, act)` (`src/ui.c`) records the pressed control; `main.c` and the demo draw one frame before running the
+  action. Controls: the four action buttons, both tabs, EN/ES, the Universal-DB chip and the FirmSync update chip.
+- Dialogs (Yes/No, three-answer) and pickers (list, files) rise `FS_ANIM_DIALOG_RISE_PX` under a fading `C_BG` cover over
+  `FS_ANIM_DIALOG_MS`; the hit rectangles never move and `FS_ANIM_DIALOG_MS` stays below the confirm guard (sabotage row
+  `dialog-guard`).
+
 ## Kept settings (2026-12-11)
 
 - A kept file's state is three hashes: S (the SD file), E (`extras/<app>/<path>`) and B (the hash both sides had when FirmSync last synced it,

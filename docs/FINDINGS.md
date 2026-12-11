@@ -368,6 +368,36 @@ first and creates the database only when AM says it is not available; never with
   when the alternate glyph is not `?`, when a code point of the list below U+0180 is not baked, or when U+3042 is.
 - Lesson: "index == alternate" means "missing" only if the alternate glyph is not a character you also draw.
 
+## citro2d object count of the busiest screen (ui-polish, 2026-12-11)
+
+- `C2D_DefaultMaxObjects` is 4096 (`C2D_DEFAULT_MAX_OBJECTS`); the budget for `src/ui.c` is half, 2048. One object per
+  `C2D_DrawRectSolid`, per sprite/image and per glyph; `rrect` = 3 rects + 4 corner discs = 7, `rrect_outline` = 14, `ring` = 8.
+- Measured in Azahar (demo build, Apps page, 5 rows, the first selected, names of 22 characters, pill "Update available", a 40
+  character version line, source "GitHub"; Firmware/Apps tabs, the Universal-DB chip and the four action buttons below):
+  **top 618, bottom 246, total 864 objects**, under the 2048 budget. Method: a temporary counter (removed before the commit) that
+  macro-wrapped `C2D_DrawRectSolid`, `C2D_DrawImageAt`, `C2D_DrawCircleSolid` and `C2D_DrawLine` (+1 per call) and added the byte
+  length of every string `text()` drew (an upper bound of its glyphs: spaces are counted), logged once per run with `fs_log` through
+  `tools/azahar/run.sh`. The Firmware page has fewer objects (two cards, no rows).
+
+## Scissor on the rotated top screen (ui-polish, 2026-12-11)
+
+- The 3DS screens are rotated in the framebuffer: the top one is 240 wide and 400 high (screen x runs along the framebuffer's y,
+  screen y along its x, flipped). `C3D_SetScissor(GPU_SCISSOR_NORMAL, left, top, right, bottom)` takes framebuffer coordinates, so
+  to clip a list to the screen rectangle y 36..222 (any x) the call that worked (seen in Azahar, rows cut exactly at both edges while
+  gliding) is `C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - 222, 0, 240 - 36, 400)`. Clear it with `GPU_SCISSOR_DISABLE`.
+- citro2d batches draws: call `C2D_Flush()` before setting the scissor and before clearing it, or the queued shapes are clipped
+  with the wrong rectangle. The scissor ignores `C2D_ViewTranslate` (the page slide and start-up rise move the rows, not the clip).
+
+## UI demo in Azahar: which button opens a dialog (ui-polish, 2026-12-11)
+
+- In the demo's screen 0 the X button (Install Luma3DS) is disabled (Luma is up to date there): a click does nothing. L
+  (Install GodMode9, at `716 631` on the 1280x960 display) opens the same confirmation; its "No" is at `714 691`.
+- The autoplay demo logs `autoplay: <index> <label>` (for example `autoplay: 20 card 0 update`): wait on the label with its
+  index, or on the label alone, never on `autoplay: <label>`.
+- Merging `main` into this branch compiled on the host and failed on the 3DS: the three-answer dialog from `main` called
+  `rrect`/`rrect_outline` without the `fs_ui` argument this branch added. `make test` does not build `src/ui.c`: after a merge,
+  run the container build too.
+
 ## Kept settings: the three-answer buttons and the emulator run (2026-12-11)
 
 - The choice dialog's buttons are 90 x 40 px with two label rows ("row 1|row 2", `draw_two_row_label`, 11 px, shrunk to fit 84 px).

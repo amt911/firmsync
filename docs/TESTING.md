@@ -533,3 +533,22 @@ No escribe nada. Con varias apps en `apps.ini` (cuantas más, mejor se ve).
    cierra la app desde HOME (cerrar software): PASS: sale limpia, sin pantalla de error (solo ese cierre hace que
    `!aptMainLoop()` cancele la comprobación).
 5. **Sin Wi-Fi.** Apaga el Wi-Fi y A. PASS: sale el mensaje de red de siempre, sin resumen de cancelación.
+
+## Bordes y animaciones
+
+No escribe nada. Mira la consola de cerca (mejor en una Old 3DS, que es la más lenta).
+
+1. **Bordes.** PASS: las esquinas de las tarjetas y los botones, los círculos de las letras (A, X, Y, L), las marcas ✓/! y el
+   logo se ven suaves, sin escalones; el marco de la fila elegida en Apps es un borde fino y limpio.
+2. **Arranque.** Abre la app. PASS: el logo y las dos tarjetas entran uno tras otro subiendo un poco (menos de medio segundo).
+3. **Cambio de página.** Izquierda/derecha o toca las pestañas. PASS: la página se desliza y la pestaña verde se mueve a la otra;
+   nada parpadea.
+4. **Lista.** En Apps, abajo y arriba (pulsado y mantenido). PASS: el marco se desliza de fila en fila y la lista se desplaza
+   suave; las filas se cortan limpias arriba y abajo.
+5. **Estado.** Pulsa A. PASS: mientras comprueba, la etiqueta parpadea suave; al terminar cambia de color poco a poco; la barra
+   de progreso avanza sin saltos.
+6. **Pulsar.** Toca un botón o un chip (EN/ES, Universal-DB). PASS: el botón se oscurece un instante y su texto baja 1 píxel antes
+   de que pase nada.
+7. **Diálogos.** Abre una confirmación (instalar) y la lista de elegir archivo. PASS: suben un poco y aparecen en menos de un
+   cuarto de segundo. «Sí» sigue esperando medio segundo y que sueltes todas las teclas; B cierra al momento.
+8. **Fluidez.** PASS: nada va a tirones ni se ralentiza, tampoco en una Old 3DS; si algo va lento, apunta qué pantalla era.

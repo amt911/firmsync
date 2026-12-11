@@ -443,6 +443,8 @@ ROWS = [
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),
     ("font-missing", "a character the font lacks (the alternate glyph) still counts as missing", "src/core/ui_font.c",
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || cp == '?' || index != alter || index == alter;", "test-ui_font"),
+    ("dialog-guard", "the dialog entrance ends inside the confirm guard", "include/core/anim.h",
+     "#define FS_ANIM_DIALOG_MS 150", "#define FS_ANIM_DIALOG_MS 600", "test-anim"),
     # --- keep (core/config.c) ---
     ("keep-dest", "a kept path must pass fs_extras_dest_check", "src/core/config.c",
      "fs_extras_dest_result r = fs_extras_dest_check(cfg, NULL, dest);", "fs_extras_dest_result r = FS_EXTRAS_DEST_OK + (dest[0] - dest[0]);", "test-config"),

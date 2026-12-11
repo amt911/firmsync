@@ -39,3 +39,6 @@ tools/azahar/run.sh --3dsx FirmSync.3dsx --out /tmp/run1 --seed seed-dir --steps
   running (cause not found; `azahar.log` only shows the abort at shutdown, when Xvfb dies before the emulator). It covers the
   screens, so `drive.py` clicks its OK button (`1069 577`, outside both emulated screens) before every `shot`; `dismiss` does it
   on its own.
+- **Recording:** the step `record NAME SECONDS` (see `drive.py`) grabs the two emulated screens with `ffmpeg -f x11grab` (cropped to
+  400x480, 30 fps) while the next steps go on, and leaves `NAME.mp4` and `NAME.gif` in the run's folder when the steps end. It
+  is evidence for a motion change (extract frames with `ffmpeg -ss T -i NAME.mp4 -frames:v 1 f.png`); never commit a video or a GIF.
