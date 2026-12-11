@@ -717,6 +717,96 @@ static void test_messages(void)
     CHECK_EQ_STR(err, "apps: sdmc:/3ds/a.3dsx: falta repo");
 }
 
+static void test_state_kept_roundtrip(void)
+{
+    static fs_state_t a, back;
+    uint8_t h1[FS_SHA256_SIZE], h2[FS_SHA256_SIZE];
+    memset(h1, 0x41, sizeof(h1));
+    memset(h2, 0x42, sizeof(h2));
+    fs_state_init(&a);
+    CHECK(fs_state_kept_hash(&a, "sdmc:/3ds/x/user.key") == NULL);
+    CHECK(fs_state_set_kept(&a, "sdmc:/3ds/x/user.key", h1));
+    CHECK(fs_state_set_kept(&a, "sdmc:/cfg/y.ini", h2));
+    CHECK_EQ_INT(a.nkept, 2);
+    CHECK(fs_state_set_kept(&a, "sdmc:/CFG/Y.ini", h1)); /* same file on FAT: replaced, not added */
+    CHECK_EQ_INT(a.nkept, 2);
+    CHECK(!fs_state_set_kept(&a, "/3ds/x", h1)); /* not an SD path */
+    CHECK(!fs_state_set_kept(&a, "sdmc:/a/../b", h1));
+    CHECK_EQ_INT(a.nkept, 2);
+    CHECK(fs_state_set_kept(&a, "sdmc:/cfg/y.ini", h2));
+    char *json = fs_state_serialize(&a);
+    char err[160];
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.nkept, 2);
+    CHECK_EQ_MEM(fs_state_kept_hash(&back, "sdmc:/3DS/X/USER.KEY"), h1, FS_SHA256_SIZE);
+    CHECK_EQ_MEM(fs_state_kept_hash(&back, "sdmc:/CFG/y.ini"), h2, FS_SHA256_SIZE);
+    CHECK(fs_state_kept_hash(&back, "sdmc:/other") == NULL);
+    free(json);
+    CHECK(fs_state_drop_kept(&a, "sdmc:/3ds/X/user.key"));
+    CHECK(!fs_state_drop_kept(&a, "sdmc:/3ds/x/user.key"));
+    CHECK_EQ_INT(a.nkept, 1);
+    CHECK_EQ_MEM(fs_state_kept_hash(&a, "sdmc:/cfg/y.ini"), h2, FS_SHA256_SIZE);
+}
+
+static void test_state_without_kept_loads(void)
+{
+    static fs_state_t st;
+    char err[160];
+    st.nkept = 7;
+    CHECK(fs_state_parse("{\"schema\": 1}", FS_LANG_EN, &st, err, sizeof(err)));
+    CHECK_EQ_INT(st.nkept, 0);
+    fs_state_init(&st);
+    char *json = fs_state_serialize(&st);
+    CHECK(json != NULL && strstr(json, "kept") == NULL); /* absent when empty */
+    free(json);
+}
+
+static void test_state_kept_full(void)
+{
+    static fs_state_t st;
+    uint8_t h[FS_SHA256_SIZE];
+    memset(h, 0x43, sizeof(h));
+    fs_state_init(&st);
+    for (int i = 0; i < FS_STATE_MAX_KEPT; i++) {
+        char p[64];
+        snprintf(p, sizeof(p), "sdmc:/k/%d.ini", i);
+        CHECK(fs_state_set_kept(&st, p, h));
+    }
+    CHECK_EQ_INT(st.nkept, 256);
+    CHECK(!fs_state_set_kept(&st, "sdmc:/k/one-more.ini", h)); /* the 257th */
+    CHECK_EQ_INT(st.nkept, 256);
+    CHECK(fs_state_set_kept(&st, "sdmc:/k/0.ini", h)); /* replacing needs no room */
+}
+
+static void test_state_kept_rejects(void)
+{
+    static fs_state_t st;
+    char err[200], json[700];
+#define SHA "\"sha256\": \"4141414141414141414141414141414141414141414141414141414141414141\""
+    const char *bodies[] = {
+        "[{\"path\": \"sdmc:/a/b\", \"sha256\": \"zz\"}]",                                  /* bad hex */
+        "[{\"path\": \"/a/b\", " SHA "}]",                                                      /* not an SD path */
+        "[{\"path\": \"sdmc:/a\", " SHA "}, {\"path\": \"sdmc:/A\", " SHA "}]",                     /* same file twice */
+        "[{\"path\": \"sdmc:/a\"}]",                                                        /* no hash */
+        "[{" SHA "}]",                                                                       /* no path */
+        "[{\"path\": \"sdmc:/a\", " SHA ", \"extra\": 1}]",                                     /* unknown key */
+        "[{\"path\": \"sdmc:/a\", \"path\": \"sdmc:/b\", " SHA "}]",                            /* repeated key */
+        "[1]",                                                                              /* not an object */
+        "{}",                                                                               /* not a list */
+    };
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        const char *body = bodies[i];
+        snprintf(json, sizeof(json), "{\"schema\": 1, \"kept\": %s}", body);
+        err[0] = '\0';
+        CHECK(!fs_state_parse(json, i % 2 ? FS_LANG_ES : FS_LANG_EN, &st, err, sizeof(err)));
+        CHECK(strstr(err, "kept") != NULL);
+        CHECK_EQ_INT(st.nkept, 0);
+    }
+#undef SHA
+    snprintf(json, sizeof(json), "{\"schema\": 1, \"kept\": [], \"kept\": []}"); /* repeated top-level key */
+    CHECK(!fs_state_parse(json, FS_LANG_EN, &st, err, sizeof(err)));
+}
+
 int main(void)
 {
     fs_state_init(&empty);
@@ -733,6 +823,10 @@ int main(void)
     test_ctrnand_files();
     test_gm9_and_ctrnand_share_state();
     test_gm9_aux();
+    test_state_kept_roundtrip();
+    test_state_without_kept_loads();
+    test_state_kept_full();
+    test_state_kept_rejects();
     test_messages();
     return CHECK_DONE();
 }
