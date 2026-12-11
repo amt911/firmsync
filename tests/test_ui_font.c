@@ -108,6 +108,18 @@ static void test_has_all(void)
     CHECK(!fs_ui_font_has_all("abc\xFF", has_latin, NULL)); /* an invalid byte is U+FFFD: missing */
 }
 
+/* The glyph lookup answers the alternate index for a code point it lacks; mkbcfnt makes that the glyph of '?' (index 31 in
+ * the baked fonts), so '?' itself must still count as present (it is always in the glyph list). */
+static void test_glyph_present(void)
+{
+    CHECK(fs_ui_glyph_present('a', 40, 31));
+    CHECK(!fs_ui_glyph_present(0x3042, 31, 31)); /* あ: the lookup gave the alternate glyph */
+    CHECK(fs_ui_glyph_present('?', 31, 31));     /* the real '?' sits at the alternate index */
+    CHECK(fs_ui_glyph_present(' ', 31, 31));
+    CHECK(!fs_ui_glyph_present(0xFFFD, 31, 31));
+    CHECK(!fs_ui_glyph_present(0x3F3F, 31, 31)); /* not just any code point whose low byte is '?' */
+}
+
 /* ---- ellipsize: every ASCII character is 1 wide, any other 2, "…" 3 ---- */
 static float fake_width(void *ctx, const char *s)
 {
@@ -216,6 +228,7 @@ int main(void)
     test_fit();
     test_next();
     test_has_all();
+    test_glyph_present();
     test_ellipsize();
     test_ellipsize_small_buffer();
     test_ellipsize_is_logarithmic();

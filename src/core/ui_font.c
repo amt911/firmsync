@@ -82,6 +82,11 @@ bool fs_ui_font_has_all(const char *s, bool (*has)(void *ctx, uint32_t cp), void
     return true;
 }
 
+bool fs_ui_glyph_present(uint32_t cp, uint32_t index, uint32_t alter)
+{
+    return cp == ' ' || cp == '?' || index != alter;
+}
+
 /* Byte offset of the k-th character of s (the length when s has fewer). */
 static size_t char_offset(const char *s, size_t k)
 {

@@ -353,3 +353,17 @@ first and creates the database only when AM says it is not available; never with
 - libctru v2.7.1 `libctru/source/util/decompress/decompress.c` (called from citro3d `source/tex3ds.c:144`/`:189`) caps what it writes at the output size and stops reading at the input's end, but an LZ11 back-reference's distance is only asserted in `iov_sub` (`:257-274`, used for the back-reference at `:401`). *(source: libctru v2.7.1 `libctru/source/util/decompress/decompress.c:257-274` and `:401`, citro3d v1.7.1 `source/tex3ds.c:144` and `:189`, read 2026-12-10 and re-checked 2026-12-11)* A crafted `.t3x` can therefore crash the app or copy memory from before the buffer into the texture. *(inference, from the assert in the source; not reproduced)* `fs_t3x_check` (`src/core/t3x.c`) walks the whole stream first (type `0x11`, header size equal to the texture's, every back-reference within the bytes produced so far, never reading past the end, output exactly the texture's size), and the bytes it checked are the bytes that are loaded. *(code: `udb_sd_copy` and `fs_app_udb_sheets` in `src/app.c` call `fs_t3x_check` on the buffer, `ui_search` in `src/main.c` hands that same buffer to `fs_ui_icons_load` in `src/ui.c`, which passes `s[i].data` to `C2D_SpriteSheetLoadFromMem`)*
 - The input buffer is not kept after loading: `C2D_SpriteSheetLoadFromMem` calls `Tex3DS_TextureImport(data, size, &sheet->tex, NULL, false)` *(source: citro2d v1.7.0 `source/spritesheet.c:42-47`, read 2026-12-10)*; citro3d mallocs the header and sub-texture table (:82), initialises the texture (:118) and decompresses into it (:135-189) *(source: citro3d v1.7.1 `source/tex3ds.c`, read 2026-12-10)*. FirmSync therefore frees the downloaded sheet right after loading it.
 - Known limit: when `universal-db-info.json` fails to download but `sheets.json` exists, the SD record is trusted. If it is older than the `full.json` just downloaded, the icon indexes may not match (wrong icons, not a crash); `full.json` carries no revision to compare. *(code: `fs_app_udb_sheets` in `src/app.c`, the `have_info` and `current` paths)*
+
+## Strings with "?" drew in the system font: mkbcfnt's alternate glyph is the "?" (fix/font-fallback, 2026-12-11)
+
+- `layout()` in `src/ui.c` uses a bundled font only when every character has a glyph, judged as "the glyph lookup did not return
+  the font's `alterCharIndex`". In every baked font `alterCharIndex` is 31, and glyph 31 **is the real `?`** (CMAP: U+003F -> 31;
+  mkbcfnt makes the alternate glyph the one of "?", not index 0 / the space as first assumed). So `?` always looked "missing"
+  and every string containing one fell back to the wide, letter-spaced system font (with the fake-bold double pass): "Write to
+  the SD card?", "Add Checkpoint?", every `¿...?` of the ES texts, "Install anyway?", "Is Wi-Fi on?" ... No other code point of
+  `build/font-chars.txt` was affected (checked for all 12 fonts).
+- Fix: `fs_ui_glyph_present()` (`src/core/ui_font.c`, host-tested, sabotage rows `font-qmark` and `font-missing`) counts `?` and
+  space as present; a character that was never baked (Japanese) still gets the alternate index and still falls back.
+  `tools/check-fonts.py` (run by the font rules of the Makefile, self-test in `make test`) reads each baked BCFNT and fails the build
+  when the alternate glyph is not `?`, when a code point of the list below U+0180 is not baked, or when U+3042 is.
+- Lesson: "index == alternate" means "missing" only if the alternate glyph is not a character you also draw.

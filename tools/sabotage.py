@@ -419,6 +419,11 @@ ROWS = [
      'if (rest < counts[s]) {', 'if (rest <= counts[s]) {', "test-udb_icons"),
     ('udb-color-hash', 'a colour starts with #', 'src/core/udb_icons.c',
      "strlen(s) != 7 || s[0] != '#'", "strlen(s) != 7", "test-udb_icons"),
+    # --- bundled UI font (src/core/ui_font.c) ---
+    ("font-qmark", "'?' counts as a glyph the font has (mkbcfnt's alternate glyph is the '?' one)", "src/core/ui_font.c",
+     "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),
+    ("font-missing", "a character the font lacks (the alternate glyph) still counts as missing", "src/core/ui_font.c",
+     "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || cp == '?' || index != alter || index == alter;", "test-ui_font"),
 ]
 
 
