@@ -32,7 +32,7 @@ tools/azahar/run.sh --3dsx FirmSync.3dsx --out /tmp/run1 --seed seed-dir --steps
 - **Kept settings (`keep`):** `keep-scenarios.sh --3dsx FAKE.3dsx --out DIR [a b c-en c-es]` (a build with
   `-DFIRMSYNC_FAKE_LUMA_RELEASE`, so the self-update check makes no request) seeds a Demo app (`3ds/Demo.3dsx`, `keep = 3ds/Demo/settings.ini`)
   with the two copies and, for a and b, the record B in `state.json`, and checks every result with `sha256sum` on `OUT/sd`. The
-  emulator has no network, so the Demo app's release check fails and the sync still runs, which shows that it is local. The buttons of the
+  Demo app's release check is a real request that answers HTTP 404 (the emulator reaches GitHub); the sync runs either way, which shows that it is local. The buttons of the
   three-answer question are touched at `543 691` (A), `641 691` (X), `739 691` (B) on the 1280x960 display.
 
 - **Azahar's crash dialog** ("Unfortunately, Azahar seems to have crashed") appears in most runs while the emulated app keeps

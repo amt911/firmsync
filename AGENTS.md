@@ -357,7 +357,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     the mismatch and does not write unless the user forces it.
   - **Updating Luma also updates `boot.3dsx` and `config/ssl/cacert.pem`** from the same release zip
     (configurable paths, defaults `sdmc:/boot.3dsx` and `sdmc:/config/ssl/cacert.pem`), each validated
-    (3DSX magic; PEM with at least one certificate) and written through the safe-write function.
+    before writing (3DSX magic; PEM with at least one certificate) and written through the safe-write function.
   - **Milestone 4 also downloads the updates** (user, confirmed the same day): milestone 4 checks
     the latest Luma3DS and GodMode9 releases *and* downloads, unpacks and validates their archives into
     `sdmc:/3ds/firmsync/tmp/`; installing stays in milestones 5 and 7.
@@ -376,7 +376,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     `nand:/rw/luma/payloads/GodMode9.firm` with the SD payload (read-only); a mismatch or a missing
     file offers the copy, with the on-screen confirmation and the safe-write function. Default
     `ctrnand_payload_sync = true` (the spec had false). Payload only — GM9 runs without `gm9/`.
-    Ships in milestone 6 with Luma's sync (same write path).
+    Ships in milestone 6 with Luma's.
   - **"Venga, dale a todo"** (2026-12-09): plan and run milestone 4 and the UI without a plan-approval round.
   - **The research and milestone 3 PRs were pushed, opened and merged by the agent** ("mergealo tú
     directamente"), per PR: the *never push / never merge* defaults below stand for anything else.

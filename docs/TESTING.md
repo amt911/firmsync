@@ -358,7 +358,7 @@ y justo después de instalar o actualizar esa app; solo con apps instaladas y ac
 ### Emulador: ajustes guardados
 
 `tools/azahar/keep-scenarios.sh --3dsx FirmSync.3dsx --out /tmp/keep` (el `.3dsx` con `CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE`)
-comprueba con `sha256sum` los casos a, b, c-en y c-es sin red. Demuestra el flujo y la pantalla, no la consola.
+comprueba con `sha256sum` los casos a, b, c-en y c-es (la comprobación de la app Demo es una petición real que recibe 404; la sincronización es local en cualquier caso). Demuestra el flujo y la pantalla, no la consola.
 
 ### Apps — un CIA con sus archivos en un zip (consola real)
 

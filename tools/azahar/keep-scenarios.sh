@@ -1,6 +1,6 @@
 #!/bin/bash
-# The kept-settings ("keep") scenarios, on fixtures and without network (the Demo app's release check fails, which also shows
-# that the sync is local):
+# The kept-settings ("keep") scenarios, on fixtures (the Demo app's release check is a real request that answers HTTP 404;
+# the sync is local either way):
 #
 #   tools/azahar/keep-scenarios.sh --3dsx FAKE.3dsx --out DIR [names...]
 #

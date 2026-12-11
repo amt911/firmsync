@@ -150,8 +150,8 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - A kept file's state is three hashes: S (the SD file), E (`extras/<app>/<path>`) and B (the hash both sides had when FirmSync last synced it,
   `state.json` `"kept"`). The decision is in `src/core/keep.c`: S only saves, E only applies, S = E records B, E = B saves, S = B applies,
   anything else (no B, or both changed) is a conflict and is asked. B is written only after a write succeeded. *(code: `fs_keep_decide`; host tests)*
-- The sync reads only the SD, so it runs after a check even when every release request failed. In Azahar, with no network, the Demo app's
-  release check fails and `keep Demo: saved|applied …` still appears. *(measured: `tools/azahar/keep-scenarios.sh`, 2026-12-11)*
+- The sync reads only the SD, so it runs after a check even when every release request failed. In Azahar the Demo app's release check is a real
+  request that answers HTTP 404 (the emulator reaches GitHub), and `keep Demo: saved|applied …` still appears: the sync is local either way. *(measured: `tools/azahar/keep-scenarios.sh`, 2026-12-11)*
 - A write goes through `fs_safe_write`, so the replaced file stays as `<file>.bak` next to it: beside the SD file for an apply, beside
   `extras/<app>/<file>` for a save. Deleting a file on one side is not a change: the other copy restores it.
 - The three-answer question's buttons are 90 px wide (`fs_ui_choice_button_rect`); label fit: see `docs/FINDINGS.md`.
