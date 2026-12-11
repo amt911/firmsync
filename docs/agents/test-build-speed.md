@@ -27,6 +27,10 @@ won't spend an afternoon retrying.
 | --- | --- | --- | --- | --- |
 | 2026-12-09 | `make mutation`, all of `src/core/` (5057 valid mutants, 8 chunks of 40 in parallel) | 1 | 18 min 9 s | 0 (score 0.805) |
 | 2026-12-09 | first mutation design: every mutant ran the whole `make test` (8 binaries relinked) | — | ~4 s per mutant, ~1 h projected | stopped |
+| 2026-12-11 | `make mutation`, all of `src/core/`, box shared with another session (load ~7 of 24) | 1 | killed at the 1 h cap, no score | timed out |
+| 2026-12-11 | 5 files (keep, config, state, ui_layout, ui_view): 13 771 valid mutants, 8 jobs | 1 | 90 min cap reached after keep + config (~5 300 analysed, ~60 per min): ~4 h projected for these 5 | timed out |
+| 2026-12-11 | the same 3 files that were left, changed lines only (`--lines`, 762 mutants), 12 jobs | 1 | 9 min 28 s | 0 (score 0.73) |
+| 2026-12-11 | `MUTATION_BASE=v0.3.4 tools/mutation.sh src/core/ui_view.c src/core/hash.c` (58 mutants, hash.c left out) | 1 | 28 s | 0 (score 0.79) |
 
 ## Before / after
 
