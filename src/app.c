@@ -1948,6 +1948,10 @@ static void plan_extras_for(fs_app *app, int i, bool fresh, fs_extras_scan *scan
         fs_log("%s: %s", e->name, err);
         return;
     }
+    /* Kept settings belong to the settings sync, never to the extras plan. */
+    if (fs_keep_filter_scan(e, scan) > 0 && scan->n == 0) {
+        return;
+    }
     if (fs_extras_plan_build(&app->cfg, &app->state, fresh, scan, fs_extras_disk_state, NULL, app->lang, plan) != FS_EXTRAS_OK) {
         *state = 2;
         fs_log("%s: %s", e->name, plan->detail); /* the full reason; the short line goes on screen */
@@ -2139,6 +2143,35 @@ static const char *base_of(const char *path)
     return b != NULL ? b + 1 : path;
 }
 
+/* A zip file that is a kept setting stays with the settings sync unless neither side has it yet: it is dropped from the scan,
+ * so the zip plan never writes or records it. The zip's own bytes are still read by name when a plan item asks for them. */
+static void zip_keep_filter(fs_app *app, const fs_app_entry_t *e, struct fs_zip_job *job)
+{
+    if (e->nkeep == 0) {
+        return;
+    }
+    size_t out = 0;
+    for (size_t k = 0; k < job->scan.n; k++) {
+        const char *rel = job->scan.files[k].rel;
+        char sd[FS_PATH_MAX + 8], ex[FS_PATH_MAX + 64];
+        bool fit = snprintf(sd, sizeof(sd), "sdmc:/%s", rel) < (int)sizeof(sd) &&
+                   snprintf(ex, sizeof(ex), FS_EXTRAS_DIR "/%s/%s", e->name, rel) < (int)sizeof(ex);
+        bool skip = fit && fs_keep_zip_skips(e, rel, fs_file_exists(sd), fs_file_exists(ex));
+        if (skip) {
+            fs_log(FS_TR(app->lang, "keep %s: zip file left to the settings sync %s", "keep %s: archivo del zip dejado a la sincronización de ajustes %s"), e->name, rel);
+            continue;
+        }
+        if (out != k) {
+            job->scan.files[out] = job->scan.files[k];
+        }
+        out++;
+    }
+    for (size_t k = out; k < job->scan.n; k++) {
+        memset(&job->scan.files[k], 0, sizeof(job->scan.files[k]));
+    }
+    job->scan.n = out;
+}
+
 bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
 {
     if (i < 0 || (size_t)i >= app->cfg.napps) {
@@ -2254,6 +2287,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         fs_app_cia_discard(app, i);
         return app_fail_k(app, e, fail, err);
     }
+    zip_keep_filter(app, e, job);
     fs_extras_result pr = fs_extras_plan_build_ex(&app->cfg, &app->state, rt->status == FS_APP_NOT_INSTALLED, &job->scan, fs_extras_disk_state, NULL,
                                                   zip_prev_hash, app, app->lang, &job->plan);
     if (pr != FS_EXTRAS_OK) {
@@ -3157,4 +3191,237 @@ size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
         eligible[i] = app->cfg.apps[i].enabled && !app->apps[i].blocked && app->apps[i].checked && !app->apps[i].failed;
     }
     return fs_apps_missing(status, eligible, n, out, outmax);
+}
+
+/* ===== kept settings (core/keep.h): the sync between the SD and extras/<section>/ ============================== */
+
+/* Installed according to local facts only: a .3dsx at its path, the CIA title AM lists (the one state.json recorded), or zip
+ * files state.json recorded. Never what the release check found. */
+static bool keep_installed(const fs_app *app, int i)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    if (e->format == FS_APP_FMT_ZIP) {
+        return fs_state_zip_count(&app->state, e->name) > 0;
+    }
+    if ((e->format == FS_APP_FMT_3DSX || e->format == FS_APP_FMT_BOTH) && e->path[0] != '\0' && fs_file_exists(e->path)) {
+        return true;
+    }
+    if (e->format == FS_APP_FMT_CIA || e->format == FS_APP_FMT_BOTH) {
+        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->cia_asset, fs_apps_cia_sections(&app->cfg, e->repo) == 1);
+        if (rec != NULL) {
+            fs_am_title am = fs_am_query_title(rec->title_id);
+            return am.queried && am.installed;
+        }
+    }
+    return false;
+}
+
+static void keep_problem(fs_app *app, const fs_app_entry_t *e, const char *logged, const char *shown)
+{
+    fs_log("keep %s: %s", e->name, logged);
+    say(app, true, "%s: %s", e->name, shown);
+}
+
+/* Records B for what the two sides now share: SAME items and every written item, with the hash of the side it came from. */
+static void keep_record(fs_app *app, const fs_keep_plan *plan, const bool done[FS_EXTRAS_MAX_FILES], fs_keep_choice choice, bool *dirty)
+{
+    for (size_t k = 0; k < plan->n; k++) {
+        const fs_keep_item *it = &plan->items[k];
+        fs_keep_action act = it->action;
+        if (act == FS_KEEP_CONFLICT) {
+            act = choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_APPLY : choice == FS_KEEP_CHOICE_CONSOLE ? FS_KEEP_SAVE : FS_KEEP_NONE;
+        }
+        const uint8_t *sha = NULL;
+        if (act == FS_KEEP_SAME) {
+            sha = it->s_sha;
+        } else if (done[k] && act == FS_KEEP_SAVE) {
+            sha = it->s_sha;
+        } else if (done[k] && act == FS_KEEP_APPLY) {
+            sha = it->e_sha;
+        }
+        if (sha == NULL) {
+            continue;
+        }
+        char path[FS_PATH_MAX + 8];
+        if (snprintf(path, sizeof(path), "sdmc:/%s", it->rel) >= (int)sizeof(path)) {
+            continue;
+        }
+        const uint8_t *old = fs_state_kept_hash(&app->state, path);
+        if (old != NULL && memcmp(old, sha, FS_SHA256_SIZE) == 0) {
+            continue;
+        }
+        if (fs_state_set_kept(&app->state, path, sha)) {
+            *dirty = true;
+        } else {
+            fs_log("keep: no room in state.json for %s", path);
+        }
+    }
+}
+
+/* One app: list both sides, plan, apply with `choice` (NONE in the sync), record. Remembers the conflicts left. */
+static void keep_run(fs_app *app, int i, fs_keep_choice choice, bool *dirty)
+{
+    static fs_extras_scan e_scan, s_scan; /* ~20 KiB each: static like the other listings */
+    static fs_keep_plan plan;
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    const bool dry = app->cfg.dry_run;
+    char err[FS_MSG_MAX] = "";
+    bool done[FS_EXTRAS_MAX_FILES];
+    fs_keep_apply_result res;
+
+    rt->keep_conflicts = 0;
+    rt->keep_more[0] = '\0';
+    memset(rt->keep_first, 0, sizeof(rt->keep_first));
+    if (fs_extras_list(e->name, &e_scan, app->lang, err, sizeof(err)) == FS_EXTRAS_LIST_FAILED ||
+        fs_keep_list_sd(e, &s_scan, app->lang, err, sizeof(err)) == FS_EXTRAS_LIST_FAILED) {
+        keep_problem(app, e, err, err);
+        return;
+    }
+    if (fs_keep_plan_build(&app->cfg, &app->state, (size_t)i, &e_scan, &s_scan, app->lang, &plan) != FS_KEEP_PLAN_OK) {
+        keep_problem(app, e, plan.detail, plan.error);
+        return;
+    }
+    memset(done, 0, sizeof(done));
+    memset(&res, 0, sizeof(res));
+    bool ok = fs_keep_apply(&app->cfg, &app->state, (size_t)i, &plan, choice, dry, app->lang, &res, done, err, sizeof(err));
+    if (dry) {
+        for (size_t k = 0; k < plan.n; k++) {
+            if (plan.items[k].action == FS_KEEP_CONFLICT && choice == FS_KEEP_CHOICE_NONE) {
+                fs_log("keep %s: would ask %s", e->name, plan.items[k].rel);
+            }
+        }
+    } else {
+        keep_record(app, &plan, done, choice, dirty);
+        app->keep_saved += res.saved;
+        app->keep_applied += res.applied;
+        unsigned left = 0;
+        for (size_t k = 0; k < plan.n; k++) {
+            if (plan.items[k].action != FS_KEEP_CONFLICT || (choice != FS_KEEP_CHOICE_NONE && done[k])) {
+                continue;
+            }
+            if (left < 4) {
+                snprintf(rt->keep_first[left], sizeof(rt->keep_first[left]), "%s", plan.items[k].rel);
+            }
+            left++;
+        }
+        rt->keep_conflicts = left;
+        if (left > 4) {
+            snprintf(rt->keep_more, sizeof(rt->keep_more), FS_TR(app->lang, "+%u more", "+%u más"), left - 4);
+        }
+    }
+    if (!ok) {
+        keep_problem(app, e, err, err);
+    }
+}
+
+/* What the sync did, on the status line: after the message already there (a check's result), or alone. */
+static void keep_report(fs_app *app, bool append)
+{
+    if (app->keep_saved + app->keep_applied == 0) {
+        return;
+    }
+    char t[96];
+    snprintf(t, sizeof(t), FS_TR(app->lang, "Settings: %u saved, %u applied", "Ajustes: %u guardados, %u aplicados"), app->keep_saved, app->keep_applied);
+    fs_log("%s", t);
+    if (append && app->message[0] != '\0') {
+        size_t n = strlen(app->message);
+        snprintf(app->message + n, sizeof(app->message) - n, "  %s", t);
+    } else {
+        say(app, false, "%s", t);
+    }
+}
+
+/* state.json once per sync: the new records and the pruned ones. */
+static void keep_finish(fs_app *app, bool dirty)
+{
+    if (app->cfg.dry_run || !app->state_ok) {
+        return;
+    }
+    if (fs_keep_prune_records(&app->state, &app->cfg) > 0) {
+        dirty = true;
+    }
+    if (dirty) {
+        char err[FS_MSG_MAX];
+        if (!save_state(app, err, sizeof(err))) {
+            fs_log("keep: state.json not saved: %s", err);
+            say(app, true, "%s", err);
+        }
+    }
+}
+
+void fs_app_keep_sync(fs_app *app, int i)
+{
+    app->keep_saved = app->keep_applied = 0;
+    if (!app->cfg_ok) {
+        return;
+    }
+    size_t lo = i < 0 ? 0 : (size_t)i, hi = i < 0 ? app->cfg.napps : (size_t)i + 1;
+    if (hi > app->cfg.napps) {
+        return;
+    }
+    bool dirty = false;
+    for (size_t k = lo; k < hi; k++) {
+        const fs_app_entry_t *e = &app->cfg.apps[k];
+        fs_app_rt *rt = &app->apps[k];
+        rt->keep_conflicts = 0;
+        if (!e->enabled || e->nkeep == 0 || !keep_installed(app, (int)k)) {
+            continue;
+        }
+        if (!app->state_ok) { /* no record could be kept: nothing is synced */
+            keep_problem(app, e, "state.json is unreadable; settings sync skipped", FS_TR(app->lang, "state.json is unreadable: settings were not synced.", "state.json no se puede leer: no se sincronizaron los ajustes."));
+            continue;
+        }
+        keep_run(app, (int)k, FS_KEEP_CHOICE_NONE, &dirty);
+    }
+    keep_finish(app, dirty);
+    keep_report(app, true);
+}
+
+int fs_app_keep_conflicts(const fs_app *app, int *apps, int max)
+{
+    int n = 0;
+    for (size_t i = 0; i < app->cfg.napps && n < max; i++) {
+        if (app->cfg.apps[i].enabled && app->apps[i].keep_conflicts > 0) {
+            apps[n++] = (int)i;
+        }
+    }
+    return n;
+}
+
+void fs_app_keep_lines(const fs_app *app, int i, const char **lines, int max, int *n)
+{
+    *n = 0;
+    if (i < 0 || (size_t)i >= app->cfg.napps || max < 1) {
+        return;
+    }
+    const fs_app_rt *rt = &app->apps[i];
+    lines[(*n)++] = FS_TR(app->lang, "Different on the SD and in the saved copy:", "Distintos en la SD y en la copia guardada:");
+    for (unsigned k = 0; k < 4 && k < rt->keep_conflicts && *n < max; k++) {
+        lines[(*n)++] = rt->keep_first[k];
+    }
+    if (rt->keep_conflicts > 4 && *n < max) {
+        lines[(*n)++] = rt->keep_more;
+    }
+}
+
+void fs_app_keep_resolve(fs_app *app, int i, fs_keep_choice choice)
+{
+    if (i < 0 || (size_t)i >= app->cfg.napps || !app->cfg.apps[i].enabled || app->cfg.apps[i].nkeep == 0) {
+        return;
+    }
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    if (choice == FS_KEEP_CHOICE_NONE) {
+        fs_log("keep %s: asked, the user chose Later: nothing written", e->name);
+        return;
+    }
+    if (!app->state_ok || app->cfg.dry_run) {
+        return;
+    }
+    fs_log("keep %s: asked, the user chose %s", e->name, choice == FS_KEEP_CHOICE_SAVED ? "the saved settings" : "this console's settings");
+    app->keep_saved = app->keep_applied = 0;
+    bool dirty = false;
+    keep_run(app, i, choice, &dirty);
+    keep_finish(app, dirty);
+    keep_report(app, false);
 }
