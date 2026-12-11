@@ -66,9 +66,15 @@ What exists today (main at 228cc5b):
    - "Use the saved ones" writes E → S for those files.
    - "Keep this console's" saves S → E.
    - Either way B is recorded, so the question does not come back.
-3. **Install.** When an app is installed, its kept files come from `extras/` as today's install extras do. They appear in
-   the install confirmation, and B is recorded afterwards.
-4. **Update.** The update's extras plan leaves kept paths to the sync: no `<file>.new` for a kept file.
+3. **Install and update.** The extras plans of install and update leave kept paths to the sync (agent's call, so option A
+   holds on install too). Right after the install or update, the sync runs on that app.
+   - With no file on the SD, the saved copy is written: the "E only" case.
+   - When the console already has a different file, for example an app installed by another tool before FirmSync knew it,
+     that is a conflict, and FirmSync asks.
+   - The install confirmation still lists the kept files as "settings kept".
+4. **Which apps sync** (agent's call): an app counts when the Apps page shows it as installed, at any version. That is
+   the local status: the `.3dsx` record, the CIA title in AM, or the zip files recorded. So the sync does not need the
+   network. `enabled = false` apps are skipped, because the user asked FirmSync to leave them alone.
 5. **Where the result shows.**
    - Each action is one line in `log.txt`, for example `keep cloudpoint: saved 3ds/Cloudpoint/user.key`, `applied …`,
      `asked: used the saved settings`.
@@ -101,13 +107,24 @@ What exists today (main at 228cc5b):
   - it repeats within the list or in another section (no silent "last one wins");
   - a component starts with a space or contains a comma.
 
-  `fs_extras_dest_check` runs again right before each write to the SD. The same check guards writes into `extras/`,
-  which must stay below `sdmc:/3ds/firmsync/extras/<section>/`.
-- **Limits.** Kept files count toward the app's extras limits (64 files, 4 MiB each, 16 MiB, 8 levels). Over a limit,
-  nothing is synced for that app, and the reason is logged and shown.
+  `fs_extras_dest_check` runs again right before each write to the SD.
+- **Writes into `extras/`** (agent's call) use a separate pure check, not `fs_extras_dest_check`, which forbids
+  `3ds/firmsync/`. The target must be exactly `sdmc:/3ds/firmsync/extras/<section>/<kept path>`, for a section and path
+  that passed the load checks. It is checked when the sync is planned and again right before each write.
+  `fs_safe_write` already accepts SD paths under `3ds/firmsync/` (`state.json` and `apps.ini` are written there), so its
+  own checks stay as they are.
+- **Limits** (agent's call): one budget per app folder, for plain extras and kept files together (64 files, 4 MiB each,
+  16 MiB, 8 levels), as today's listing of `extras/<section>/` counts it. Over a limit, neither that app's extras plan
+  nor its sync runs, and the reason is logged and shown, as today.
+- **Zip apps** (agent's call): a kept path that the app's zip also ships belongs to the sync.
+  - When the SD already has the file, the zip plan skips it and logs why.
+  - When the SD has no file and there is no saved copy, the zip writes it as today. Its default settings still arrive.
 - **Records.** B lives in `state.json` as a new array `kept`: absolute SD path plus SHA-256, with a fixed maximum
   (builder: size it, for example 256). It is per console, because `state.json` is per console. Copying `extras/` and
   `apps.ini` between consoles is the user's whole action.
+  - Each sync drops the records of paths no longer kept (agent's call). Otherwise a stale B would return if the path
+    were added back later.
+  - A full array refuses that app's sync with a message, like the other limits.
 - **Pure decision logic** goes in `src/core/keep.c` (`include/core/keep.h`), host-tested (TDD, coverage and mutation
   gates). It covers parsing a `keep` list, expanding folders from two listings (SD and extras) into file pairs, and the
   table above. IO (listing, hashing, reading, `fs_safe_write`) stays on the 3DS side, through callbacks like
@@ -117,11 +134,15 @@ What exists today (main at 228cc5b):
   - Extras side: the backup must not stay inside `extras/<section>/` as a plain extra. The builder chooses between the
     listing ignoring the safe write's side files of kept paths, and a backup location outside `extras/`, then records
     the choice.
-- **The conflict question** uses the existing confirmation dialog: one dialog per app.
-  - The title names the app.
-  - The lines list the conflicting files.
-  - Yes = "Use the saved settings", No = "Keep this console's".
-  - New strings come in English and Spanish.
+- **The conflict question** is one dialog per app, built on the existing confirmation dialog, with three answers (agent's
+  call: a stray B must never choose for the user).
+  - **A: "Use the saved settings"** writes E → S for the conflicting files.
+  - **X: "Keep this console's"** saves S → E.
+  - **B: "Later"** writes nothing, records nothing, and asks again at the next check.
+  - The title names the app. The lines list the conflicting files: the first few, then "+N more". The full list goes to
+    the log.
+  - The A answer keeps the dialog's guard (half a second plus a full key release, `fs_ui_confirm_step`). New strings come
+    in English and Spanish.
 - **Release.** This ships as `v0.4.0`, under the standing grants (PR with the verdict comment, merge, release). The UI
   polish work, planned as `v0.4.0`, becomes `v0.5.0`.
 
