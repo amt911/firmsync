@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/anim.h"
 #include "core/check_progress.h"
 #include "core/logwrap.h"
 #include "core/shape.h"
@@ -75,6 +76,14 @@ struct fs_ui {
     C2D_SpriteSheet udb_sheets[FS_UDB_SHEETS_MAX]; /* Universal-DB's icon sheets, loaded while its browser is open */
     int udb_counts[FS_UDB_SHEETS_MAX];             /* sub-images of each */
     int udb_n;                                     /* sheets loaded (0 = placeholders only) */
+    /* motion (include/core/anim.h): every value is a function of osGetTime(), nothing runs by itself */
+    uint64_t start_ms;  /* first frame of fs_ui_draw: the start-up entrance counts from here */
+    bool started;
+    bool startup_over;  /* a page change inside the entrance ended it */
+    int drawn_page;     /* the page the tweens below were last aimed at */
+    int page_dir;       /* +1 = went right (to Apps), -1 = went left */
+    fs_tween page;      /* 0 -> 1 over FS_ANIM_PAGE_MS after a page change; rests on 1 */
+    fs_tween tab_x;     /* x of the green tab highlight */
 };
 
 /* The last frame may still be drawing with textures about to be freed: C3D_FrameBegin waits until the GPU has finished the
@@ -495,6 +504,66 @@ static void draw_icon(fs_ui *ui, const fs_ui_icon *ic, float x, float y, float s
          size - 4.0f);
 }
 
+/* ---- motion helpers ------------------------------------------------------------------------- */
+
+/* Colour `c` with alpha `a` (0..1). */
+static u32 with_alpha(u32 c, float a)
+{
+    if (a < 0.0f)
+        a = 0.0f;
+    if (a > 1.0f)
+        a = 1.0f;
+    return (c & 0x00FFFFFFu) | ((u32)(a * 255.0f + 0.5f) << 24);
+}
+
+/* A fade is a rectangle of the background colour over the area, never alpha on each shape. */
+static void fade(float x, float y, float w, float h, u32 bg, float alpha)
+{
+    if (alpha > 0.0f)
+        C2D_DrawRectSolid(x, y, 0.0f, w, h, with_alpha(bg, alpha));
+}
+
+/* Everything drawn after this moves by (dx, dy) whole pixels; (0, 0) puts the view back. */
+static void shift(float dx, float dy)
+{
+    C2D_Flush();
+    C2D_ViewReset();
+    C2D_ViewTranslate(dx, dy);
+}
+
+#define STARTUP_TOTAL_MS (2 * FS_ANIM_STARTUP_STAGGER_MS + FS_ANIM_STARTUP_ITEM_MS)
+
+/* Start-up progress 0..1 of item 0 (logo), 1 (first card / rows), 2 (second card); 1 when it is over or has not begun. */
+static float startup_p(const fs_ui *ui, int item)
+{
+    if (!ui->started || ui->startup_over)
+        return 1.0f;
+    return fs_anim_startup((uint64_t)osGetTime() - ui->start_ms, item);
+}
+
+/* Once per frame, before anything is drawn: aim the tweens at the model. */
+static void motion_update(fs_ui *ui, const fs_ui_model *m)
+{
+    uint64_t now = (uint64_t)osGetTime();
+    float tx = (float)fs_ui_tab_rect(m->page == 1 ? 1 : 0).x;
+    if (!ui->started) {
+        ui->started = true;
+        ui->start_ms = now;
+        ui->drawn_page = m->page;
+        fs_tween_jump(&ui->page, 1.0f);
+        fs_tween_jump(&ui->tab_x, tx);
+    }
+    if (m->page != ui->drawn_page) {
+        ui->page_dir = m->page > ui->drawn_page ? 1 : -1;
+        ui->drawn_page = m->page;
+        fs_tween_jump(&ui->page, 0.0f);
+        fs_tween_to(&ui->page, 1.0f, now, FS_ANIM_PAGE_MS);
+        if (now - ui->start_ms < STARTUP_TOTAL_MS)
+            ui->startup_over = true;
+    }
+    fs_tween_to(&ui->tab_x, tx, now, FS_ANIM_PAGE_MS);
+}
+
 static void draw_header(fs_ui *ui, const fs_ui_model *m)
 {
     char buf[40];
@@ -502,6 +571,7 @@ static void draw_header(fs_ui *ui, const fs_ui_model *m)
     if (ui->atlas != NULL) { /* the sharp 22 px logo; its "FS" is text, drawn at run time */
         C2D_DrawImageAt(C2D_SpriteSheetGetImage(ui->atlas, ui_logo_idx), 8, 3, 0.0f, NULL, 1.0f, 1.0f); /* full colour, untinted */
         text(ui, "FS", 19, 14, 8, C_TEXT, ALIGN_CENTER, true, 0);
+        fade(8, 3, 22, 22, C_HEADER, 1.0f - startup_p(ui, 0));
     }
     float w = text(ui, "FirmSync", 36, 14, 15, C_TEXT, ALIGN_LEFT, true, 0);
     text(ui, m->version, 36 + w + 8, 15, 10, C_MUTED, ALIGN_LEFT, false, 0);
@@ -590,11 +660,16 @@ static void draw_footer(fs_ui *ui, const fs_ui_model *m)
     text(ui, m->footer, 392, 231, 9, C_MUTED, ALIGN_RIGHT, false, 384 - (tw + 14) - 8);
 }
 
-static void draw_top_main(fs_ui *ui, const fs_ui_model *m)
+static void draw_top_main(fs_ui *ui, const fs_ui_model *m, float dx)
 {
-    draw_header(ui, m);
-    draw_card(ui, &m->cards[0], 36);
-    draw_card(ui, &m->cards[1], 132);
+    for (int i = 0; i < 2; i++) { /* start-up: card i + 1 rises 12 px while it fades in */
+        float p = startup_p(ui, i + 1);
+        float y = i == 0 ? 36 : 132;
+        shift(dx, fs_shape_snap((float)FS_ANIM_STARTUP_RISE_PX * (1.0f - p)));
+        draw_card(ui, &m->cards[i], y);
+        fade(8, y, 384, 88, C_BG, 1.0f - p);
+    }
+    shift(dx, 0);
     draw_footer(ui, m);
 }
 
@@ -623,9 +698,10 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool select
     text(ui, r->source, 380, y + 27, 8, C_MUTED, ALIGN_RIGHT, false, 100); /* where its releases come from */
 }
 
-static void draw_top_apps(fs_ui *ui, const fs_ui_model *m)
+static void draw_top_apps(fs_ui *ui, const fs_ui_model *m, float dx)
 {
-    draw_header(ui, m);
+    float p = startup_p(ui, 1); /* the rows area is start-up item 1 */
+    shift(dx, fs_shape_snap((float)FS_ANIM_STARTUP_RISE_PX * (1.0f - p)));
     if (m->napps == 0) {
         rrect_outline(ui, 8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
         text(ui, m->apps_notice[0], 200, 76, 14, C_TEXT, ALIGN_CENTER, true, 360);
@@ -644,15 +720,22 @@ static void draw_top_apps(fs_ui *ui, const fs_ui_model *m)
             rrect(ui, 394, ty, 3, th, 1.5f, C_OK);
         }
     }
+    fade(8, 36, 390, 188, C_BG, 1.0f - p);
+    shift(dx, 0);
     draw_footer(ui, m);
 }
 
 static void draw_top(fs_ui *ui, const fs_ui_model *m)
 {
+    draw_header(ui, m); /* the header never moves */
+    float e = fs_anim_ease_out(fs_tween_value(&ui->page, (uint64_t)osGetTime())); /* page switch: 1 at rest */
+    float dx = fs_shape_snap((float)(ui->page_dir * FS_ANIM_PAGE_SLIDE_PX) * (1.0f - e));
     if (m->page == 1)
-        draw_top_apps(ui, m);
+        draw_top_apps(ui, m, dx);
     else
-        draw_top_main(ui, m);
+        draw_top_main(ui, m, dx);
+    shift(0, 0);
+    fade(0, 28, TOP_W, 212, C_BG, 1.0f - e); /* below the header */
 #if defined(FIRMSYNC_AUTORUN) || defined(FIRMSYNC_FAKE_AM_REFUSAL) || defined(FIRMSYNC_TEST_QUERY) || defined(FIRMSYNC_FAKE_SELF_RELEASE) || defined(FIRMSYNC_FAKE_LUMA_RELEASE) || defined(FIRMSYNC_FAKE_CTRNAND_ENV)
     /* A build made for emulator tests (no confirmation, or a faked AM refusal) must never pass for a real one. */
     rrect(ui, 190, 5, 112, 18, 9, C_ERR);
@@ -715,15 +798,22 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             rrect(ui, 12, 22, fw < 6.0f ? 6.0f : fw, 6, 3, C_OK);
         }
     } else {
+        float hx = fs_shape_snap(fs_tween_value(&ui->tab_x, (uint64_t)osGetTime()));
+        fs_ui_rect r0 = fs_ui_tab_rect(0);
+        float cover[2]; /* how much of each tab the green highlight is under, 0..1 */
         for (int t = 0; t < 2; t++) {
             fs_ui_rect r = fs_ui_tab_rect(t);
-            bool active = m->page == t;
-            if (active)
-                rrect(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_OK);
-            else
+            float lo = hx > (float)r.x ? hx : (float)r.x;
+            float hi = hx < (float)r.x ? hx + (float)r.w : (float)(r.x + r.w); /* the highlight is as wide as a tab */
+            cover[t] = hi > lo ? (hi - lo) / (float)r.w : 0.0f;
+            if (cover[t] < 1.0f)
                 rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_DISABLED, C_CARD_LINE, 1);
+        }
+        rrect(ui, hx, (float)r0.y, (float)r0.w, (float)r0.h, 8, C_OK);
+        for (int t = 0; t < 2; t++) {
+            fs_ui_rect r = fs_ui_tab_rect(t);
             text(ui, fs_ui_text(m->lang, t == 0 ? FS_STR_TAB_FIRMWARE : FS_STR_TAB_APPS), (float)r.x + r.w / 2.0f,
-                 (float)r.y + r.h / 2.0f, 11, active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)r.w - 8);
+                 (float)r.y + r.h / 2.0f, 11, fs_anim_mix(C_MUTED, C_ON_OK, cover[t]), ALIGN_CENTER, true, (float)r.w - 8);
         }
         if (m->page == 1) { /* Universal-DB switch: a chip you can touch */
             fs_ui_rect c = fs_ui_browser_chip_rect();
@@ -910,6 +1000,7 @@ static void scene(C3D_RenderTarget *t)
 
 void fs_ui_draw(fs_ui *ui, const fs_ui_model *m)
 {
+    motion_update(ui, m);
     frame_begin(ui);
     scene(ui->top);
     draw_top(ui, m);
@@ -1263,6 +1354,8 @@ fs_ui *fs_ui_init(const char **why)
         *why = "out of memory";
         return NULL;
     }
+    fs_tween_jump(&ui->page, 1.0f); /* dialogs may draw before the first fs_ui_draw: at rest */
+    fs_tween_jump(&ui->tab_x, (float)fs_ui_tab_rect(0).x);
 
     gfxInitDefault();
     if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE)) {

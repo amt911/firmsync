@@ -4,6 +4,11 @@
 // [-DFIRMSYNC_UI_DEMO_LANG=1]". Screens: 0 main, 1 confirm dialog, 2 log viewer, 3 progress bar, 4 Universal-DB results
 // with icons (the sheets are read from sdmc:/3ds/firmsync/udb/universal-db-{0,1}.t3x: seed them; without them: tiles).
 // R or the EN/ES chip flips the language (English is the default); the sample data follows.
+// D-pad left/right (or the tabs) switch between the Firmware and Apps pages; the Apps page has 8 sample rows, D-pad up/down moves
+// the selection. -DFIRMSYNC_UI_DEMO_AUTOPLAY injects a fixed timeline of those actions (table AUTOPLAY below, ms since the start)
+// through the same code path real input uses, and logs each one ("autoplay: <index> <action>") to log.txt so tools/azahar/drive.py's
+// `until TEXT` can sync on it. Real input keeps working; without the flag nothing changes. The emulator harness can only touch
+// the screen, so this is how motion (slide, glide) is photographed. sdmc:/3ds/firmsync must exist (seed it).
 #ifdef FIRMSYNC_UI_DEMO
 #include <3ds.h>
 #include <stdio.h>
@@ -13,7 +18,9 @@
 #include "core/t3x.h"
 #include "core/ui_text.h"
 #include "core/ui_view.h"
+#include "core/ui_layout.h"
 #include "fsutil.h"
+#include "log.h"
 #include "ui/model.h"
 #include "ui/ui.h"
 
@@ -71,6 +78,32 @@ static void fill_demo_model(fs_ui_model *m, int lang)
     g->note_ok = false;
     snprintf(g->note, sizeof(g->note), "%s",
              tr(lang, "Your 2 custom scripts are kept", "Tus 2 scripts propios se conservan"));
+
+    static const struct {
+        const char *name, *versions;
+        fs_ui_status st;
+        const char *en, *es;
+    } APPS[8] = {
+        {"Checkpoint", "v3.9.1", FS_UI_UP_TO_DATE, "Up to date", "Al día"},
+        {"FBI", "v2.6.0 -> v2.6.1", FS_UI_UPDATE_AVAILABLE, "Update available", "Actualización disponible"},
+        {"Universal-Updater", "v3.3.0", FS_UI_UP_TO_DATE, "Up to date", "Al día"},
+        {"GodMode9", "v2.2.2 -> v2.2.3", FS_UI_UPDATE_AVAILABLE, "Update available", "Actualización disponible"},
+        {"3DShell", "v1.4", FS_UI_UP_TO_DATE, "Up to date", "Al día"},
+        {"Anemone3DS", "not installed", FS_UI_UNKNOWN, "Not installed", "No instalada"},
+        {"Mandy", "v0.6", FS_UI_UP_TO_DATE, "Up to date", "Al día"},
+        {"ftpd", "v3.1.0", FS_UI_UP_TO_DATE, "Up to date", "Al día"},
+    };
+    m->napps = 8;
+    for (int i = 0; i < 8; i++) {
+        fs_ui_app_row *r = &m->apps[i];
+        snprintf(r->name, sizeof(r->name), "%s", APPS[i].name);
+        snprintf(r->versions, sizeof(r->versions), "%s", APPS[i].versions);
+        r->status = APPS[i].st;
+        snprintf(r->status_text, sizeof(r->status_text), "%s", tr(lang, APPS[i].en, APPS[i].es));
+        snprintf(r->source, sizeof(r->source), "GitHub");
+    }
+    snprintf(m->install_line1, sizeof(m->install_line1), "%s", tr(lang, "Install", "Instalar"));
+    snprintf(m->install_line2, sizeof(m->install_line2), "%s", APPS[0].name);
 
     m->action_enabled[FS_UI_ACT_CHECK] = true;
     m->action_enabled[FS_UI_ACT_UPDATE_GM9] = true;
@@ -181,6 +214,36 @@ static void demo_udb(fs_ui *ui, const fs_ui_model *m)
 }
 #endif
 
+#ifdef FIRMSYNC_UI_DEMO_AUTOPLAY
+/* The fixed timeline, ms since the first frame. Add entries (X to open the confirm, B to close it) at the end, in time order. */
+static const struct {
+    uint32_t at_ms;
+    fs_ui_action act;
+    const char *name;
+} AUTOPLAY[] = {
+#define AP_DOWN(t) {(t), FS_UI_ACT_SELECT_DOWN, "down"}
+#define AP_UP(t) {(t), FS_UI_ACT_SELECT_UP, "up"}
+    {4000, FS_UI_ACT_PAGE_APPS, "page apps"}, /* rest 4 s after the start-up, then to the Apps page */
+    /* hold D-pad down: 7 steps 50 ms apart (all 8 rows), rest from 6000 */
+    AP_DOWN(8000), AP_DOWN(8050), AP_DOWN(8100), AP_DOWN(8150), AP_DOWN(8200), AP_DOWN(8250), AP_DOWN(8300),
+    /* hold D-pad up: 7 steps 50 ms apart, rest from 8300 */
+    AP_UP(11000), AP_UP(11050), AP_UP(11100), AP_UP(11150), AP_UP(11200), AP_UP(11250), AP_UP(11300),
+    /* 3 single steps down, 300 ms apart, rest after */
+    AP_DOWN(14000), AP_DOWN(14300), AP_DOWN(14600),
+    {17500, FS_UI_ACT_PAGE_FIRMWARE, "page firmware"}, /* back, then rest */
+};
+#define AUTOPLAY_N ((int)(sizeof(AUTOPLAY) / sizeof(AUTOPLAY[0])))
+
+/* The next action due `elapsed` ms after the start (one per frame), or FS_UI_ACT_NONE. */
+static fs_ui_action autoplay_next(uint64_t elapsed, int *next)
+{
+    if (*next >= AUTOPLAY_N || elapsed < AUTOPLAY[*next].at_ms)
+        return FS_UI_ACT_NONE;
+    fs_log("autoplay: %d %s", *next, AUTOPLAY[*next].name); /* the index makes each line unique for `until` */
+    return AUTOPLAY[(*next)++].act;
+}
+#endif
+
 static void console_fallback(const char *why)
 {
     gfxInitDefault();
@@ -220,6 +283,10 @@ int main(void)
 #endif
 
     bool exiting = false;
+#ifdef FIRMSYNC_UI_DEMO_AUTOPLAY
+    int ap_next = 0;
+    uint64_t ap_start = 0;
+#endif
 #if FIRMSYNC_UI_DEMO_SCREEN == 1
     (void)demo_confirm(ui, &m);
 #elif FIRMSYNC_UI_DEMO_SCREEN == 2
@@ -236,7 +303,27 @@ int main(void)
         if (touched)
             hidTouchRead(&tp);
 
-        switch (fs_ui_poll(&m, down, touched, tp.px, tp.py)) {
+        fs_ui_action act = fs_ui_poll(&m, down, touched, tp.px, tp.py);
+#ifdef FIRMSYNC_UI_DEMO_AUTOPLAY
+        if (ap_start == 0)
+            ap_start = osGetTime();
+        if (act == FS_UI_ACT_NONE)
+            act = autoplay_next(osGetTime() - ap_start, &ap_next);
+#endif
+        switch (act) {
+        case FS_UI_ACT_PAGE_FIRMWARE:
+            m.page = 0;
+            break;
+        case FS_UI_ACT_PAGE_APPS:
+            m.page = 1;
+            break;
+        case FS_UI_ACT_SELECT_UP:
+        case FS_UI_ACT_SELECT_DOWN:
+            if (m.page == 1) {
+                m.app_selected = fs_ui_select_move(m.app_selected, m.napps, act == FS_UI_ACT_SELECT_UP ? -1 : 1);
+                m.app_scroll = fs_ui_apps_scroll(m.app_selected, m.app_scroll, m.napps);
+            }
+            break;
         case FS_UI_ACT_EXIT:
             exiting = true;
             break;
@@ -245,9 +332,12 @@ int main(void)
             break;
         case FS_UI_ACT_TOGGLE_LANG: {
             int lang = m.lang == 1 ? 0 : 1;
-            int permille = m.progress_permille;
+            int permille = m.progress_permille, page = m.page, sel = m.app_selected, scroll = m.app_scroll;
             fill_demo_model(&m, lang);
             m.progress_permille = permille;
+            m.page = page;
+            m.app_selected = sel;
+            m.app_scroll = scroll;
             break;
         }
         case FS_UI_ACT_CHECK:
