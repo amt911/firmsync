@@ -1396,6 +1396,8 @@ static void run_ui(fs_ui *ui, fs_app *app)
         }
         build_model(&s);
         const fs_ui_action act = fs_ui_poll(&s.model, down, touched, tp.px, tp.py);
+        if (fs_ui_press(s.ui, act)) /* one frame of the pressed control, then the action */
+            present(&s);
         switch (act) {
         case FS_UI_ACT_EXIT:
             exiting = true; /* never mid-operation: those run inside the calls below */

@@ -96,6 +96,8 @@ struct fs_ui {
     } pills[3];
     float shown_permille;  /* progress bar fill, follows the model's value */
     uint64_t progress_ms;  /* when it was last advanced */
+    fs_ui_action pressed;  /* the control last pressed (fs_ui_press) and when: drawn pressed for FS_ANIM_PRESS_MS */
+    uint64_t pressed_ms;
 };
 
 /* The last frame may still be drawing with textures about to be freed: C3D_FrameBegin waits until the GPU has finished the
@@ -543,6 +545,59 @@ static void shift(float dx, float dy)
     C2D_ViewTranslate(dx, dy);
 }
 
+/* A control pressed less than FS_ANIM_PRESS_MS ago: fill 25 % toward the header colour, content 1 px lower. */
+static bool is_pressed(const fs_ui *ui, fs_ui_action act)
+{
+    uint64_t now = (uint64_t)osGetTime();
+    return ui->pressed == act && now >= ui->pressed_ms && now - ui->pressed_ms < FS_ANIM_PRESS_MS;
+}
+
+static u32 press_fill(const fs_ui *ui, fs_ui_action act, u32 fill)
+{
+    return is_pressed(ui, act) ? fs_anim_mix(fill, C_HEADER, 0.25f) : fill;
+}
+
+static float press_dy(const fs_ui *ui, fs_ui_action act)
+{
+    return is_pressed(ui, act) ? 1.0f : 0.0f;
+}
+
+bool fs_ui_press(fs_ui *ui, fs_ui_action act)
+{
+    bool control = (act >= 0 && act < FS_UI_ACT_COUNT) || act == FS_UI_ACT_PAGE_FIRMWARE || act == FS_UI_ACT_PAGE_APPS ||
+                   act == FS_UI_ACT_TOGGLE_LANG || act == FS_UI_ACT_TOGGLE_BROWSER || act == FS_UI_ACT_SELF_UPDATE;
+    if (!control)
+        return false;
+    ui->pressed = act;
+    ui->pressed_ms = (uint64_t)osGetTime();
+    return true;
+}
+
+/* Dialog and picker entrance: eased 0 -> 1 over FS_ANIM_DIALOG_MS from open_ms (1 if the clock went back). Content drawn
+ * between entrance_begin and entrance_end sits FS_ANIM_DIALOG_RISE_PX * (1 - e) px lower, under a C_BG cover of alpha
+ * 1 - e. Hit rectangles never move: only the drawing does. */
+static float entrance_p(uint64_t open_ms)
+{
+    uint64_t now = (uint64_t)osGetTime();
+    if (now < open_ms)
+        return 1.0f;
+    return fs_anim_ease_out((float)(now - open_ms) / (float)FS_ANIM_DIALOG_MS);
+}
+
+static void entrance_begin(float e)
+{
+    if (e < 1.0f)
+        shift(0, fs_shape_snap((float)FS_ANIM_DIALOG_RISE_PX * (1.0f - e)));
+}
+
+static void entrance_end(float e, float x, float y, float w, float h)
+{
+    if (e < 1.0f) {
+        shift(0, 0);
+        fade(x, y, w, h, C_BG, 1.0f - e);
+    }
+}
+
 #define STARTUP_TOTAL_MS (2 * FS_ANIM_STARTUP_STAGGER_MS + FS_ANIM_STARTUP_ITEM_MS)
 
 /* Start-up progress 0..1 of item 0 (logo), 1 (first card / rows), 2 (second card); 1 when it is over or has not begun. */
@@ -839,14 +894,15 @@ static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, float left_px
         return;
     text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 100);
     fs_ui_rect c = fs_ui_lang_chip_rect();
-    rrect_outline(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 13, C_DISABLED, C_CARD_LINE, 1);
+    float dy = press_dy(ui, FS_UI_ACT_TOGGLE_LANG);
+    rrect_outline(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 13, press_fill(ui, FS_UI_ACT_TOGGLE_LANG, C_DISABLED), C_CARD_LINE, 1);
     for (int i = 0; i < 2; i++) {
         float hx = (float)c.x + 3 + i * (float)(c.w / 2 - 3);
         float hw = (float)(c.w / 2 - 3);
         bool active = (lang == 1) == (i == 1);
         if (active)
             rrect(ui, hx, (float)c.y + 3, hw, (float)c.h - 6, 10, C_OK);
-        text(ui, i == 0 ? "EN" : "ES", hx + hw / 2, (float)c.y + (float)c.h / 2, 11,
+        text(ui, i == 0 ? "EN" : "ES", hx + hw / 2, (float)c.y + (float)c.h / 2 + dy, 11,
              active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, 0);
     }
 }
@@ -886,26 +942,29 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             float hi = hx < (float)r.x ? hx + (float)r.w : (float)(r.x + r.w); /* the highlight is as wide as a tab */
             cover[t] = hi > lo ? (hi - lo) / (float)r.w : 0.0f;
             if (cover[t] < 1.0f)
-                rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_DISABLED, C_CARD_LINE, 1);
+                rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8,
+                              press_fill(ui, t == 0 ? FS_UI_ACT_PAGE_FIRMWARE : FS_UI_ACT_PAGE_APPS, C_DISABLED), C_CARD_LINE, 1);
         }
         rrect(ui, hx, (float)r0.y, (float)r0.w, (float)r0.h, 8, C_OK);
         for (int t = 0; t < 2; t++) {
             fs_ui_rect r = fs_ui_tab_rect(t);
             text(ui, fs_ui_text(m->lang, t == 0 ? FS_STR_TAB_FIRMWARE : FS_STR_TAB_APPS), (float)r.x + r.w / 2.0f,
-                 (float)r.y + r.h / 2.0f, 11, fs_anim_mix(C_MUTED, C_ON_OK, cover[t]), ALIGN_CENTER, true, (float)r.w - 8);
+                 (float)r.y + r.h / 2.0f + press_dy(ui, t == 0 ? FS_UI_ACT_PAGE_FIRMWARE : FS_UI_ACT_PAGE_APPS), 11, fs_anim_mix(C_MUTED, C_ON_OK, cover[t]), ALIGN_CENTER, true, (float)r.w - 8);
         }
         if (m->page == 1) { /* Universal-DB switch: a chip you can touch */
             fs_ui_rect c = fs_ui_browser_chip_rect();
             if (m->browser_on)
-                rrect(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_OK);
+                rrect(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, press_fill(ui, FS_UI_ACT_TOGGLE_BROWSER, C_OK));
             else
-                rrect_outline(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_DISABLED, C_CARD_LINE, 1);
+                rrect_outline(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, press_fill(ui, FS_UI_ACT_TOGGLE_BROWSER, C_DISABLED),
+                              C_CARD_LINE, 1);
             text(ui, fs_ui_text(m->lang, m->browser_on ? FS_STR_CHIP_UDB_ON : FS_STR_CHIP_UDB_OFF), (float)c.x + c.w / 2.0f,
-                 (float)c.y + c.h / 2.0f, 9, m->browser_on ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)c.w - 6);
+                 (float)c.y + c.h / 2.0f + press_dy(ui, FS_UI_ACT_TOGGLE_BROWSER), 9, m->browser_on ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)c.w - 6);
         } else if (m->self_chip) { /* a FirmSync update is waiting: a chip to touch */
             fs_ui_rect c = fs_ui_self_chip_rect();
-            rrect(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_WARN);
-            text(ui, fs_ui_text(m->lang, FS_STR_CHIP_SELF), (float)c.x + c.w / 2.0f, (float)c.y + c.h / 2.0f, 9, C_ON_WARN, ALIGN_CENTER, true,
+            rrect(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, press_fill(ui, FS_UI_ACT_SELF_UPDATE, C_WARN));
+            text(ui, fs_ui_text(m->lang, FS_STR_CHIP_SELF), (float)c.x + c.w / 2.0f,
+                 (float)c.y + c.h / 2.0f + press_dy(ui, FS_UI_ACT_SELF_UPDATE), 9, C_ON_WARN, ALIGN_CENTER, true,
                  (float)c.w - 6);
         } else {
             text(ui, fs_ui_text(m->lang, FS_STR_APPS_HINT), 308, 16, 8, C_MUTED, ALIGN_RIGHT, false, 90);
@@ -916,10 +975,11 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
         fs_ui_rect r = fs_ui_action_rect(i);
         bool on = m->action_enabled[i] && !busy;
         u32 accent = ACTIONS[i].color;
-        rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 12, on ? C_CARD : C_DISABLED,
+        float dy = press_dy(ui, (fs_ui_action)i);
+        rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 12, press_fill(ui, (fs_ui_action)i, on ? C_CARD : C_DISABLED),
                       on ? accent : C_CARD_LINE, 2);
-        badge(ui, (float)r.x + 22, (float)r.y + 36, on ? accent : C_CARD_LINE);
-        text(ui, ACTIONS[i].key, (float)r.x + 22, (float)r.y + 36, 12, C_ON_BTN, ALIGN_CENTER, true, 0);
+        badge(ui, (float)r.x + 22, (float)r.y + 36 + dy, on ? accent : C_CARD_LINE);
+        text(ui, ACTIONS[i].key, (float)r.x + 22, (float)r.y + 36 + dy, 12, C_ON_BTN, ALIGN_CENTER, true, 0);
         const char *l1 = fs_ui_text(m->lang, ACTIONS[i].line1), *l2 = fs_ui_text(m->lang, ACTIONS[i].line2);
         if (m->page == 1 && i == FS_UI_ACT_UPDATE_LUMA) { /* X installs or updates the selected app */
             l1 = m->install_line1;
@@ -931,8 +991,8 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             l1 = fs_ui_text(m->lang, FS_STR_BTN_ALL_1);
             l2 = fs_ui_text(m->lang, FS_STR_BTN_ALL_2);
         }
-        text(ui, l1, (float)r.x + 44, (float)r.y + 28, 12, on ? C_TEXT : C_MUTED, ALIGN_LEFT, true, 97);
-        text(ui, l2, (float)r.x + 44, (float)r.y + 45, 10, on ? C_TEXT : C_MUTED, ALIGN_LEFT, false, 97);
+        text(ui, l1, (float)r.x + 44, (float)r.y + 28 + dy, 12, on ? C_TEXT : C_MUTED, ALIGN_LEFT, true, 97);
+        text(ui, l2, (float)r.x + 44, (float)r.y + 45 + dy, 10, on ? C_TEXT : C_MUTED, ALIGN_LEFT, false, 97);
     }
 
     if (m->message[0] == '\0' && m->page == 1 && !busy && m->napps > 0)
@@ -1169,6 +1229,7 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
     bool answer = false;
 
     fs_ui_confirm_init(&st);
+    const uint64_t open_ms = (uint64_t)osGetTime(); /* the entrance; the guard above is not changed by it */
     aptHook(&cookie, on_apt_hook, (void *)&resumed);
     while (aptMainLoop()) {
         if (resumed) { /* back from HOME / sleep: the guard starts again */
@@ -1190,7 +1251,10 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
         scene(ui->top);
         draw_top(ui, m);
         scene(ui->bottom);
+        float e = entrance_p(open_ms);
+        entrance_begin(e);
         draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st), icon);
+        entrance_end(e, 0, 0, FS_UI_BOTTOM_W, 240);
         C3D_FrameEnd(0);
     }
     aptUnhook(&cookie);
@@ -1205,6 +1269,7 @@ fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *
     fs_ui_choice_result answer = FS_UI_CHOICE_LATER; /* closing the app is "Later": nothing chosen for the user */
 
     fs_ui_confirm_init(&st);
+    const uint64_t open_ms = (uint64_t)osGetTime(); /* the entrance; the guard above is not changed by it */
     aptHook(&cookie, on_apt_hook, (void *)&resumed);
     while (aptMainLoop()) {
         if (resumed) {
@@ -1226,7 +1291,10 @@ fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *
         scene(ui->top);
         draw_top(ui, m);
         scene(ui->bottom);
+        float e = entrance_p(open_ms);
+        entrance_begin(e);
         draw_bottom_choice(ui, m->lang, title, lines, nlines, fs_ui_confirm_armed(&st));
+        entrance_end(e, 0, 0, FS_UI_BOTTOM_W, 240);
         C3D_FrameEnd(0);
     }
     aptUnhook(&cookie);
@@ -1325,7 +1393,6 @@ static void draw_bottom_list(fs_ui *ui, int lang, const char *title, const char 
     text(ui, buf, 26, 86, 11, C_MUTED, ALIGN_LEFT, false, 270);
     if (footer != NULL && footer[0] != '\0')
         text(ui, footer, 26, 110, 10, C_MUTED, ALIGN_LEFT, false, 270);
-    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), 10, NULL);
 }
 
 int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs_ui_app_row *rows, int n, const char *footer)
@@ -1334,6 +1401,7 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
     fs_tween sel_y, scroll_y; /* like the Apps list: 38 px per row */
     fs_tween_jump(&sel_y, 0.0f);
     fs_tween_jump(&scroll_y, 0.0f);
+    const uint64_t open_ms = (uint64_t)osGetTime();
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown(), rep = hidKeysDownRepeat();
@@ -1355,11 +1423,17 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
         scene(ui->top);
         draw_header(ui, m);
         uint64_t now = (uint64_t)osGetTime();
+        float e = entrance_p(open_ms);
         fs_tween_to(&sel_y, (float)(LIST_ROW_PITCH * sel), now, FS_ANIM_SELECT_MS);
         fs_tween_to(&scroll_y, (float)(LIST_ROW_PITCH * scroll), now, FS_ANIM_SELECT_MS);
+        entrance_begin(e);
         draw_app_list(ui, rows, n, fs_tween_value(&sel_y, now), fs_tween_value(&scroll_y, now));
+        entrance_end(e, 0, 28, 400, 212);
         scene(ui->bottom);
+        entrance_begin(e);
         draw_bottom_list(ui, m->lang, title, footer, sel, n);
+        entrance_end(e, 0, 0, FS_UI_BOTTOM_W, 208);
+        draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_LOG_BAR_BACK), 10, NULL);
         C3D_FrameEnd(0);
     }
     return -1;
@@ -1375,6 +1449,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
 {
     bool confirmed = false;
     char buf[160];
+    const uint64_t open_ms = (uint64_t)osGetTime();
     while (aptMainLoop()) {
         hidScanInput();
         u32 held = hidKeysHeld();
@@ -1390,8 +1465,10 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
             break;
         }
         frame_begin(ui);
+        float e = entrance_p(open_ms);
         scene(ui->top);
         draw_header(ui, m);
+        entrance_begin(e);
         rrect_outline(ui, 8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
         fs_ui_build_pick_title(m->lang, app_name, buf, sizeof(buf));
         text(ui, buf, 200, 70, 14, C_TEXT, ALIGN_CENTER, true, 360);
@@ -1402,7 +1479,9 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
             fs_ui_build_pick_more(m->lang, buf, sizeof(buf));
             text(ui, buf, 200, 168, 10, C_WARN, ALIGN_CENTER, false, 380);
         }
+        entrance_end(e, 0, 28, 400, 212);
         scene(ui->bottom);
+        entrance_begin(e);
         text(ui, app_name, 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 296);
         for (int k = 0; k < FS_PICK_VISIBLE && st->scroll + k < st->n; k++) {
             int idx = st->scroll + k;
@@ -1416,6 +1495,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
         draw_pick_button(ui, fs_pick_up_rect(), "^", st->cursor > 0);
         draw_pick_button(ui, fs_pick_down_rect(), "v", st->cursor < st->n - 1);
         draw_pick_button(ui, fs_pick_ok_rect(), fs_ui_text(m->lang, FS_STR_PICK_OK), fs_pick_marked(st) > 0);
+        entrance_end(e, 0, 0, FS_UI_BOTTOM_W, 208);
         draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_PICK_BAR), 10, NULL);
         C3D_FrameEnd(0);
     }
@@ -1508,6 +1588,7 @@ fs_ui *fs_ui_init(const char **why)
         return NULL;
     }
     fs_tween_jump(&ui->page, 1.0f); /* dialogs may draw before the first fs_ui_draw: at rest */
+    ui->pressed = FS_UI_ACT_NONE;
     fs_tween_jump(&ui->tab_x, (float)fs_ui_tab_rect(0).x);
 
     gfxInitDefault();

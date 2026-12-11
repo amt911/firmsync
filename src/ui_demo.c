@@ -352,6 +352,8 @@ int main(void)
 #if FIRMSYNC_UI_DEMO_SCREEN == 3 && defined(FIRMSYNC_UI_DEMO_AUTOPLAY)
         demo_progress(&m); /* steps the bar so the follow shows */
 #endif
+        if (fs_ui_press(ui, act)) /* as in main.c: one frame of the pressed control, then the action */
+            fs_ui_draw(ui, &m);
         switch (act) {
         case FS_UI_ACT_PAGE_FIRMWARE:
             m.page = 0;
