@@ -1,0 +1,5 @@
+# a: only the SD copy changed since the last sync: it is saved to extras, no question
+untilframe 120
+clickuntil 563 552 keep Demo: saved @120
+pause 3
+shot keep-a-status-en

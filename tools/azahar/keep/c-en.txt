@@ -1,0 +1,10 @@
+# c (en): no record and the copies differ: the three-answer question; touch "Use saved" (A)
+untilframe 120
+clickuntil 563 552 conflict left for the user @120
+pause 3
+shot keep-c-dialog-en
+pause 2
+click 543 691
+until asked, the user chose the saved settings @60
+pause 3
+shot keep-c-after-en
