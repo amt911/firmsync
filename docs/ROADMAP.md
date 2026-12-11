@@ -40,5 +40,7 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 3. **Crisp text:** bundled Noto Sans bitmap fonts drawn 1:1 (`feat/crisp-text`).
 4. **Universal-DB icons:** shown while searching. Done on branch `feat/udb-icons` (steps in `docs/TESTING.md` § Iconos de Universal-DB; console test by the user pending).
 5. **A non-blocking update check:** the app must not look frozen while it checks (user, 2026-12-10: "al final de todo eso").
+   Done on `feat/check-progress`: the check shows the current item, a bar and a spinner, and B cancels it; the console test steps are in
+   `docs/TESTING.md`.
 6. **Sharper icons, boxes and logo, with animations** (user, 2026-12-10: "los iconos y recuadros, así como el logo dentro de la
    app, están demasiado pixelados y no tiene animaciones… para el final"). Needs its own design (brainstorming) first.

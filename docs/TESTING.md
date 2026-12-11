@@ -476,3 +476,19 @@ Escribe solo en `sdmc:/3ds/firmsync/udb/` (dos hojas `universal-db-0.t3x` y `uni
 4. **Sin Wi-Fi.** Con las hojas ya en la SD, apaga el Wi-Fi de la consola y busca. PASS: la búsqueda falla igual que antes (no se puede bajar la lista de apps), sin cuelgue; FirmSync no arranca la búsqueda sin red aunque las hojas estén en la SD. Con la lista ya abierta (Wi-Fi encendido y luego apagado), los iconos que ya salen se quedan.
 5. **Memoria.** Abre y cierra la búsqueda cinco veces y después instala una app de la lista (X o A en su pantalla). PASS: no hay `Iconos de Universal-DB: no hay memoria lineal suficiente` en `log.txt`, los iconos salen las cinco veces y la instalación termina bien (los iconos se liberan antes de instalar).
 6. **Hoja rechazada (solo si ocurre).** Si `log.txt` dice `Se rechaza la hoja de Universal-DB ... (...)` o `Iconos de Universal-DB: la hoja N no se pudo cargar`, la app sigue con cuadros de color y funciona igual: dímelo con ese `log.txt`.
+
+## Comprobar sin que parezca colgada
+
+No escribe nada. Con varias apps en `apps.ini` (cuantas más, mejor se ve).
+
+1. **Progreso.** A. PASS: mientras comprueba, el texto cambia en cada elemento (`Checking <nombre> (N/M)…`; en español
+   `Comprobando <nombre> (N/M)…`), la barra avanza y los puntos del indicador se mueven; la pantalla nunca se queda quieta.
+2. **Cancelar.** A otra vez y B a la mitad. PASS: el mensaje es `Check cancelled: N of M checked.` (en español
+   `Comprobación cancelada: N de M comprobados.`); las filas ya comprobadas conservan su estado, las demás dicen `Not checked`
+   (`Sin comprobar`) y no hay ninguna fila en rojo. `log.txt` no registra un `ERROR` por la cancelación.
+3. **Volver a comprobar.** A sin tocar B. PASS: todo se comprueba con normalidad, igual que antes.
+4. **HOME durante la comprobación.** A, pulsa HOME y vuelve a la app. PASS: la comprobación sigue donde iba y termina
+   con normalidad (HOME solo pausa: `aptMainLoop()` bloquea y devuelve true al volver; no cancela). Después, A otra vez y
+   cierra la app desde HOME (cerrar software): PASS: sale limpia, sin pantalla de error (solo ese cierre hace que
+   `!aptMainLoop()` cancele la comprobación).
+5. **Sin Wi-Fi.** Apaga el Wi-Fi y A. PASS: sale el mensaje de red de siempre, sin resumen de cancelación.

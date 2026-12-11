@@ -9,6 +9,7 @@
 
 #include "core/msgfmt.h"
 #include "core/appslist.h"
+#include "core/check_progress.h"
 #include "core/content.h"
 #include "core/hash.h"
 #include "core/extras.h"
@@ -306,7 +307,10 @@ static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, fs_
     }
     if (app->udb_state != 1) {
         snprintf(err, errlen, "%s", app->udb_error);
-        log_check_error(app, name, err);
+        /* a cancelled fetch leaves udb_state 2 / udb_error set; free_udb runs right after the check loops */
+        if (!(app->check_active && app->check_cancelled)) { /* B aborted the download: not an error, nothing to log */
+            log_check_error(app, name, err);
+        }
         return false;
     }
     return true;
@@ -363,7 +367,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         w->gr[k] = FS_GH_NO_ASSET;
     }
     if (src->kind == FS_SRC_UDB) {
-        if (!fetch_udb(app, src, name, NULL, NULL, err, errlen)) {
+        if (!fetch_udb(app, src, name, app->check_active ? app->check_net : NULL, app->check_active ? app->check_ctx : NULL, err, errlen)) {
             return FETCH_FAIL;
         }
         for (int k = 0; k < 3; k++) {
@@ -401,10 +405,12 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         return FETCH_OK;
     }
 #endif
-    if (!fs_net_get(url, src->kind == FS_SRC_GITHUB ? "application/vnd.github+json" : "application/json", false, API_MAX, NULL,
-                    NULL, &resp, app->lang, neterr, sizeof(neterr))) {
+    if (!fs_net_get(url, src->kind == FS_SRC_GITHUB ? "application/vnd.github+json" : "application/json", false, API_MAX,
+                    app->check_active ? app->check_net : NULL, app->check_active ? app->check_ctx : NULL, &resp, app->lang, neterr, sizeof(neterr))) {
         snprintf(err, errlen, "%s", neterr);
-        log_check_error(app, name, neterr);
+        if (!(app->check_active && app->check_cancelled)) { /* B aborted the request: not an error, nothing to log */
+            log_check_error(app, name, neterr);
+        }
         return FETCH_FAIL;
     }
     fs_rate_info info;
@@ -729,7 +735,46 @@ bool fs_app_install_offered(const fs_app *app, int i)
            (rt->status == FS_APP_NOT_INSTALLED || rt->status == FS_APP_UPDATE || rt->status == FS_APP_UNKNOWN_VERSION);
 }
 
-void fs_app_check(fs_app *app)
+/* One step of fs_app_check: false when the hook says cancel (check_cancelled is set). */
+static bool check_step_ok(fs_app *app, int done, int total, const char *name)
+{
+    if (app->check_step != NULL && !app->check_step(app->check_ctx, done + 1, total, name)) {
+        app->check_cancelled = true;
+    }
+    return !app->check_cancelled;
+}
+
+/* A cancelled check leaves no half answers: the item in flight and every one not reached show "Not checked" (no failure,
+ * no error). The first `done` enabled items, in check order, finished and keep their result. */
+static void cancel_reset(fs_app *app, int done)
+{
+    int n = 0;
+    for (int i = 0; i < 2; i++) {
+        if (!app->comps[i].enabled) {
+            continue;
+        }
+        if (n++ >= done) {
+            app->comps[i].checked = false;
+            app->comps[i].status = FS_CS_UNKNOWN;
+            app->comps[i].error[0] = '\0';
+        }
+    }
+    for (size_t i = 0; i < app->cfg.napps; i++) {
+        if (!app->cfg.apps[i].enabled) {
+            continue;
+        }
+        if (n++ >= done) {
+            app->apps[i].checked = false;
+            app->apps[i].failed = false;
+            app->apps[i].error[0] = '\0';
+        }
+    }
+    app->self.attempted = false;
+    app->self.checked = false;
+    app->self.error[0] = '\0';
+}
+
+static void check_all(fs_app *app)
 {
     if (!app->cfg_ok || !app->net_ready) {
         say(app, true, "%s", app->cfg_ok ? FS_TR(app->lang, "The network is not available. Turn Wi-Fi on and try again.", "La red no está disponible. Activa el Wi-Fi e inténtalo de nuevo.") : app->cfg_error);
@@ -738,16 +783,43 @@ void fs_app_check(fs_app *app)
     /* Once a site says "rate limited", its other requests would only fail the same way; the other sites go on. */
     bool limited[4] = {false, false, false, false};
     char limit_msg[4][200] = {"", "", "", ""};
+    int comps_enabled = 0, apps_enabled = 0;
+    for (int i = 0; i < 2; i++) {
+        comps_enabled += app->comps[i].enabled;
+    }
+    for (size_t i = 0; i < app->cfg.napps; i++) {
+        apps_enabled += app->cfg.apps[i].enabled;
+    }
+    const int total = fs_check_total(comps_enabled, apps_enabled, app->self.repo_ok);
+    int done = 0; /* announced steps finished so far; not guaranteed to reach total at the end (self-check), the UI must not rely on it */
+    app->check_cancelled = false;
     free_udb(app);
-    for (int i = 0; i < 2 && !limited[FS_SRC_GITHUB]; i++) {
-        if (app->comps[i].enabled && check_one(app, &app->comps[i]) == FETCH_RATE_LIMITED) {
+    for (int i = 0; i < 2; i++) {
+        if (!app->comps[i].enabled) {
+            continue;
+        }
+        if (limited[FS_SRC_GITHUB]) {
+            done++; /* keeps today's behaviour: the second component is not asked after a rate limit */
+            continue;
+        }
+        if (!check_step_ok(app, done, total, app->comps[i].name)) {
+            break;
+        }
+        if (check_one(app, &app->comps[i]) == FETCH_RATE_LIMITED && !app->check_cancelled) {
             limited[FS_SRC_GITHUB] = true;
             snprintf(limit_msg[FS_SRC_GITHUB], sizeof(limit_msg[0]), "%s", app->comps[i].error);
         }
+        if (app->check_cancelled) {
+            break;
+        }
+        done++;
     }
-    for (size_t i = 0; i < app->cfg.napps; i++) {
+    for (size_t i = 0; i < app->cfg.napps && !app->check_cancelled; i++) {
         if (!app->cfg.apps[i].enabled) {
             continue;
+        }
+        if (!check_step_ok(app, done, total, app->cfg.apps[i].name)) {
+            break;
         }
         fs_source_kind kind = app->cfg.apps[i].source.kind;
         fs_app_rt *rt = &app->apps[i];
@@ -755,10 +827,14 @@ void fs_app_check(fs_app *app)
             rt->checked = false;
             rt->failed = true;
             snprintf(rt->error, sizeof(rt->error), "%s", limit_msg[kind]);
-        } else if (check_app(app, (int)i) == FETCH_RATE_LIMITED) {
+        } else if (check_app(app, (int)i) == FETCH_RATE_LIMITED && !app->check_cancelled) {
             limited[kind] = true;
             snprintf(limit_msg[kind], sizeof(limit_msg[0]), "%s", rt->error);
         }
+        if (app->check_cancelled) {
+            break;
+        }
+        done++;
     }
     free_udb(app);
     if (app->cia_heads_dirty && !app->cfg.dry_run) {
@@ -771,8 +847,15 @@ void fs_app_check(fs_app *app)
     }
     app->self.attempted = false;
     app->self.checked = false;
-    if (!limited[FS_SRC_GITHUB]) {
+    if (!app->check_cancelled && !limited[FS_SRC_GITHUB] && (!app->self.repo_ok || check_step_ok(app, done, total, "FirmSync"))) {
         fs_app_self_check(app); /* FirmSync's own release: the same press, one more request */
+    }
+    if (app->check_cancelled) {
+        cancel_reset(app, done);
+        char summary[200];
+        fs_check_cancel_summary(app->lang, done, total, summary, sizeof(summary));
+        say(app, false, "%s", summary);
+        return;
     }
     bool answered = false;
     int updates = 0, errors = 0;
@@ -819,6 +902,14 @@ void fs_app_check(fs_app *app)
     } else {
         say(app, false, "%s", FS_TR(app->lang, "Everything is up to date.", "Todo está al día."));
     }
+}
+
+void fs_app_check(fs_app *app)
+{
+    app->check_cancelled = false;
+    app->check_active = true; /* the hook fields are read only while this runs; one exit point */
+    check_all(app);
+    app->check_active = false;
 }
 
 /* Tags go into a directory name: keep [A-Za-z0-9._-]. */

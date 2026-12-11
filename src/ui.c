@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/check_progress.h"
 #include "core/logwrap.h"
 #include "core/ui_font.h"
 #include "core/ui_layout.h"
@@ -550,10 +551,10 @@ static const struct {
 };
 
 /* Bottom bar: SELECT / language chip (also R) / START. `left` replaces the SELECT text; right == NULL hides the chip. */
-static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, const char *right)
+static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, float left_px, const char *right)
 {
     C2D_DrawRectSolid(0, 208, 0.0f, FS_UI_BOTTOM_W, 32, C_HEADER);
-    text(ui, left, 12, 224, 10, C_MUTED, ALIGN_LEFT, false, 100);
+    text(ui, left, 12, 224, left_px, C_MUTED, ALIGN_LEFT, false, 100);
     if (right == NULL)
         return;
     text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 100);
@@ -575,7 +576,14 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
     bool busy = m->progress_permille >= 0;
 
     if (busy) {
-        text(ui, m->progress_label, 12, 11, 11, C_TEXT, ALIGN_LEFT, true, 296);
+        text(ui, m->progress_label, 12, 11, 11, C_TEXT, ALIGN_LEFT, true, m->progress_spinner ? 266 : 296);
+        if (m->progress_spinner) { /* 8 dots, the lit one walks round */
+            int lit = fs_check_spinner_phase((uint64_t)osGetTime(), 8);
+            for (int d = 0; d < 8; d++) {
+                float a = (float)d * 6.2831853f / 8.0f;
+                C2D_DrawCircleSolid(300.0f + 7.0f * sinf(a), 11.0f - 7.0f * cosf(a), 0.0f, 1.8f, d == lit ? C_OK : C_CARD_LINE);
+            }
+        }
         int pm = m->progress_permille > 1000 ? 1000 : m->progress_permille;
         rrect(12, 22, 296, 6, 3, C_CARD_LINE);
         if (pm > 0) {
@@ -638,7 +646,9 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
         text(ui, fs_ui_text(m->lang, FS_STR_APPS_HINT_REMOVE), 12, 195, 9, C_MUTED, ALIGN_LEFT, false, 296);
     if (m->message[0] != '\0')
         text(ui, m->message, 12, 195, 10, m->message_is_error ? C_ERR : C_TEXT, ALIGN_LEFT, false, 296);
-    draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_BAR_LOG), fs_ui_text(m->lang, FS_STR_BAR_EXIT));
+    /* while a check runs the hint takes the place of the Log label */
+    draw_bottom_bar(ui, m->lang, busy && m->progress_hint[0] != '\0' ? m->progress_hint : fs_ui_text(m->lang, FS_STR_BAR_LOG),
+                    busy && m->progress_hint[0] != '\0' ? 9 : 10, fs_ui_text(m->lang, FS_STR_BAR_EXIT));
 }
 
 static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const char *const *lines,
@@ -757,7 +767,7 @@ static void draw_bottom_log(fs_ui *ui, int lang, int n, int first)
         float ty = 44.0f + (104.0f - th) * (float)first / (float)(n - LOG_VISIBLE);
         rrect(296, ty, 6, th, 3, C_OK);
     }
-    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), NULL);
+    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), 10, NULL);
 }
 
 /* ---- frames --------------------------------------------------------------------------------- */
@@ -946,7 +956,7 @@ static void draw_bottom_list(fs_ui *ui, int lang, const char *title, const char 
     text(ui, buf, 26, 86, 11, C_MUTED, ALIGN_LEFT, false, 270);
     if (footer != NULL && footer[0] != '\0')
         text(ui, footer, 26, 110, 10, C_MUTED, ALIGN_LEFT, false, 270);
-    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), NULL);
+    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), 10, NULL);
 }
 
 int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs_ui_app_row *rows, int n, const char *footer)
@@ -1037,7 +1047,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
         draw_pick_button(ui, fs_pick_up_rect(), "^", st->cursor > 0);
         draw_pick_button(ui, fs_pick_down_rect(), "v", st->cursor < st->n - 1);
         draw_pick_button(ui, fs_pick_ok_rect(), fs_ui_text(m->lang, FS_STR_PICK_OK), fs_pick_marked(st) > 0);
-        draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_PICK_BAR), NULL);
+        draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_PICK_BAR), 10, NULL);
         C3D_FrameEnd(0);
     }
     return confirmed;

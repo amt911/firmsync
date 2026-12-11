@@ -419,6 +419,15 @@ ROWS = [
      'if (rest < counts[s]) {', 'if (rest <= counts[s]) {', "test-udb_icons"),
     ('udb-color-hash', 'a colour starts with #', 'src/core/udb_icons.c',
      "strlen(s) != 7 || s[0] != '#'", "strlen(s) != 7", "test-udb_icons"),
+    # --- check progress (core/check_progress.c) ---
+    ("cp-clamp", "bar permille is capped at 1000", "src/core/check_progress.c",
+     "    if (done >= total)\n        return 1000;\n", "", "test-check_progress"),
+    ("cp-total", "bar permille is 0 when total <= 0 (no division by zero)", "src/core/check_progress.c",
+     "if (total <= 0 || done <= 0)", "if (done <= 0)", "test-check_progress"),
+    ("cp-phases", "spinner phase is 0 when phases <= 0 (no modulo by zero)", "src/core/check_progress.c",
+     "    if (phases <= 0)\n        return 0;\n", "", "test-check_progress"),
+    ("cp-utf8", "a cut label never ends inside a UTF-8 character", "src/core/check_progress.c",
+     "if (cut < len && ((unsigned char)full[cut] & 0xC0) == 0x80)", "if (false)", "test-check_progress"),
     # --- bundled UI font (src/core/ui_font.c) ---
     ("font-qmark", "'?' counts as a glyph the font has (mkbcfnt's alternate glyph is the '?' one)", "src/core/ui_font.c",
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),

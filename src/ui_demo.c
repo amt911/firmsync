@@ -211,12 +211,12 @@ int main(void)
         fs_ui_load_fonts(ui);
     fill_demo_model(&m, FIRMSYNC_UI_DEMO_LANG);
 #if FIRMSYNC_UI_DEMO_SCREEN == 3
-    m.progress_permille = 360;
+    m.progress_permille = 285;
+    m.progress_spinner = true;
     snprintf(m.progress_label, sizeof(m.progress_label), "%s",
-             tr(m.lang, "Downloading GodMode9… 1.2 / 3.4 MB", "Descargando GodMode9… 1,2 / 3,4 MB"));
-    snprintf(m.message, sizeof(m.message), "%s",
-             tr(m.lang, "Downloading from GitHub. Do not power off.",
-                "Descargando desde GitHub. No apagues la consola."));
+             tr(m.lang, "Checking Checkpoint (5/14)…", "Comprobando Checkpoint (5/14)…"));
+    snprintf(m.progress_hint, sizeof(m.progress_hint), "%s", tr(m.lang, "B: cancel", "B: cancelar"));
+    snprintf(m.message, sizeof(m.message), "%s", tr(m.lang, "Checking…", "Comprobando…"));
 #endif
 
     bool exiting = false;
