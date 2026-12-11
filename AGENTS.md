@@ -402,8 +402,9 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on 5–8 ("2 a la vez").
   - **Crisp text** (user, 2026-12-10: "El texto se ve algo borroso"; took the agent's recommendation): Noto Sans
     bitmap fonts at exact px, system font only as fallback (`docs/superpowers/specs/2026-12-10-crisp-text-design.md`).
-  - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels, no threads. Graphics (item 6) last.
-  - 2026-12-11 — kept settings, option A: apps.ini `keep`, synced both ways, asks once per app on conflict; design docs/superpowers/specs/2026-12-11-keep-settings-design.md
+  - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels, no threads.
+  - 2026-12-11: kept settings (option A: `keep`, both ways, asks per app), UI polish (atlas, motion by `osGetTime()`):
+    docs/superpowers/specs/2026-12-11-{keep-settings,ui-polish}-design.md
 
 ## Git & GitHub
 

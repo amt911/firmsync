@@ -388,6 +388,16 @@ first and creates the database only when AM says it is not available; never with
 - citro2d batches draws: call `C2D_Flush()` before setting the scissor and before clearing it, or the queued shapes are clipped
   with the wrong rectangle. The scissor ignores `C2D_ViewTranslate` (the page slide and start-up rise move the rows, not the clip).
 
+## UI demo in Azahar: which button opens a dialog (ui-polish, 2026-12-11)
+
+- In the demo's screen 0 the X button (Install Luma3DS) is disabled (Luma is up to date there): a click does nothing. L
+  (Install GodMode9, at `716 631` on the 1280x960 display) opens the same confirmation; its "No" is at `714 691`.
+- The autoplay demo logs `autoplay: <index> <label>` (for example `autoplay: 20 card 0 update`): wait on the label with its
+  index, or on the label alone, never on `autoplay: <label>`.
+- Merging `main` into this branch compiled on the host and failed on the 3DS: the three-answer dialog from `main` called
+  `rrect`/`rrect_outline` without the `fs_ui` argument this branch added. `make test` does not build `src/ui.c`: after a merge,
+  run the container build too.
+
 ## Kept settings: the three-answer buttons and the emulator run (2026-12-11)
 
 - The choice dialog's buttons are 90 x 40 px with two label rows ("row 1|row 2", `draw_two_row_label`, 11 px, shrunk to fit 84 px).

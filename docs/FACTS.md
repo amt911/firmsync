@@ -159,6 +159,16 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
   The ring is drawn as four 8 px quarter sub-textures (`Tex3DS_SubTexture` copy with half the u/v range) plus four edge rects.
 - No atlas at run time = the old geometric shapes, logged once ("UI sprite atlas could not be loaded").
 
+## UI motion (2026-12-11)
+
+- Every motion value is a function of `osGetTime()` (`include/core/anim.h`, host-tested); nothing runs by itself, so a
+  frame that is not drawn costs nothing. Constants: `FS_ANIM_*` in `anim.h`.
+- `fs_ui_press(ui, act)` (`src/ui.c`) records the pressed control; `main.c` and the demo draw one frame before running the
+  action. Controls: the four action buttons, both tabs, EN/ES, the Universal-DB chip and the FirmSync update chip.
+- Dialogs (Yes/No, three-answer) and pickers (list, files) rise `FS_ANIM_DIALOG_RISE_PX` under a fading `C_BG` cover over
+  `FS_ANIM_DIALOG_MS`; the hit rectangles never move and `FS_ANIM_DIALOG_MS` stays below the confirm guard (sabotage row
+  `dialog-guard`).
+
 ## Kept settings (2026-12-11)
 
 - A kept file's state is three hashes: S (the SD file), E (`extras/<app>/<path>`) and B (the hash both sides had when FirmSync last synced it,
