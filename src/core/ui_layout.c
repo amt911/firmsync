@@ -242,3 +242,65 @@ fs_ui_confirm_result fs_ui_confirm_step(fs_ui_confirm_state *s, uint32_t keys_do
         s->frames++;
     return result;
 }
+
+/* ---- three-answer dialog -------------------------------------------------------------------- */
+
+fs_ui_rect fs_ui_choice_button_rect(int which)
+{
+    fs_ui_rect r = {0, 0, 0, 0};
+    if (which >= 0 && which < 3) {
+        r.x = 18 + which * 98;
+        r.y = 186;
+        r.w = 90;
+        r.h = 40;
+    }
+    return r;
+}
+
+static int choice_region_at(int x, int y)
+{
+    for (int i = 0; i < 3; i++)
+        if (fs_ui_rect_contains(fs_ui_choice_button_rect(i), x, y))
+            return i + 1;
+    return 0;
+}
+
+fs_ui_choice_result fs_ui_choice_step(fs_ui_confirm_state *s, uint32_t keys_down, uint32_t keys_held,
+                                      bool touching, int tx, int ty)
+{
+    fs_ui_choice_result result = FS_UI_CHOICE_NONE;
+    bool first = s->frames == 0;
+
+    if (keys_held == 0 && !touching)
+        s->released = true;
+
+    if (keys_down & FS_UI_KEY_B) {
+        result = FS_UI_CHOICE_LATER;
+    } else if (touching) {
+        if (!s->was_touched) {
+            s->begin_region = first ? 0 : choice_region_at(tx, ty);
+            s->begin_armed = fs_ui_confirm_armed(s);
+        }
+        s->last_x = tx;
+        s->last_y = ty;
+    } else if (s->was_touched) {
+        int end = choice_region_at(s->last_x, s->last_y);
+        if (s->begin_region == 3 && end == 3)
+            result = FS_UI_CHOICE_LATER;
+        else if ((s->begin_region == 1 || s->begin_region == 2) && end == s->begin_region &&
+                 s->begin_armed && fs_ui_confirm_armed(s))
+            result = s->begin_region == 1 ? FS_UI_CHOICE_FIRST : FS_UI_CHOICE_SECOND;
+        s->begin_region = 0;
+    }
+    if (result == FS_UI_CHOICE_NONE && fs_ui_confirm_armed(s)) {
+        if (keys_down & FS_UI_KEY_A)
+            result = FS_UI_CHOICE_FIRST;
+        else if (keys_down & FS_UI_KEY_X)
+            result = FS_UI_CHOICE_SECOND;
+    }
+
+    s->was_touched = touching;
+    if (s->frames < 1000000)
+        s->frames++;
+    return result;
+}

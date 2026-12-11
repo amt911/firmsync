@@ -781,6 +781,21 @@ static void test_app_confirm_cia(void)
     n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK_EQ_STR(lines[2], "CIA size: 0 KiB; contents match their TMD hash");
     CHECK_EQ_INT(n, 4);
+    /* kept settings: one line after the rest, never past the last line */
+    c.kept = "3ds/App/config.ini, luma/plugins/";
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 5);
+    CHECK_EQ_STR(lines[4], "Settings kept: 3ds/App/config.ini, luma/plugins/");
+    n = fs_ui_build_app_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[4], "Ajustes guardados: 3ds/App/config.ini, luma/plugins/");
+    c.path = "sdmc:/3ds/X.3dsx";
+    c.integrity = FS_UI_INTEGRITY_SIZE;
+    c.extras = FS_UI_EXTRAS_PLAN;
+    c.extras_files = 2;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines); /* 7 lines already: the kept line does not overflow */
+    CHECK_EQ_INT(n, FS_UI_CONFIRM_MAX_LINES);
+    c.kept = NULL;
+    c.extras = FS_UI_EXTRAS_NONE;
     /* NULLs tolerated */
     fs_ui_app_confirm z = {0};
     n = fs_ui_build_app_confirm(FS_LANG_EN, &z, title, 8, lines);

@@ -381,6 +381,10 @@ int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *titl
         snprintf(tmp, sizeof(tmp), "%s", c->extras_error != NULL ? c->extras_error : FS_TR(lang, "Extras: not copied", "Extras: no se copian"));
         fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
     }
+    if (c->kept != NULL && c->kept[0] != '\0' && k < FS_UI_CONFIRM_MAX_LINES) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Settings kept: %s", "Ajustes guardados: %s"), c->kept);
+        fs_ui_sanitize(tmp, lines[k++], FS_UI_CONFIRM_LINE_MAX);
+    }
     return k;
 }
 

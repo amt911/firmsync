@@ -51,6 +51,9 @@ typedef enum {
     FS_STR_PICK_OK,
     FS_STR_PICK_HINT,
     FS_STR_PICK_BAR,
+    FS_STR_CHOICE_FIRST, /* "label|(key)": the label on the first row, the key under it */
+    FS_STR_CHOICE_SECOND,
+    FS_STR_CHOICE_LATER,
     FS_STR_COUNT
 } fs_ui_str;
 
