@@ -453,6 +453,10 @@ Hay dos versiones publicadas, `v0.1.0` y `v0.2.0`: la prueba es actualizar la pr
    gris dice `FirmSync vX.Y.Z is being published` y A, `try again in a few minutes`.
    Si FirmSync no puede actualizarse aquí (ruta no válida, no sabe cómo se instaló), la píldora dice `Self-update off: …` con el motivo.
 7. **Idioma.** R: la píldora, el chip y la pregunta pasan a español (`FirmSync v0.2.0 disponible`, `Actualizar FirmSync`, `¿Actualizar FirmSync?`).
+8. **CIA viejo a v0.5.2 (versión de título).** Los CIA hasta v0.5.1 solo llevaban el último número como versión de título (v0.3.4 = 4,
+   v0.5.1 = 1), y AM rechazaba la actualización con `that version, or a newer one, is already installed`. Desde el CIA que tengas instalado
+   (p. ej. v0.3.4): A, `Update FirmSync`, Yes.
+   - PASS: `FirmSync v0.5.2 installed…`; al volver a abrirlo desde HOME, abajo pone 0.5.2.
 
 En el emulador (solo interfaz y flujo, nunca red real): `make CFLAGS_EXTRA=-DFIRMSYNC_FAKE_SELF_RELEASE VERSION=0.0.1` lee la versión y el
 archivo de `sdmc:/3ds/firmsync/fake-self/` (`release.json`, `FirmSync.3dsx` o `FirmSync.cia`) en vez de la red, usa
