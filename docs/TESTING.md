@@ -506,6 +506,9 @@ No escribe nada. Mira la consola con el 3D apagado y, si puedes, compara con la 
    apreciable, abrir por primera vez una pantalla (registro, Apps, confirmación) no se nota lento, y las descargas y la instalación
    de un CIA siguen funcionando (sin errores de memoria en `log.txt`).
 6. **Salir.** Pulsa START. PASS: vuelve al Homebrew Launcher (o al menú HOME si usas el `.cia`) sin cuelgue ni pantalla de error.
+7. **Bordes más duros (v0.5.1).** Compara con la v0.5.0, sobre todo los textos pequeños (`Running`/`En ejecución`, el pie, la barra
+   inferior). PASS: las letras se ven más definidas, sin la sombra gris al lado de los trazos verticales; las curvas y diagonales
+   siguen suaves (sin escalones marcados) y ninguna letra fina desaparece ni se corta.
 
 ## Iconos de Universal-DB
 

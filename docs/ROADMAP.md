@@ -47,7 +47,9 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    `docs/superpowers/specs/2026-12-11-ui-polish-design.md`): anti-aliased sprite atlas for discs, rings, marks and the logo; motion
    from `osGetTime()` (page slide, selection glide, smooth scroll, pill cross-fade and pulse, progress follow, pressed state,
    dialog and picker entrance). Console steps in `docs/TESTING.md` § Bordes y animaciones.
-7. **Text still slightly blurry on `v0.3.4`** (user, 2026-12-11) — at the end, with the UI polish.
+7. **Text still slightly blurry on `v0.3.4`** (user, 2026-12-11). Done on `fix/text-blur` for `v0.5.1`: the baked glyphs' faint
+   anti-aliasing fringe is cut and their edges stretched (`tools/sharpen-fonts.py`, `docs/FINDINGS.md`); console check in
+   `docs/TESTING.md` § Texto nítido.
 8. **Kept settings, done for `v0.4.0`** (user, 2026-12-11, option A; `feat/keep-settings`): `apps.ini` `keep = <paths>` saves each app's
    settings files into `extras/<app>/` and puts them back, both ways, after every check and after each install or update; a
    conflict is asked once per app (A "Use saved", X "Keep this console's", B "Later"). Design

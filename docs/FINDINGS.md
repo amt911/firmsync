@@ -388,6 +388,20 @@ first and creates the database only when AM says it is not available; never with
 - citro2d batches draws: call `C2D_Flush()` before setting the scissor and before clearing it, or the queued shapes are clipped
   with the wrong rectangle. The scissor ignores `C2D_ViewTranslate` (the page slide and start-up rise move the rows, not the clip).
 
+## Text still read as blurred after the bundled fonts: the anti-aliasing fringe (fix/text-blur, 2026-12-11)
+
+- The text was already drawn one texel per pixel, at whole-pixel positions, with a `GPU_NEAREST` font filter (`src/ui.c`), so the
+  softness was in the glyphs themselves. mkbcfnt (tex3ds 2.3.0, `source/bcfnt.cpp`) renders each glyph with
+  `FT_Load_Glyph(..., FT_LOAD_RENDER)`, FreeType's grey anti-aliasing, and stores it as 4-bit alpha. At 8-14 px a 1 px stem often
+  comes out as a lit column plus a faint one beside it: in an Azahar shot of the main screen 78 % of the top screen's text pixels
+  were mid-tones. The 3DS screens show that fringe as blur.
+- `FREETYPE_PROPERTIES=truetype:interpreter-version=35` does reach mkbcfnt (statically linked FreeType; the fonts changed) but the
+  result is nearly the same (mid-tone share 0.776 -> 0.778), and once the sheets are sharpened it is identical: not used.
+- `tools/sharpen-fonts.py` (run by the font rules, self-test in `make test`) maps every 4-bit alpha value through a contrast
+  curve: <= 3 transparent, >= 12 opaque, the rest stretched. It works on each value alone, so the sheets' tile order does not
+  matter. Measured on the same shot: 1261 -> 1467 fully lit pixels, 4356 -> 4101 mid-tones; the stems look harder, curves stay
+  smooth. *(Azahar; the console look is the user's check, `docs/TESTING.md` § Texto nítido step 7)*
+
 ## UI demo in Azahar: which button opens a dialog (ui-polish, 2026-12-11)
 
 - In the demo's screen 0 the X button (Install Luma3DS) is disabled (Luma is up to date there): a click does nothing. L
