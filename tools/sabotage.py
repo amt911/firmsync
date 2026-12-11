@@ -441,6 +441,13 @@ ROWS = [
     # --- keep (core/config.c) ---
     ("keep-dest", "a kept path must pass fs_extras_dest_check", "src/core/config.c",
      "fs_extras_dest_result r = fs_extras_dest_check(cfg, NULL, dest);", "fs_extras_dest_result r = FS_EXTRAS_DEST_OK + (dest[0] - dest[0]);", "test-config"),
+    # --- three-answer settings dialog (core/ui_layout.c) ---
+    ("choice-arm", "the three-answer dialog's A and X need the arm guard", "src/core/ui_layout.c",
+     "    if (result == FS_UI_CHOICE_NONE && fs_ui_confirm_armed(s)) {", "    if (result == FS_UI_CHOICE_NONE) {", "test-ui_layout"),
+    ("choice-later-first", "touch that begins in a choice and ends in Later chooses nothing", "src/core/ui_layout.c",
+     "end == s->begin_region &&\n                 s->begin_armed", "true &&\n                 s->begin_armed", "test-ui_layout"),
+    ("choice-touch-armed", "a touch begun before the guard armed never chooses", "src/core/ui_layout.c",
+     "                 s->begin_armed && fs_ui_confirm_armed(s))\n            result = s->begin_region == 1", "                 fs_ui_confirm_armed(s))\n            result = s->begin_region == 1", "test-ui_layout"),
 ]
 
 

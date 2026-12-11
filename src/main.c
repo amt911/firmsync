@@ -498,6 +498,8 @@ static bool on_check_net(void *ctx, uint64_t done, uint64_t total)
     return true;
 }
 
+static void ui_keep_questions(session *s, int only);
+
 static void ui_check(session *s)
 {
     begin_busy(s, FS_TR(s->app->lang, "Checking…", "Comprobando…"), -1);
@@ -510,7 +512,9 @@ static void ui_check(session *s)
     s->app->check_net = NULL;
     s->app->check_ctx = NULL;
     fs_app_cn_check(s->app); /* read-only look at CTRNAND for the card lines */
+    fs_app_keep_sync(s->app, -1); /* kept settings: the SD only, so it runs even when the network part failed */
     end_busy(s);
+    ui_keep_questions(s, -1);
 }
 
 /* Y on the Firmware page: copy the SD files to CTRNAND (src/app_ctrnand.c asks through this). */
@@ -747,6 +751,47 @@ static fs_ui_integrity integrity_of(const fs_release_t *r)
     return r->has_digest ? FS_UI_INTEGRITY_SHA256 : r->has_size ? FS_UI_INTEGRITY_SIZE : FS_UI_INTEGRITY_TLS;
 }
 
+static void discard_input(void);
+
+/* The three-answer question for the kept settings of app `i` that differ on the SD and in the saved copy. Later (B) writes nothing. */
+static void ui_keep_ask_app(session *s, int i)
+{
+#ifdef FIRMSYNC_AUTORUN
+    (void)s; /* a smoke-test build never waits for a button */
+    (void)i;
+#else
+    fs_app *app = s->app;
+    char title[96];
+    const char *lines[7];
+    int n = 0;
+    snprintf(title, sizeof(title), FS_TR(app->lang, "%s: settings differ", "%s: los ajustes no coinciden"), app->cfg.apps[i].name);
+    fs_app_keep_lines(app, i, lines, 7, &n);
+    build_model(s);
+    fs_ui_choice_result r = fs_ui_ask_keep(s->ui, &s->model, title, lines, n);
+    discard_input();
+    fs_keep_choice c = r == FS_UI_CHOICE_FIRST ? FS_KEEP_CHOICE_SAVED : r == FS_UI_CHOICE_SECOND ? FS_KEEP_CHOICE_CONSOLE : FS_KEEP_CHOICE_NONE;
+    if (c != FS_KEEP_CHOICE_NONE) {
+        begin_busy(s, FS_TR(app->lang, "Syncing settings…", "Sincronizando ajustes…"), -1);
+    }
+    fs_app_keep_resolve(app, i, c);
+    if (c != FS_KEEP_CHOICE_NONE) {
+        end_busy(s);
+    }
+#endif
+}
+
+/* Asks for every app (or only app `only` when >= 0) that has a kept-settings question waiting. */
+static void ui_keep_questions(session *s, int only)
+{
+    int apps[FS_APPS_MAX];
+    int n = fs_app_keep_conflicts(s->app, apps, FS_APPS_MAX);
+    for (int k = 0; k < n; k++) {
+        if (only < 0 || apps[k] == only) {
+            ui_keep_ask_app(s, apps[k]);
+        }
+    }
+}
+
 /* The second question: AM refused because that version (or a newer one) is installed. */
 static void ui_ask_reinstall(session *s, int i)
 {
@@ -758,8 +803,11 @@ static void ui_ask_reinstall(session *s, int i)
     build_model(s);
     if (fs_ui_confirm(s->ui, &s->model, title, shown, 5, true)) {
         begin_busy(s, FS_TR(s->app->lang, "Reinstalling. Do not turn off the console.", "Reinstalando. No apagues la consola."), -1);
-        fs_app_cia_reinstall(s->app, i);
+        if (fs_app_cia_reinstall(s->app, i)) {
+            fs_app_keep_sync(s->app, i);
+        }
         end_busy(s);
+        ui_keep_questions(s, i);
     } else {
         fs_app_cia_discard(s->app, i);
         fs_app_notice(s->app, false, FS_TR(s->app->lang, "Reinstall cancelled: nothing was removed.", "Reinstalación cancelada: no se quitó nada."));
@@ -775,7 +823,13 @@ static bool ui_install(session *s, int i)
     begin_busy(s, FS_TR(s->app->lang, "Installing from GitHub. Do not turn off the console.",
                         "Instalando desde GitHub. No apagues la consola."), 0);
     bool ok = fs_app_install_app(s->app, i, on_ui_progress, &p);
+    if (ok) {
+        fs_app_keep_sync(s->app, i); /* the settings kept for this app go back (or are saved) right away */
+    }
     end_busy(s);
+    if (ok) {
+        ui_keep_questions(s, i);
+    }
     if (fs_app_cia_needs_reinstall(s->app, i)) {
         ui_ask_reinstall(s, i); /* never skipped, not even in an autorun build: it waits for a button */
     }
@@ -935,6 +989,15 @@ static inst_result ui_install_app(session *s, int i, bool ask)
     c.extras_replaced = s->app->extras_replaced;
     c.extras_conflicts = s->app->extras_conflicts;
     c.extras_error = s->app->extras_error[0] != '\0' ? s->app->extras_error : NULL;
+    char kept[200] = "";
+    for (size_t k = 0; k < e->nkeep; k++) { /* the paths as written, ", " apart; the dialog cuts what does not fit */
+        size_t used = strlen(kept);
+        if (used + 1 >= sizeof(kept)) {
+            break;
+        }
+        snprintf(kept + used, sizeof(kept) - used, "%s%s", k > 0 ? ", " : "", e->keep[k]);
+    }
+    c.kept = kept;
     int n = fs_ui_build_app_confirm(s->app->lang, &c, title, sizeof(title), lines);
     for (int k = 0; k < n; k++) {
         shown[k] = lines[k];
