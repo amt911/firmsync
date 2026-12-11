@@ -432,3 +432,16 @@ first and creates the database only when AM says it is not available; never with
   the first. A sabotage of the first loop (`found = true`) survives `test-keep`: that is an equivalent mutant, not a test gap.
   The sabotage row `keep-conflicts-match` therefore breaks the last loop, the only name check when more than 4 were asked.
   The first loop stays as a cheap guard for names that share their first 95 bytes.
+
+## Every CIA up to v0.5.1 carried only the micro number as its title version (fix/cia-title-version, 2026-12-11)
+
+- Symptom (user, on the console): from the v0.3.4 CIA, `Update FirmSync` to v0.5.1 ended with `that version, or a newer
+  one, is already installed`. The release CIAs had title version 4 (v0.3.4) and 1 (v0.5.1), so AM saw a downgrade
+  (0xC8E083FC).
+- Cause: makerom 0.19.0's `version.h` defines `VER_MINOR` as 19, its own version, and `user_settings.c` includes it after
+  `lib.h`, so the macro shadows the `title_ver_index` enum. `-minor`, `-ver` and `-dver` write `titleVersion[19]`, past the
+  3-element array, and the CIA keeps minor 0. `-major` survives (both are 0), and `-micro` uses the enum. Upstream master
+  still has it.
+- Fix: `tools/makerom-title-version.patch` renames the macros, applied by `tools/setup-cia-tools.sh`. A stale `tools/bin/makerom`
+  is rebuilt, because the patch's SHA-256 is kept next to it. `make cia` runs `tools/check-cia-version.py` and deletes a CIA
+  whose TMD or ticket version is not `(major << 10) | (minor << 4) | micro`. v0.5.2 is 82, above any earlier CIA (at most 15).

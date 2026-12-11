@@ -56,3 +56,6 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    `docs/superpowers/specs/2026-12-11-keep-settings-design.md`; console steps in `docs/TESTING.md` § Ajustes guardados (keep);
    emulator scenarios `tools/azahar/keep-scenarios.sh` (UI and file flow only; the console test is the user's).
 9. **`v0.5.0`: the UI polish** (item 6, branch `feat/ui-polish`), after `v0.4.0`. Done; item 7 followed as `v0.5.1`.
+10. **`v0.5.2`: the CIA title version.** Every CIA up to v0.5.1 kept only the micro number (makerom 0.19.0 bug, `docs/FINDINGS.md`),
+   so the self-update from the v0.3.4 CIA was refused as a downgrade. Patched makerom, and `make cia` checks the version.
+   Console step: `docs/TESTING.md` § Autoactualización, step 8.

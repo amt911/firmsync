@@ -323,6 +323,8 @@ cia: all
 		-DAPP_TITLE="$(APP_TITLE)" -DAPP_PRODUCT_CODE="$(APP_PRODUCT_CODE)" \
 		-DAPP_UNIQUE_ID="$(APP_UNIQUE_ID)" \
 		-DAPP_ROMFS="$(if $(ROMFS),$(CURDIR)/$(ROMFS),$(CURDIR)/$(BUILD)/romfs-empty)"
+	@python3 -I -B tools/check-cia-version.py $(TARGET).cia $(VERSION_MAJOR) $(VERSION_MINOR) $(VERSION_MICRO) \
+		|| { rm -f $(TARGET).cia; exit 1; }
 	@echo built ... $(TARGET).cia
 
 #---------------------------------------------------------------------------------

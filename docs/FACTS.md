@@ -32,7 +32,9 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - makerom — built from `3DSGuy/Project_CTR` tag `makerom-v0.19.0` source tarball
   (`https://github.com/3DSGuy/Project_CTR/archive/refs/tags/makerom-v0.19.0.tar.gz`), SHA-256
   `446bd23919b7e9fa10540a784202d388a0b93ef4d7165f3990481edd2aa2f946`; `make deps && make` in the
-  container prints `CTR MAKEROM v0.19.0`. *(verified: `sha256sum`, ran it, 2026-12-09)*
+  container prints `CTR MAKEROM v0.19.0`. *(verified: `sha256sum`, ran it, 2026-12-09)* Built with
+  `tools/makerom-title-version.patch` (minor part of the title version; FINDINGS); `make cia VERSION=0.5.2` gives
+  title version 82 in the TMD and the ticket. *(verified: `tools/check-cia-version.py`, 2026-12-11)*
 - bannertool — `diasurgical/bannertool` release `1.2.0`, `bannertool.zip`, SHA-256
   `69768596f836acb3e3aeaa66e47c6ba560dde813c6dfcd33c8afc25fe29b7524`, `linux-x86_64/bannertool` runs
   in the container. *(verified: `sha256sum`, ran it, 2026-12-09)*
