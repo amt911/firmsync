@@ -301,6 +301,10 @@ int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *titl
     integrity_text(lang, c->site, c->integrity, c->sha256, b, sizeof(b));
     snprintf(tmp, sizeof(tmp), "zip: %s", b);
     fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    if (c->kept != NULL && c->kept[0] != '\0' && n < FS_UI_CONFIRM_MAX_LINES) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "Settings kept: %s", "Ajustes guardados: %s"), c->kept);
+        fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    }
     if (c->note != NULL && c->note[0] != '\0' && n < FS_UI_CONFIRM_MAX_LINES) {
         fs_ui_sanitize(c->note, lines[n++], FS_UI_CONFIRM_LINE_MAX);
     }

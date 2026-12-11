@@ -897,6 +897,19 @@ static bool ui_pick(session *s, int i)
     return ok;
 }
 
+/* The app's `keep` paths as written, ", " apart (the dialog cuts what does not fit). */
+static void keep_join(const fs_app_entry_t *e, char *out, size_t cap)
+{
+    out[0] = '\0';
+    for (size_t k = 0; k < e->nkeep; k++) {
+        size_t used = strlen(out);
+        if (used + 1 >= cap) {
+            break;
+        }
+        snprintf(out + used, cap - used, "%s%s", k > 0 ? ", " : "", e->keep[k]);
+    }
+}
+
 /* A zip app: the zip is downloaded and planned before the question, so the question can say what goes where. */
 static inst_result ui_install_zip(session *s, int i)
 {
@@ -916,6 +929,9 @@ static inst_result ui_install_zip(session *s, int i)
         fs_app_cia_discard(s->app, i);
         return INST_FAILED;
     }
+    char kept[200];
+    keep_join(e, kept, sizeof(kept));
+    c.kept = kept;
     int n = fs_ui_build_zip_confirm(s->app->lang, &c, title, sizeof(title), lines);
     for (int k = 0; k < n; k++) {
         shown[k] = lines[k];
@@ -989,14 +1005,8 @@ static inst_result ui_install_app(session *s, int i, bool ask)
     c.extras_replaced = s->app->extras_replaced;
     c.extras_conflicts = s->app->extras_conflicts;
     c.extras_error = s->app->extras_error[0] != '\0' ? s->app->extras_error : NULL;
-    char kept[200] = "";
-    for (size_t k = 0; k < e->nkeep; k++) { /* the paths as written, ", " apart; the dialog cuts what does not fit */
-        size_t used = strlen(kept);
-        if (used + 1 >= sizeof(kept)) {
-            break;
-        }
-        snprintf(kept + used, sizeof(kept) - used, "%s%s", k > 0 ? ", " : "", e->keep[k]);
-    }
+    char kept[200];
+    keep_join(e, kept, sizeof(kept));
     c.kept = kept;
     int n = fs_ui_build_app_confirm(s->app->lang, &c, title, sizeof(title), lines);
     for (int k = 0; k < n; k++) {

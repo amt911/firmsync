@@ -154,6 +154,7 @@ typedef struct {
     const char *first_dest;         /* the first destination, "" = none */
     const char *conflict_names[2];  /* a few of the files that go to .new */
     unsigned nconflict_names;
+    const char *kept;               /* the app's `keep` paths joined with ", " (NULL or "" = none): one "Settings kept:" line, before the note */
     const char *note;               /* one last line (e.g. a hint for a known app), NULL = none */
 } fs_ui_zip_confirm;
 int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *title, size_t tcap,
