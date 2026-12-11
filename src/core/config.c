@@ -1,7 +1,9 @@
 #include "core/config.h"
 
 #include "core/ctrnand.h"
+#include "core/extras.h"
 #include "core/ini.h"
+#include "core/keep.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -18,7 +20,7 @@ static const char *const SECTION_NAMES[SEC_APP] = {"general", "luma", "godmode9"
 #define APP_DEFAULT_ZIP_ASSET "*.zip"
 #define APP_DEFAULT_DIR "sdmc:/3ds/"
 
-typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO, T_ASSET, T_FORMAT } value_type;
+typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO, T_ASSET, T_FORMAT, T_KEEP } value_type;
 
 /* Extra rules on top of the type. */
 #define R_FIRM 1u          /* must end in .firm */
@@ -67,6 +69,7 @@ static const key_def KEYS[] = {
     {SEC_APP, "format", T_FORMAT, F(format), 0},
     {SEC_APP, "cia_asset", T_ASSET, F(cia_asset), R_CIA},
     {SEC_APP, "zip_asset", T_ASSET, F(zip_asset), R_ZIP},
+    {SEC_APP, "keep", T_KEEP, F(nkeep), 0}, /* offset of the count: the list is read into nkeep and keep[] */
 };
 #undef F
 #define NKEYS (sizeof(KEYS) / sizeof(KEYS[0]))
@@ -119,6 +122,52 @@ static void trim(const char **s, size_t *n)
 static bool equals(const char *s, size_t n, const char *word)
 {
     return strlen(word) == n && memcmp(s, word, n) == 0;
+}
+
+/* `keep = a, b/`: at most FS_KEEP_MAX_PATHS paths, each one fs_keep_path_ok. Whole-file checks (duplicates, destinations) are
+ * check_keep's, once every section is read. */
+static bool set_keep(fs_app_entry_t *app, const char *v, size_t n, const char *sec, const char *key, int line, fs_lang lang,
+                     fs_config_error_t *err)
+{
+    app->nkeep = 0;
+    const char *end = v + n;
+    for (;;) {
+        const char *comma = memchr(v, ',', (size_t)(end - v));
+        const char *item = v;
+        size_t in = (size_t)((comma ? comma : end) - v);
+        trim(&item, &in);
+        if (in == 0) {
+            return fail(err, line, FS_TR(lang, "[%s] %s: an empty path in the list", "[%s] %s: hay una ruta vacía en la lista"), sec, key);
+        }
+        if (app->nkeep == FS_KEEP_MAX_PATHS) {
+            return fail(err, line, FS_TR(lang, "[%s] %s: at most %d paths", "[%s] %s: como máximo %d rutas"), sec, key, FS_KEEP_MAX_PATHS);
+        }
+        if (in >= FS_PATH_MAX) {
+            return fail(err, line, "[%s] %s: %s", sec, key, fs_path_result_message(FS_PATH_TOO_LONG, lang));
+        }
+        char *dst = app->keep[app->nkeep];
+        memcpy(dst, item, in);
+        dst[in] = '\0';
+        if (!fs_keep_path_ok(dst)) {
+            for (const char *p = dst; *p != '\0'; p++) {
+                if (*p == '~' && p[1] >= '0' && p[1] <= '9') {
+                    return fail(err, line,
+                                FS_TR(lang, "[%s] %s = %s: \"~\" followed by a digit looks like a FAT short name",
+                                      "[%s] %s = %s: \"~\" seguido de una cifra parece un nombre corto de FAT"),
+                                sec, key, dst);
+                }
+            }
+            return fail(err, line,
+                        FS_TR(lang, "[%s] %s = %s: not a path relative to the SD root (no leading /, sdmc:, .., \\ : , or ASCII-only names; a trailing / means a folder)",
+                              "[%s] %s = %s: no es una ruta relativa a la raíz de la SD (sin / inicial, sdmc:, .., \\ : , y nombres solo ASCII; una / final es una carpeta)"),
+                        sec, key, dst);
+        }
+        app->nkeep++;
+        if (comma == NULL) {
+            return true;
+        }
+        v = comma + 1;
+    }
 }
 
 /* `base` is the fs_config_t, or the fs_app_entry_t of an apps.ini key; `sec` names the section in
@@ -232,6 +281,10 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
         }
         strcpy(field, asset);
         return true;
+    }
+
+    if (k->type == T_KEEP) {
+        return set_keep((fs_app_entry_t *)base, v, n, sec, k->key, line, lang, err);
     }
 
     /* Paths. */
@@ -431,6 +484,95 @@ static bool check_app_repos(const fs_config_t *cfg, fs_lang lang, fs_config_erro
     return true;
 }
 
+static char lower_c(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+/* Length of a kept path without its trailing '/'. */
+static size_t keep_len(const char *k)
+{
+    size_t n = strlen(k);
+    return n > 0 && k[n - 1] == '/' ? n - 1 : n;
+}
+
+/* Same file or folder, without case ("x" and "x/" are one name). */
+static bool keep_same(const char *a, const char *b)
+{
+    size_t n = keep_len(a);
+    if (n != keep_len(b)) {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (lower_c(a[i]) != lower_c(b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* `k` lies strictly under the kept folder `folder` (trailing '/'). */
+static bool keep_under(const char *k, const char *folder)
+{
+    size_t fl = strlen(folder);
+    if (fl == 0 || folder[fl - 1] != '/' || strlen(k) <= fl) {
+        return false;
+    }
+    for (size_t i = 0; i < fl; i++) {
+        if (lower_c(k[i]) != lower_c(folder[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Everything about `keep` that needs the whole file: no path twice (any section, any case), none inside another's folder, and
+ * each one a place fs_extras_dest_check lets a file be written (for a folder: the folder itself and a child), which also
+ * needs every app's path known. An app's install path may not lie in a kept folder either. */
+static bool check_keep(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
+{
+    for (size_t a = 0; a < cfg->napps; a++) {
+        const fs_app_entry_t *x = &cfg->apps[a];
+        for (size_t i = 0; i < x->nkeep; i++) {
+            const char *kp = x->keep[i];
+            size_t kl = keep_len(kp);
+            bool folder = kl != strlen(kp);
+            char dest[FS_PATH_MAX + 16];
+            for (int probe = 0; probe < (folder ? 2 : 1); probe++) {
+                snprintf(dest, sizeof(dest), "sdmc:/%.*s%s", (int)kl, kp, probe ? "/x" : "");
+                fs_extras_dest_result r = fs_extras_dest_check(cfg, NULL, dest);
+                if (r != FS_EXTRAS_DEST_OK) {
+                    return fail(err, 0, FS_TR(lang, "[%s] keep = %s: %s", "[%s] keep = %s: %s"), x->name, kp, fs_extras_dest_message(r, lang));
+                }
+            }
+            for (size_t b = 0; b < cfg->napps; b++) {
+                const fs_app_entry_t *y = &cfg->apps[b];
+                for (size_t j = 0; j < y->nkeep; j++) {
+                    if (a == b && i == j) {
+                        continue;
+                    }
+                    if ((a < b || (a == b && i < j)) && keep_same(kp, y->keep[j])) {
+                        return fail(err, 0, FS_TR(lang, "[%s] keep and [%s] keep both name %s", "[%s] keep y [%s] keep nombran las dos %s"),
+                                    x->name, y->name, kp);
+                    }
+                    if (keep_under(y->keep[j], kp)) {
+                        return fail(err, 0,
+                                    FS_TR(lang, "[%s] keep = %s is inside the folder %s kept by [%s] keep",
+                                          "[%s] keep = %s está dentro de la carpeta %s que guarda [%s] keep"),
+                                    y->name, y->keep[j], kp, x->name);
+                    }
+                }
+                if (y->format != FS_APP_FMT_CIA && y->format != FS_APP_FMT_ZIP && strncmp(y->path, "sdmc:/", 6) == 0 &&
+                    (keep_same(y->path + 6, kp) || keep_under(y->path + 6, kp))) {
+                    return fail(err, 0, FS_TR(lang, "[%s] keep = %s covers [%s] path (%s)", "[%s] keep = %s cubre el path de [%s] (%s)"),
+                                x->name, kp, y->name, y->path);
+                }
+            }
+        }
+    }
+    return true;
+}
+
 static bool check_app_destinations(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
 {
     for (size_t a = 0; a < cfg->napps; a++) {
@@ -545,7 +687,7 @@ bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_
 {
     clear_apps(cfg);
     if (!parse_into(text, len, true, lang, cfg, err) || !check_app_repos(cfg, lang, err) ||
-        !check_app_destinations(cfg, lang, err)) {
+        !check_app_destinations(cfg, lang, err) || !check_keep(cfg, lang, err)) {
         clear_apps(cfg); /* no app at all; config.ini's settings stay */
         return false;
     }

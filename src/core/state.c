@@ -271,6 +271,50 @@ static bool read_zip_files(const cJSON *arr, fs_state_t *st, fs_lang lang, char 
     return true;
 }
 
+/* "kept": [{"path": "sdmc:/3ds/Cloudpoint/user.key", "sha256": "<hex>"}, ...] */
+static bool read_kept(const cJSON *arr, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
+{
+    if (!cJSON_IsArray(arr)) {
+        return fail(err, errlen, FS_TR(lang, "%s is not a list", "%s no es una lista"), "kept");
+    }
+    for (const cJSON *entry = arr->child; entry != NULL; entry = entry->next) {
+        if (st->nkept == FS_STATE_MAX_KEPT) {
+            return fail(err, errlen, FS_TR(lang, "kept: more than %d files", "kept: más de %d archivos"), FS_STATE_MAX_KEPT);
+        }
+        if (!cJSON_IsObject(entry)) {
+            return fail(err, errlen, FS_TR(lang, "kept: an entry is not an object", "kept: una entrada no es un objeto"));
+        }
+        const char *path = NULL;
+        uint8_t sha[FS_SHA256_SIZE];
+        bool seen_path = false, seen_hash = false;
+        for (const cJSON *item = entry->child; item != NULL; item = item->next) {
+            const char *key = item->string;
+            const char *v = cJSON_IsString(item) ? item->valuestring : NULL;
+            if (strcmp(key, "path") == 0 && !seen_path) {
+                seen_path = true;
+                path = v;
+            } else if (strcmp(key, "sha256") == 0 && !seen_hash) {
+                seen_hash = true;
+                if (v == NULL || !fs_sha256_from_hex(v, sha)) {
+                    return fail(err, errlen, FS_TR(lang, "kept: no valid SHA-256", "kept: SHA-256 no válido"));
+                }
+            } else {
+                return fail(err, errlen, FS_TR(lang, "kept: unknown or repeated key: %s", "kept: clave desconocida o repetida: %s"), key);
+            }
+        }
+        if (!seen_path || !seen_hash) {
+            return fail(err, errlen, FS_TR(lang, "kept: an entry misses path or sha256", "kept: a una entrada le falta path o sha256"));
+        }
+        if (path == NULL || fs_state_kept_hash(st, path) != NULL) {
+            return fail(err, errlen, FS_TR(lang, "kept: invalid or repeated path", "kept: ruta no válida o repetida"));
+        }
+        if (!fs_state_set_kept(st, path, sha)) {
+            return fail(err, errlen, FS_TR(lang, "kept: invalid path: %s", "kept: ruta no válida: %s"), path);
+        }
+    }
+    return true;
+}
+
 /* "cia_heads": {"o/n": {"asset": "x.cia", "tag": "v1", "updated": "...", "title_id": "000400000f800100", "title_version": 2145}} */
 static bool read_cia_heads(const cJSON *obj, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
 {
@@ -419,7 +463,7 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
     if (!cJSON_IsObject(root)) {
         return fail(err, errlen, "%s", FS_TR(lang, "state.json is not a JSON object", "state.json no es un objeto JSON"));
     }
-    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false, seen_zip = false, seen_heads = false;
+    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false, seen_zip = false, seen_heads = false, seen_kept = false;
     for (const cJSON *item = root->child; item != NULL; item = item->next) {
         const char *key = item->string;
         if (strcmp(key, "schema") == 0 && !seen_schema) {
@@ -451,6 +495,11 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
         } else if (strcmp(key, "cia_heads") == 0 && !seen_heads) {
             seen_heads = true;
             if (!read_cia_heads(item, st, lang, err, errlen)) {
+                return false;
+            }
+        } else if (strcmp(key, "kept") == 0 && !seen_kept) {
+            seen_kept = true;
+            if (!read_kept(item, st, lang, err, errlen)) {
                 return false;
             }
         } else if (strcmp(key, "zip_files") == 0 && !seen_zip) {
@@ -564,6 +613,19 @@ char *fs_state_serialize(const fs_state_t *st)
         }
     }
 
+    cJSON *kept = ok && st->nkept > 0 ? cJSON_AddArrayToObject(root, "kept") : NULL; /* absent when empty */
+    ok = ok && (st->nkept == 0 || kept != NULL);
+    for (size_t i = 0; ok && i < st->nkept; i++) {
+        char hex[FS_SHA256_HEX_SIZE];
+        fs_sha256_to_hex(st->kept[i].sha256, hex);
+        cJSON *entry = cJSON_CreateObject();
+        ok = entry != NULL;
+        if (ok) {
+            cJSON_AddItemToArray(kept, entry);
+            ok = cJSON_AddStringToObject(entry, "path", st->kept[i].path) != NULL && cJSON_AddStringToObject(entry, "sha256", hex) != NULL;
+        }
+    }
+
     cJSON *heads = ok && st->ncia_heads > 0 ? cJSON_AddObjectToObject(root, "cia_heads") : NULL; /* absent when empty */
     ok = ok && (st->ncia_heads == 0 || heads != NULL);
     for (size_t i = 0; ok && i < st->ncia_heads; i++) {
@@ -581,6 +643,49 @@ char *fs_state_serialize(const fs_state_t *st)
     char *text = ok ? cJSON_Print(root) : NULL;
     cJSON_Delete(root);
     return text;
+}
+
+const uint8_t *fs_state_kept_hash(const fs_state_t *st, const char *path)
+{
+    for (size_t i = 0; i < st->nkept; i++) {
+        if (same_file(st->kept[i].path, path)) {
+            return st->kept[i].sha256;
+        }
+    }
+    return NULL;
+}
+
+bool fs_state_set_kept(fs_state_t *st, const char *path, const uint8_t sha[FS_SHA256_SIZE])
+{
+    if (fs_path_check_sd(path) != FS_PATH_OK) {
+        return false;
+    }
+    for (size_t i = 0; i < st->nkept; i++) {
+        if (same_file(st->kept[i].path, path)) {
+            memcpy(st->kept[i].sha256, sha, FS_SHA256_SIZE);
+            return true;
+        }
+    }
+    if (st->nkept == FS_STATE_MAX_KEPT) {
+        return false;
+    }
+    strcpy(st->kept[st->nkept].path, path); /* fits: fs_path_check_sd bounds it to FS_PATH_MAX - 1 */
+    memcpy(st->kept[st->nkept].sha256, sha, FS_SHA256_SIZE);
+    st->nkept++;
+    return true;
+}
+
+bool fs_state_drop_kept(fs_state_t *st, const char *path)
+{
+    for (size_t i = 0; i < st->nkept; i++) {
+        if (same_file(st->kept[i].path, path)) {
+            memmove(&st->kept[i], &st->kept[i + 1], (st->nkept - i - 1) * sizeof(st->kept[0]));
+            st->nkept--;
+            memset(&st->kept[st->nkept], 0, sizeof(st->kept[0]));
+            return true;
+        }
+    }
+    return false;
 }
 
 const uint8_t *fs_state_gm9_aux_hash(const fs_state_t *st, const char *path)

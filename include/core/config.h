@@ -12,6 +12,7 @@
 
 #define FS_APPS_MAX 64     /* sections of apps.ini */
 #define FS_APP_NAME_MAX 25 /* bytes including the NUL */
+#define FS_KEEP_MAX_PATHS 8 /* kept paths of one app (apps.ini `keep`) */
 
 /* A homebrew app from apps.ini: FirmSync installs its .3dsx on the SD from a repo's latest
  * release and keeps it up to date (docs/superpowers/specs/2026-12-09-extra-apps-design.md). */
@@ -31,6 +32,8 @@ typedef struct {
     fs_app_format format;
     char cia_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .cia; default "*.cia" */
     char zip_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .zip; default "*.zip"; only with format = zip */
+    size_t nkeep;                   /* `keep`: paths relative to the SD root, a trailing '/' = a folder (core/keep.h) */
+    char keep[FS_KEEP_MAX_PATHS][FS_PATH_MAX];
 } fs_app_entry_t;
 
 typedef struct {

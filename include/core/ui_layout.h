@@ -100,4 +100,16 @@ bool fs_ui_confirm_armed(const fs_ui_confirm_state *s);
 fs_ui_confirm_result fs_ui_confirm_step(fs_ui_confirm_state *s, uint32_t keys_down,
                                         uint32_t keys_held, bool touched, int touch_x, int touch_y);
 
+/* ---- three-answer dialog (kept settings that differ) -------------------------------------------
+ * Same guard as the confirm dialog (it shares fs_ui_confirm_state): "first" (A) and "second" (X)
+ * need FS_UI_CONFIRM_ARM_FRAMES steps and one full release, and a touch on them must begin and end
+ * inside the same button, armed at its start. "Later" (B, or its button) works at once and never
+ * chooses for the user. */
+typedef enum { FS_UI_CHOICE_NONE = 0, FS_UI_CHOICE_FIRST, FS_UI_CHOICE_SECOND, FS_UI_CHOICE_LATER } fs_ui_choice_result;
+
+/* which: 0 first, 1 second, 2 later; other: empty rectangle. Inside fs_ui_confirm_panel_rect(). */
+fs_ui_rect fs_ui_choice_button_rect(int which);
+fs_ui_choice_result fs_ui_choice_step(fs_ui_confirm_state *s, uint32_t keys_down, uint32_t keys_held,
+                                      bool touching, int tx, int ty);
+
 #endif

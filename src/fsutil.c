@@ -841,24 +841,11 @@ static int cmp_extra(const void *a, const void *b)
     return strcmp(((const fs_extra_file *)a)->rel, ((const fs_extra_file *)b)->rel);
 }
 
-fs_extras_list_result fs_extras_list(const char *app_name, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen)
+/* Sorts a finished listing and hashes it (<root>/<rel> of each file, one at a time, streamed) while each file is within
+ * FS_EXTRAS_MAX_FILE_BYTES and the total within FS_EXTRAS_MAX_BYTES; a listing the plan refuses is not read. Shared by the extras
+ * listing and the SD listing of kept paths. */
+static fs_extras_list_result finish_listing(fs_extras_scan *scan, const char *root, fs_lang lang, char *err, size_t errlen)
 {
-    memset(scan, 0, sizeof(*scan));
-    char root[EXTRAS_SRC_MAX];
-    if (snprintf(root, sizeof(root), FS_EXTRAS_DIR "/%s", app_name) >= (int)sizeof(root) / 2) {
-        snprintf(err, errlen, "%s", FS_TR(lang, "Extras: the app's name is too long.", "Extras: el nombre de la app es demasiado largo."));
-        return FS_EXTRAS_LIST_FAILED;
-    }
-    struct stat st;
-    if (lstat(root, &st) != 0 || !S_ISDIR(st.st_mode)) {
-        return FS_EXTRAS_LIST_ABSENT;
-    }
-    walk_ctx w = {scan, 0, false, "", lang};
-    walk(&w, root, "", 0);
-    if (w.failed) {
-        snprintf(err, errlen, "%s", w.err);
-        return FS_EXTRAS_LIST_FAILED;
-    }
     qsort(scan->files, scan->n, sizeof(scan->files[0]), cmp_extra);
     if (scan->truncated || scan->odd_entry[0] != '\0') {
         return FS_EXTRAS_LIST_OK; /* the plan refuses it: nothing is hashed */
@@ -878,6 +865,96 @@ fs_extras_list_result fs_extras_list(const char *app_name, fs_extras_scan *scan,
         }
     }
     return FS_EXTRAS_LIST_OK;
+}
+
+fs_extras_list_result fs_extras_list(const char *app_name, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen)
+{
+    memset(scan, 0, sizeof(*scan));
+    char root[EXTRAS_SRC_MAX];
+    if (snprintf(root, sizeof(root), FS_EXTRAS_DIR "/%s", app_name) >= (int)sizeof(root) / 2) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "Extras: the app's name is too long.", "Extras: el nombre de la app es demasiado largo."));
+        return FS_EXTRAS_LIST_FAILED;
+    }
+    struct stat st;
+    if (lstat(root, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        return FS_EXTRAS_LIST_ABSENT;
+    }
+    walk_ctx w = {scan, 0, false, "", lang};
+    walk(&w, root, "", 0);
+    if (w.failed) {
+        snprintf(err, errlen, "%s", w.err);
+        return FS_EXTRAS_LIST_FAILED;
+    }
+    return finish_listing(scan, root, lang, err, errlen);
+}
+
+/* The SD side of the kept settings: every kept file and every file below a kept folder, lstat, bounded and hashed like the extras
+ * listing (rel below the SD root, the same walker). Folders count their depth from the SD root, as the extras mirror it. */
+fs_extras_list_result fs_keep_list_sd(const fs_app_entry_t *a, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen)
+{
+    memset(scan, 0, sizeof(*scan));
+    bool any = false;
+    walk_ctx w = {scan, 0, false, "", lang};
+    for (size_t k = 0; k < a->nkeep && !w.failed; k++) {
+        char rel[FS_EXTRAS_REL_MAX], path[EXTRAS_SRC_MAX];
+        size_t rl = strlen(a->keep[k]);
+        bool folder = rl > 0 && a->keep[k][rl - 1] == '/';
+        if (folder) {
+            rl--;
+        }
+        if (rl == 0 || rl >= sizeof(rel)) {
+            snprintf(err, errlen, "%s", FS_TR(lang, "Kept settings: a path is too long.", "Ajustes guardados: una ruta es demasiado larga."));
+            return FS_EXTRAS_LIST_FAILED;
+        }
+        memcpy(rel, a->keep[k], rl);
+        rel[rl] = '\0';
+        unsigned comps = 1;
+        for (size_t i = 0; i < rl; i++) {
+            comps += rel[i] == '/';
+        }
+        if (snprintf(path, sizeof(path), "sdmc:/%s", rel) >= (int)sizeof(path)) {
+            snprintf(err, errlen, "%s", FS_TR(lang, "Kept settings: a path is too long.", "Ajustes guardados: una ruta es demasiado larga."));
+            return FS_EXTRAS_LIST_FAILED;
+        }
+        struct stat st;
+        if (lstat(path, &st) != 0) {
+            continue; /* absent: nothing to keep */
+        }
+        any = true;
+        if (folder && S_ISDIR(st.st_mode)) {
+            if (comps > FS_EXTRAS_MAX_DEPTH) {
+                if (!scan->too_deep) {
+                    memcpy(scan->deep_dir, rel, rl + 1);
+                }
+                scan->too_deep = true;
+            } else {
+                walk(&w, path, rel, comps);
+            }
+        } else if (!folder && S_ISREG(st.st_mode)) {
+            if (comps - 1 > FS_EXTRAS_MAX_DEPTH) {
+                if (!scan->too_deep) {
+                    memcpy(scan->deep_dir, rel, rl + 1);
+                }
+                scan->too_deep = true;
+            } else if (scan->n >= FS_EXTRAS_MAX_FILES + 1) {
+                scan->truncated = true;
+            } else {
+                fs_extra_file *f = &scan->files[scan->n++];
+                memcpy(f->rel, rel, rl + 1);
+                f->size = (uint64_t)st.st_size;
+            }
+        } else if (scan->odd_entry[0] == '\0') {
+            memcpy(scan->odd_entry, rel, rl + 1); /* a folder where a file is kept, a file where a folder is, a link: never written over */
+        }
+    }
+    if (w.failed) {
+        snprintf(err, errlen, "%s", w.err);
+        return FS_EXTRAS_LIST_FAILED;
+    }
+    if (!any) {
+        return FS_EXTRAS_LIST_ABSENT;
+    }
+    return finish_listing(scan, "sdmc:", lang, err, errlen);
 }
 
 bool fs_extras_disk_state(const char *path, bool want_hash, fs_extras_disk_info *info, void *ctx)
@@ -997,6 +1074,117 @@ bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const
             res->replaced++;
         } else {
             res->written++;
+        }
+    }
+    return true;
+}
+
+/* ---- kept settings: SD <-> extras/<section>/ ---- */
+
+typedef struct {
+    bool exists;
+    uint64_t size;
+    const uint8_t *sha;
+} keep_side;
+
+/* Right before a write: `path` is still what the plan saw (absent, or a regular file with this SHA-256). */
+static bool keep_side_is(const char *path, const keep_side *want)
+{
+    fs_extras_disk_info info;
+    if (!fs_extras_disk_state(path, want->exists, &info, NULL) || info.is_dir || info.exists != want->exists) {
+        return false;
+    }
+    return !want->exists || memcmp(info.sha256, want->sha, FS_SHA256_SIZE) == 0;
+}
+
+bool fs_keep_apply(const fs_config_t *cfg, const fs_state_t *st, size_t app, const fs_keep_plan *plan, fs_keep_choice choice, bool dry_run,
+                   fs_lang lang, fs_keep_apply_result *res, bool done[FS_EXTRAS_MAX_FILES], char *err, size_t errlen)
+{
+    memset(res, 0, sizeof(*res));
+    const char *section = cfg->apps[app].name;
+    for (size_t k = 0; k < plan->n; k++) {
+        const fs_keep_item *it = &plan->items[k];
+        done[k] = false;
+        if (it->action == FS_KEEP_CONFLICT && choice == FS_KEEP_CHOICE_NONE) {
+            fs_log(FS_TR(lang, "keep %s: conflict left for the user %s", "keep %s: conflicto dejado al usuario %s"), section, it->rel);
+            continue;
+        }
+        fs_keep_action act = fs_keep_effective_action(it->action, choice);
+        if (act != FS_KEEP_SAVE && act != FS_KEEP_APPLY) {
+            continue; /* NONE and SAME write nothing */
+        }
+        bool save = act == FS_KEEP_SAVE;
+        char sd[EXTRAS_SRC_MAX], ex[EXTRAS_SRC_MAX];
+        if (snprintf(sd, sizeof(sd), "sdmc:/%s", it->rel) >= (int)sizeof(sd) ||
+            snprintf(ex, sizeof(ex), FS_EXTRAS_DIR "/%s/%s", section, it->rel) >= FS_PATH_MAX) { /* a target must fit the paths' limit */
+            snprintf(err, errlen, "%s", FS_TR(lang, "Kept settings: a path is too long.", "Ajustes guardados: una ruta es demasiado larga."));
+            res->failed++;
+            return false;
+        }
+        const char *src = save ? sd : ex, *dst = save ? ex : sd;
+        if (strlen(dst) >= sizeof(res->failed_file)) {
+            snprintf(err, errlen, "%s", FS_TR(lang, "Kept settings: a path is too long.", "Ajustes guardados: una ruta es demasiado larga."));
+            res->failed++;
+            return false;
+        }
+        keep_side from = save ? (keep_side){it->s_exists, it->s_size, it->s_sha} : (keep_side){it->e_exists, it->e_size, it->e_sha};
+        keep_side to = save ? (keep_side){it->e_exists, it->e_size, it->e_sha} : (keep_side){it->s_exists, it->s_size, it->s_sha};
+        snprintf(res->failed_file, sizeof(res->failed_file), "%s", dst);
+        /* The target rules once more, and both sides must still be as the plan saw them. */
+        bool allowed = save ? fs_keep_extras_target_ok(cfg, app, dst) : fs_extras_dest_check(cfg, st, dst) == FS_EXTRAS_DEST_OK;
+        if (!allowed) {
+            snprintf(err, errlen, FS_TR(lang, "Kept settings: %s is not allowed.", "Ajustes guardados: %s no está permitido."), dst);
+            res->failed++;
+            return false;
+        }
+        if (!from.exists || !keep_side_is(src, &from) || !keep_side_is(dst, &to)) {
+            snprintf(err, errlen, FS_TR(lang, "Kept settings: %s changed since the plan; left alone.", "Ajustes guardados: %s cambió desde el plan; no se toca."), it->rel);
+            res->failed++;
+            return false;
+        }
+        uint8_t *data = NULL;
+        size_t len = 0;
+        uint8_t sha[FS_SHA256_SIZE];
+        if (!fs_read_file(src, FS_EXTRAS_MAX_FILE_BYTES, &data, &len)) {
+            snprintf(err, errlen, FS_TR(lang, "Kept settings: could not read %s.", "Ajustes guardados: no se pudo leer %s."), src);
+            res->failed++;
+            return false;
+        }
+        fs_sha256(data, len, sha);
+        if (len != from.size || memcmp(sha, from.sha, FS_SHA256_SIZE) != 0) {
+            free(data);
+            snprintf(err, errlen, FS_TR(lang, "Kept settings: %s changed since the plan; left alone.", "Ajustes guardados: %s cambió desde el plan; no se toca."), src);
+            res->failed++;
+            return false;
+        }
+        if (dry_run) { /* the checks above are read-only; nothing is created or written */
+            free(data);
+            fs_log(FS_TR(lang, "keep %s: would %s %s", "keep %s: se %s %s"), section, save ? FS_TR(lang, "save", "guardaría") : FS_TR(lang, "apply", "aplicaría"), it->rel);
+            res->failed_file[0] = '\0';
+            continue;
+        }
+        if (!fs_make_parents(dst)) {
+            free(data);
+            snprintf(err, errlen, FS_TR(lang, "Kept settings: could not create the folder for %s.", "Ajustes guardados: no se pudo crear la carpeta de %s."), dst);
+            res->failed++;
+            return false;
+        }
+        fs_write_req req = {dst, data, len, FS_KIND_FILE, sha, false, lang}; /* the bytes must be the planned ones */
+        char werr[220] = "";
+        bool ok = fs_safe_write(&req, werr, sizeof(werr));
+        free(data);
+        if (!ok) {
+            snprintf(err, errlen, FS_TR(lang, "Kept settings: %s: %s", "Ajustes guardados: %s: %s"), dst, werr);
+            res->failed++;
+            return false;
+        }
+        fs_log(FS_TR(lang, "keep %s: %s %s", "keep %s: %s %s"), section, save ? FS_TR(lang, "saved", "guardado") : FS_TR(lang, "applied", "aplicado"), it->rel);
+        res->failed_file[0] = '\0';
+        done[k] = true;
+        if (save) {
+            res->saved++;
+        } else {
+            res->applied++;
         }
     }
     return true;

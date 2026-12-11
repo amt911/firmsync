@@ -117,6 +117,13 @@ app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre
   `<archivo>.new`. Bajo `gm9/` nunca se reemplaza nada. Nunca se escribe en `boot.firm`, `boot.3dsx`, `luma/config.ini`,
   `luma/payloads/` ni en `3ds/firmsync/`. Límites por app: 64 archivos, 4 MiB cada uno, 16 MiB en total.
 
+- **Ajustes guardados** (`keep = ruta, ruta/` en la sección de la app, rutas desde la raíz de la SD; una `/` final es una carpeta):
+  FirmSync guarda esos archivos en `extras/<app>/` y los vuelve a poner, en los dos sentidos, tras cada comprobación y justo después
+  de instalar o actualizar la app (solo apps instaladas, sin red). Si solo cambió un lado, gana el nuevo; si cambiaron los dos, o
+  no hay registro, pregunta una vez por app: **A** usar los guardados, **X** quedarse con los de esta consola, **B** luego (no
+  escribe nada). Lo que se sustituye queda como `.bak`; borrar un archivo no se sincroniza. Copia `extras/` y `apps.ini` a otra
+  consola para llevar tus ajustes. Pasos de prueba en [`docs/TESTING.md`](docs/TESTING.md).
+
 - **Apps en un `.zip`** (`format = zip`, `zip_asset`, por defecto `*.zip`): para versiones que traen un CIA y archivos para la SD
   en un mismo zip, como Nimbus (`cias/nimbus.cia` y `3ds/nimbus/update/...`). El zip se baja a memoria (máximo 16 MiB), se
   comprueba su tamaño y su SHA-256 cuando el sitio lo da, y se miran **todos** los nombres antes de sacar un byte: una ruta con

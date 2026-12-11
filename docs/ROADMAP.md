@@ -44,3 +44,11 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    `docs/TESTING.md`.
 6. **Sharper icons, boxes and logo, with animations** (user, 2026-12-10: "los iconos y recuadros, así como el logo dentro de la
    app, están demasiado pixelados y no tiene animaciones… para el final"). Needs its own design (brainstorming) first.
+7. **Text still slightly blurry on `v0.3.4`** (user, 2026-12-11) — at the end, with the UI polish.
+8. **Kept settings, done for `v0.4.0`** (user, 2026-12-11, option A; `feat/keep-settings`): `apps.ini` `keep = <paths>` saves each app's
+   settings files into `extras/<app>/` and puts them back, both ways, after every check and after each install or update; a
+   conflict is asked once per app (A "Use saved", X "Keep this console's", B "Later"). Design
+   `docs/superpowers/specs/2026-12-11-keep-settings-design.md`; console steps in `docs/TESTING.md` § Ajustes guardados (keep);
+   emulator scenarios `tools/azahar/keep-scenarios.sh` (UI and file flow only; the console test is the user's).
+9. **`v0.5.0`: the UI polish** (sharper icons, boxes and logo, animations: item 6; branch `feat/ui-polish`, paused at its Task 7),
+   after `v0.4.0`.

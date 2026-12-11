@@ -781,6 +781,21 @@ static void test_app_confirm_cia(void)
     n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
     CHECK_EQ_STR(lines[2], "CIA size: 0 KiB; contents match their TMD hash");
     CHECK_EQ_INT(n, 4);
+    /* kept settings: one line after the rest, never past the last line */
+    c.kept = "3ds/App/config.ini, luma/plugins/";
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, 5);
+    CHECK_EQ_STR(lines[4], "Settings kept: 3ds/App/config.ini, luma/plugins/");
+    n = fs_ui_build_app_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[4], "Ajustes guardados: 3ds/App/config.ini, luma/plugins/");
+    c.path = "sdmc:/3ds/X.3dsx";
+    c.integrity = FS_UI_INTEGRITY_SIZE;
+    c.extras = FS_UI_EXTRAS_PLAN;
+    c.extras_files = 2;
+    n = fs_ui_build_app_confirm(FS_LANG_EN, &c, title, sizeof(title), lines); /* 7 lines already: the kept line does not overflow */
+    CHECK_EQ_INT(n, FS_UI_CONFIRM_MAX_LINES);
+    c.kept = NULL;
+    c.extras = FS_UI_EXTRAS_NONE;
     /* NULLs tolerated */
     fs_ui_app_confirm z = {0};
     n = fs_ui_build_app_confirm(FS_LANG_EN, &z, title, 8, lines);
@@ -1269,6 +1284,39 @@ static void test_self_confirm(void)
     CHECK(strchr(lines[2], '\n') == NULL);
 }
 
+static void test_zip_confirm_kept(void)
+{
+    char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
+    uint8_t sha[32] = {0};
+    fs_ui_zip_confirm c = {0};
+    c.name = "App";
+    c.tag = "v1";
+    c.site = "GitHub";
+    c.integrity = FS_UI_INTEGRITY_SHA256;
+    c.sha256 = sha;
+    int base = fs_ui_build_zip_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    c.kept = "3ds/App/config.ini, luma/plugins/";
+    int n = fs_ui_build_zip_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, base + 1);
+    CHECK_EQ_STR(lines[n - 1], "Settings kept: 3ds/App/config.ini, luma/plugins/");
+    n = fs_ui_build_zip_confirm(FS_LANG_ES, &c, title, sizeof(title), lines);
+    CHECK_EQ_STR(lines[n - 1], "Ajustes guardados: 3ds/App/config.ini, luma/plugins/");
+    c.kept = "";
+    CHECK_EQ_INT(fs_ui_build_zip_confirm(FS_LANG_EN, &c, title, sizeof(title), lines), base);
+    /* all seven lines used: the kept line takes the place of the note, never overflows */
+    c.kept = "a/b";
+    c.has_cia = true;
+    c.nwrite = 1;
+    c.nconflict = 1;
+    c.first_dest = "sdmc:/x";
+    c.conflict_names[0] = "n";
+    c.nconflict_names = 1;
+    c.note = "a hint";
+    n = fs_ui_build_zip_confirm(FS_LANG_EN, &c, title, sizeof(title), lines);
+    CHECK_EQ_INT(n, FS_UI_CONFIRM_MAX_LINES);
+    CHECK_EQ_STR(lines[n - 1], "Settings kept: a/b");
+}
+
 int main(void)
 {
     test_pills_english();
@@ -1293,6 +1341,7 @@ int main(void)
     test_install_confirm();
     test_app_confirm_cia();
     test_app_confirm_extras();
+    test_zip_confirm_kept();
     test_reinstall_confirm();
     test_app_format_label();
     test_app_source_label();

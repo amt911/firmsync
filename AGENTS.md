@@ -18,12 +18,12 @@ interface in English by default, switchable to Spanish; docs for the user in Spa
   [`docs/superpowers/specs/2026-12-09-firmsync-design.md`](docs/superpowers/specs/2026-12-09-firmsync-design.md).
   It fixes the scope, the safe-write steps, the `gm9/` policy, the network rules and the milestones.
   Never edit it to match the code; a changed decision goes in `docs/RESEARCH.md` (what the real code
-  says, with sources) or in *User decisions* below.
+  says, sourced) or in *User decisions* below.
 - **Where the project stands:** [`docs/ROADMAP.md`](docs/ROADMAP.md) — milestones 1–9, what is done,
   what is blocked, what waits for the user.
 - **Before touching anything that reads or writes the console, read [`docs/RESEARCH.md`](docs/RESEARCH.md)**
-  — the verified answers (with file:line and URLs) about CTRNAND access, Luma's folders, the running
-  Luma version, the FIRM format, the release assets, HTTPS and the portlibs. If it says something
+  — the verified answers (file:line, URLs) about CTRNAND access, Luma's folders, the running
+  Luma version, the FIRM format, release assets, HTTPS and the portlibs. If it says something
   different from the spec, **RESEARCH wins and the user was told**.
 - **Read [`docs/FINDINGS.md`](docs/FINDINGS.md) before debugging or touching the build** —
   non-obvious gotchas. **Convention:** when something non-obvious cost time and isn't deducible from
@@ -99,7 +99,7 @@ Confirm the switch briefly when it happens.
 ## Rules by topic — what always binds, and where the detail lives
 
 **The lines below bind even if you never open the document; open it before working on that topic.**
-A rule is edited in its document, not here and there at once — except for its one-line summary here.
+A rule is edited in its document, not in two places — except its one-line summary here.
 
 - **Testing** → [docs/agents/testing.md](docs/agents/testing.md). Pure logic is TDD with host tests
   (`make test`, plain gcc, no libctru); coverage ≥ 80 % over `src/core/`, critical files ≥ 90 %;
@@ -109,8 +109,8 @@ A rule is edited in its document, not here and there at once — except for its 
   real environment is **the user's console**: steps in `docs/TESTING.md`, run by the user; the
   emulator proves UI and navigation only.
 - **Quality beyond coverage** → [docs/agents/quality-beyond-coverage.md](docs/agents/quality-beyond-coverage.md).
-  Mutation gate 60 % over `src/core/` (`make mutation`: universalmutator, mutants that do not compile
-  pruned, timeouts counted as survivors); expected values written by hand, never recomputed like the code.
+  Mutation gate 60 % over `src/core/` (`make mutation`: universalmutator, non-compiling mutants pruned,
+  timeouts count as survivors); expected values written by hand, never recomputed like the code.
 - **Debugging** → [docs/agents/debugging.md](docs/agents/debugging.md), before chasing a bug. Measure
   before ablating; more than three reproductions → a shortcut before the fourth; a review finding is
   not a reproduction.
@@ -120,20 +120,20 @@ A rule is edited in its document, not here and there at once — except for its 
 - **Agent orchestration** → [docs/agents/agent-orchestration.md](docs/agents/agent-orchestration.md).
   Review in parallel with the next implementation; shared `docs/FACTS.md`; one agent per worktree.
 - **Reuse first** → [docs/agents/reuse-first.md](docs/agents/reuse-first.md). Search `src/`,
-  `include/` and libctru/portlib headers before writing a helper (SHA-256, path joining, INI parsing).
+  `include/` and libctru/portlib headers before writing a helper (SHA-256, paths, INI).
 - **Design principles (SOLID)** → [docs/agents/design-principles.md](docs/agents/design-principles.md).
-  No abstraction without a second implementation, an IO boundary or a test seam — the one boundary
-  this project needs is *pure logic* vs *3DS IO*.
+  No abstraction without a second implementation, an IO boundary or a test seam; this project's one
+  boundary is *pure logic* vs *3DS IO*.
 - **Codex and Claude Code** → [docs/agents/agent-compatibility.md](docs/agents/agent-compatibility.md).
-  Rules are edited in `AGENTS.md` (or its `docs/agents/` document), never in `CLAUDE.md`.
+  Rules are edited in `AGENTS.md` or its `docs/agents/` document, never in `CLAUDE.md`.
 - **Measured build and test speed** → [docs/agents/test-build-speed.md](docs/agents/test-build-speed.md).
 - **Not applicable here — decided, written so it isn't re-litigated:** web/Compose UI workflow
   (`impeccable`, `PRODUCT.md`/`DESIGN.md`) — the UI is native citro2d on the 3DS (style "A · Noche",
   `src/ui.c`), not a web UI; its look is fixed by the user's mockup. The interface is English by
   default and switchable to Spanish (`model.lang`, R or the EN/ES chip); fixed labels live in `src/core/ui_text.c`;
   what the screens show comes from `fs_ui_build_model` (`src/core/ui_view.c`, host-tested) fed by `src/main.c` from `fs_app`.
-  E2E with Playwright/Maestro — its place is taken by the hardware checklist.
-  Deploy/Docker, endpoint permissions, file attachments, Gradle cache — no server, no Android.
+  E2E with Playwright/Maestro — replaced by the hardware checklist.
+  Deploy/Docker, endpoint permissions, attachments, Gradle cache — no server, no Android.
 
 ## 🛡️ Console safety — non-negotiable
 
@@ -163,6 +163,7 @@ These rules come from the spec and from what a bad write costs: a console that n
   `fs_safe_write`; never `boot.firm`, `boot.3dsx`, `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`,
   a Luma/GodMode9 file (nor one GodMode9's release tracks in `state.json`) or an app path. Update never overwrites a different
   file: it writes `<file>.new`; under `gm9/` neither does install. Names ASCII only, no `~digit`, no leading space; apply re-checks the SD.
+  Kept settings (`keep` in `apps.ini`) sync both ways through the same rules plus `fs_keep_extras_target_ok`.
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: a plain offer needs the running Luma to equal the SD
@@ -337,9 +338,9 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   through `FS_TR(lang, en, es)` (`include/core/i18n.h`). Docs for the user (README, `docs/TESTING.md`,
   `docs/RESEARCH.md`) in Spanish; code, identifiers, comments, commits and this file in English.
 - **Keep ROADMAP, FACTS, FINDINGS and RESEARCH current in the same change** — a milestone finished,
-  a fact verified, a gotcha paid for. When a *(planned)* command starts existing, move it to the
+  a fact verified, a gotcha paid for. A *(planned)* command that starts existing moves to the
   runnable list in the same change.
-- **At the end of each milestone**: say what was done, what was tested and how, and what is pending
+- **At the end of each milestone**: say what was done, what was tested and how, what is pending
   (spec § *Hitos*), and update `docs/ROADMAP.md`.
 - **Commits in English**, Conventional Commits, small — one logical step each. Scope = area
   (`core`, `net`, `fs`, `ui`, `build`, `ci`, `docs`).
@@ -347,22 +348,19 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 ## User decisions
 
 - **2026-12-09** — Public GitHub repo `firmsync`, created by the agent; GPLv3; a GitHub Actions
-  workflow builds the program and attaches it to every published release. The spec above is the
-  user's prompt of the same day.
+  workflow builds the program and attaches it to every published release.
 - **2026-12-09, after `docs/RESEARCH.md`** —
   - **Luma SD → CTRNAND sync is a mismatch check that writes**: FirmSync always compares the CTRNAND
     `boot.firm` with the SD one (read-only); when they differ it syncs them through the safe-write
-    function, with every check in *Console safety*. That is the generic mechanism, whatever the
-    reason for the mismatch. Agent's reading, part of the proposal the user approved: if the user
+    function, with every check in *Console safety*, whatever the reason for the mismatch. Agent's reading, part of the proposal the user approved: if the user
     created `sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand` (Luma's own opt-out), FirmSync shows
     the mismatch and does not write unless the user forces it.
   - **Updating Luma also updates `boot.3dsx` and `config/ssl/cacert.pem`** from the same release zip
     (configurable paths, defaults `sdmc:/boot.3dsx` and `sdmc:/config/ssl/cacert.pem`), each validated
-    before writing (3DSX magic; PEM with at least one certificate) and written through the safe-write
-    function.
+    before writing (3DSX magic; PEM with at least one certificate) and written through the safe-write function.
   - **Milestone 4 also downloads the updates** (user, confirmed the same day): milestone 4 checks
-    the latest Luma3DS and GodMode9 releases *and* downloads, unpacks and validates their archives
-    into `sdmc:/3ds/firmsync/tmp/`; installing them stays in milestones 5 and 7.
+    the latest Luma3DS and GodMode9 releases *and* downloads, unpacks and validates their archives into
+    `sdmc:/3ds/firmsync/tmp/`; installing stays in milestones 5 and 7.
   - **A graphical UI comes now, not at milestone 9** (user, after seeing the text console: "me
     gustaría que tuviera interfaz chulo, no solo texto"). The user chose style **"A · Noche"** among
     three mockups (dark navy cards, status pills, 2×2 touch buttons A/X/Y/L, citro2d with the
@@ -372,15 +370,14 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     inglés, con la posibilidad de cambiarlo al español por interfaz"). Overrides the spec's "Mensajes
     al usuario en español": every on-screen string (UI labels, app and core messages) comes in both,
     English unless the user picks Spanish; the choice is saved in `config.ini` (`[general] language`).
-    Messages come from `FS_TR(lang, en, es)` (`include/core/i18n.h`); the log is written in the
-    language in use.
+    Messages come from `FS_TR(lang, en, es)` (`include/core/i18n.h`); the log uses the language in use.
   - **GodMode9 is kept on CTRNAND too, like Luma** (user, 2026-12-09: "también quiero que se pueda
     copiar godmode9 a ctrnand, al igual que luma"): every check compares
     `nand:/rw/luma/payloads/GodMode9.firm` with the SD payload (read-only); a mismatch or a missing
     file offers the copy, with the on-screen confirmation and the safe-write function. Default
-    `ctrnand_payload_sync = true` (the spec had false). Payload only — GM9 runs without `gm9/`. It
-    ships in milestone 6 with Luma's sync (same CTRNAND write path).
-  - **"Venga, dale a todo"** (2026-12-09): plan *and* run milestone 4 and the UI without a plan-approval round.
+    `ctrnand_payload_sync = true` (the spec had false). Payload only — GM9 runs without `gm9/`.
+    Ships in milestone 6 with Luma's.
+  - **"Venga, dale a todo"** (2026-12-09): plan and run milestone 4 and the UI without a plan-approval round.
   - **The research and milestone 3 PRs were pushed, opened and merged by the agent** ("mergealo tú
     directamente"), per PR: the *never push / never merge* defaults below stand for anything else.
   - **Milestone 4 and UI PRs: push, open and merge authorized** ("te autorizo a lo demás, sigue").
@@ -397,16 +394,16 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **Unattended mode** (user, 2026-12-09 night: "pasa a modo desatendido, puedes hacer push, pr y merge
     a main, como hasta ahora"): push, PR and merge for the apps follow-ups. Limits: no force push, no direct
     push to `main`, no release.
-  - **Agent releases, user-asked** (2026-12-10): `v0.1.0`, `v0.2.0`, then "en cada paso genera versión": one per fix or feature.
+  - **Agent releases, user-asked** (2026-12-10): `v0.1.0`, `v0.2.0`, then "en cada paso genera versión": one per fix/feature.
   - **Zip apps** (2026-12-10, "me parece bien"): `docs/superpowers/specs/2026-12-10-zip-apps-design.md`; then a non-blocking check.
   - **Explicit go for the CTRNAND milestones** (user, 2026-12-10: "Te doy el visto bueno"; "Y quiero que esté en la nand"):
     covers 6 and 7; only 6 writes Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
-    todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on
-    milestones 5–8 ("2 a la vez").
+    todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on 5–8 ("2 a la vez").
   - **Crisp text** (user, 2026-12-10: "El texto se ve algo borroso"; took the agent's recommendation): Noto Sans
     bitmap fonts at exact px, system font only as fallback (`docs/superpowers/specs/2026-12-10-crisp-text-design.md`).
   - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels, no threads. Graphics (item 6) last.
+  - 2026-12-11 — kept settings, option A: apps.ini `keep`, synced both ways, asks once per app on conflict; design docs/superpowers/specs/2026-12-11-keep-settings-design.md
 
 ## Git & GitHub
 
