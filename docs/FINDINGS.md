@@ -378,3 +378,12 @@ first and creates the database only when AM says it is not available; never with
   macro-wrapped `C2D_DrawRectSolid`, `C2D_DrawImageAt`, `C2D_DrawCircleSolid` and `C2D_DrawLine` (+1 per call) and added the byte
   length of every string `text()` drew (an upper bound of its glyphs: spaces are counted), logged once per run with `fs_log` through
   `tools/azahar/run.sh`. The Firmware page has fewer objects (two cards, no rows).
+
+## Scissor on the rotated top screen (ui-polish, 2026-12-11)
+
+- The 3DS screens are rotated in the framebuffer: the top one is 240 wide and 400 high (screen x runs along the framebuffer's y,
+  screen y along its x, flipped). `C3D_SetScissor(GPU_SCISSOR_NORMAL, left, top, right, bottom)` takes framebuffer coordinates, so
+  to clip a list to the screen rectangle y 36..222 (any x) the call that worked (seen in Azahar, rows cut exactly at both edges while
+  gliding) is `C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - 222, 0, 240 - 36, 400)`. Clear it with `GPU_SCISSOR_DISABLE`.
+- citro2d batches draws: call `C2D_Flush()` before setting the scissor and before clearing it, or the queued shapes are clipped
+  with the wrong rectangle. The scissor ignores `C2D_ViewTranslate` (the page slide and start-up rise move the rows, not the clip).

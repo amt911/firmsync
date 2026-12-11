@@ -84,6 +84,8 @@ struct fs_ui {
     int page_dir;       /* +1 = went right (to Apps), -1 = went left */
     fs_tween page;      /* 0 -> 1 over FS_ANIM_PAGE_MS after a page change; rests on 1 */
     fs_tween tab_x;     /* x of the green tab highlight */
+    fs_tween sel_y;     /* Apps list: 38 * selected row, in px */
+    fs_tween scroll_y;  /* Apps list: 38 * first row shown, in px */
 };
 
 /* The last frame may still be drawing with textures about to be freed: C3D_FrameBegin waits until the GPU has finished the
@@ -541,6 +543,8 @@ static float startup_p(const fs_ui *ui, int item)
     return fs_anim_startup((uint64_t)osGetTime() - ui->start_ms, item);
 }
 
+#define LIST_ROW_PITCH 38 /* a row is 34 px high, 4 px between rows */
+
 /* Once per frame, before anything is drawn: aim the tweens at the model. */
 static void motion_update(fs_ui *ui, const fs_ui_model *m)
 {
@@ -562,6 +566,14 @@ static void motion_update(fs_ui *ui, const fs_ui_model *m)
             ui->startup_over = true;
     }
     fs_tween_to(&ui->tab_x, tx, now, FS_ANIM_PAGE_MS);
+    float sy = (float)(LIST_ROW_PITCH * m->app_selected), cy = (float)(LIST_ROW_PITCH * m->app_scroll);
+    if (m->page != 1) { /* not on screen: no glide when it comes back */
+        fs_tween_jump(&ui->sel_y, sy);
+        fs_tween_jump(&ui->scroll_y, cy);
+    } else { /* a new selection re-targets from where the frame is, input never waits */
+        fs_tween_to(&ui->sel_y, sy, now, FS_ANIM_SELECT_MS);
+        fs_tween_to(&ui->scroll_y, cy, now, FS_ANIM_SELECT_MS);
+    }
 }
 
 static void draw_header(fs_ui *ui, const fs_ui_model *m)
@@ -673,12 +685,10 @@ static void draw_top_main(fs_ui *ui, const fs_ui_model *m, float dx)
     draw_footer(ui, m);
 }
 
-static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool selected)
+static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y)
 {
     u32 pbg, pfg;
     rrect_outline(ui, 8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, C_CARD_LINE, 1);
-    if (selected)
-        ring(ui, 8, y, 384, 34, C_OK);
     status_colors(r->status, &pbg, &pfg);
     float tw = 0;
     if (r->status_text[0] != '\0') { /* a row without a pill (Universal-DB results) has none */
@@ -698,6 +708,30 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool select
     text(ui, r->source, 380, y + 27, 8, C_MUTED, ALIGN_RIGHT, false, 100); /* where its releases come from */
 }
 
+/* Rows of an Apps-style list, `scroll_px` px scrolled, the 2 px frame at `sel_px` (both are tween values, 38 px per row). The rows are
+ * clipped to the list area (y 36 to 222) with the scissor: the top screen is rotated, so the framebuffer is 240 wide (x = 239 - y of the
+ * screen) and 400 high (y = x of the screen), and the rectangle given is left 240 - 222, right 240 - 36 (docs/FINDINGS.md). */
+static void draw_app_list(fs_ui *ui, const fs_ui_app_row *rows, int n, float sel_px, float scroll_px)
+{
+    const int top = 36, bottom = top + LIST_ROW_PITCH * FS_UI_APPS_VISIBLE - 4;
+    int first = (int)floorf(scroll_px / (float)LIST_ROW_PITCH);
+    if (first < 0)
+        first = 0;
+    C2D_Flush();
+    C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), 400);
+    for (int i = first; i <= first + FS_UI_APPS_VISIBLE && i < n; i++)
+        draw_app_row(ui, &rows[i], fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px));
+    ring(ui, 8, (float)top + sel_px - scroll_px, 384, 34, C_OK);
+    C2D_Flush();
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+    if (n > FS_UI_APPS_VISIBLE) { /* scroll position */
+        float th = 188.0f * FS_UI_APPS_VISIBLE / (float)n;
+        float ty = 36.0f + (188.0f - th) * scroll_px / (float)(LIST_ROW_PITCH * (n - FS_UI_APPS_VISIBLE));
+        rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
+        rrect(ui, 394, ty, 3, th, 1.5f, C_OK); /* not snapped: the thumb height is fractional too, and the rest frame stays as it was */
+    }
+}
+
 static void draw_top_apps(fs_ui *ui, const fs_ui_model *m, float dx)
 {
     float p = startup_p(ui, 1); /* the rows area is start-up item 1 */
@@ -707,18 +741,8 @@ static void draw_top_apps(fs_ui *ui, const fs_ui_model *m, float dx)
         text(ui, m->apps_notice[0], 200, 76, 14, C_TEXT, ALIGN_CENTER, true, 360);
         text(ui, m->apps_notice[1], 200, 106, 10, C_MUTED, ALIGN_CENTER, false, 360);
     } else {
-        for (int k = 0; k < FS_UI_APPS_VISIBLE; k++) {
-            int i = m->app_scroll + k;
-            if (i >= m->napps)
-                break;
-            draw_app_row(ui, &m->apps[i], 36.0f + 38.0f * k, i == m->app_selected);
-        }
-        if (m->napps > FS_UI_APPS_VISIBLE) { /* scroll position */
-            float th = 188.0f * FS_UI_APPS_VISIBLE / (float)m->napps;
-            float ty = 36.0f + (188.0f - th) * (float)m->app_scroll / (float)(m->napps - FS_UI_APPS_VISIBLE);
-            rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
-            rrect(ui, 394, ty, 3, th, 1.5f, C_OK);
-        }
+        draw_app_list(ui, m->apps, m->napps, fs_tween_value(&ui->sel_y, (uint64_t)osGetTime()),
+                      fs_tween_value(&ui->scroll_y, (uint64_t)osGetTime()));
     }
     fade(8, 36, 390, 188, C_BG, 1.0f - p);
     shift(dx, 0);
@@ -1177,6 +1201,9 @@ static void draw_bottom_list(fs_ui *ui, int lang, const char *title, const char 
 int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs_ui_app_row *rows, int n, const char *footer)
 {
     int sel = 0, scroll = 0;
+    fs_tween sel_y, scroll_y; /* like the Apps list: 38 px per row */
+    fs_tween_jump(&sel_y, 0.0f);
+    fs_tween_jump(&scroll_y, 0.0f);
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown(), rep = hidKeysDownRepeat();
@@ -1197,14 +1224,10 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
         frame_begin(ui);
         scene(ui->top);
         draw_header(ui, m);
-        for (int k = 0; k < FS_UI_APPS_VISIBLE && scroll + k < n; k++)
-            draw_app_row(ui, &rows[scroll + k], 36.0f + 38.0f * k, scroll + k == sel);
-        if (n > FS_UI_APPS_VISIBLE) {
-            float th = 188.0f * FS_UI_APPS_VISIBLE / (float)n;
-            float ty = 36.0f + (188.0f - th) * (float)scroll / (float)(n - FS_UI_APPS_VISIBLE);
-            rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
-            rrect(ui, 394, ty, 3, th, 1.5f, C_OK);
-        }
+        uint64_t now = (uint64_t)osGetTime();
+        fs_tween_to(&sel_y, (float)(LIST_ROW_PITCH * sel), now, FS_ANIM_SELECT_MS);
+        fs_tween_to(&scroll_y, (float)(LIST_ROW_PITCH * scroll), now, FS_ANIM_SELECT_MS);
+        draw_app_list(ui, rows, n, fs_tween_value(&sel_y, now), fs_tween_value(&scroll_y, now));
         scene(ui->bottom);
         draw_bottom_list(ui, m->lang, title, footer, sel, n);
         C3D_FrameEnd(0);
