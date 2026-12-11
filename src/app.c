@@ -3227,18 +3227,7 @@ static void keep_record(fs_app *app, const fs_keep_plan *plan, const bool done[F
 {
     for (size_t k = 0; k < plan->n; k++) {
         const fs_keep_item *it = &plan->items[k];
-        fs_keep_action act = it->action;
-        if (act == FS_KEEP_CONFLICT) {
-            act = choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_APPLY : choice == FS_KEEP_CHOICE_CONSOLE ? FS_KEEP_SAVE : FS_KEEP_NONE;
-        }
-        const uint8_t *sha = NULL;
-        if (act == FS_KEEP_SAME) {
-            sha = it->s_sha;
-        } else if (done[k] && act == FS_KEEP_SAVE) {
-            sha = it->s_sha;
-        } else if (done[k] && act == FS_KEEP_APPLY) {
-            sha = it->e_sha;
-        }
+        const uint8_t *sha = fs_keep_record_sha(it, choice, done[k]);
         if (sha == NULL) {
             continue;
         }
@@ -3253,7 +3242,7 @@ static void keep_record(fs_app *app, const fs_keep_plan *plan, const bool done[F
         if (fs_state_set_kept(&app->state, path, sha)) {
             *dirty = true;
         } else {
-            fs_log("keep: no room in state.json for %s", path);
+            fs_log(FS_TR(app->lang, "keep: no room in state.json for %s", "keep: no hay sitio en state.json para %s"), path);
         }
     }
 }
@@ -3270,6 +3259,9 @@ static void keep_run(fs_app *app, int i, fs_keep_choice choice, bool *dirty)
     bool done[FS_EXTRAS_MAX_FILES];
     fs_keep_apply_result res;
 
+    const unsigned asked_count = rt->keep_conflicts; /* what the dialog listed, before it is reset */
+    char asked_first[4][96];
+    memcpy(asked_first, rt->keep_first, sizeof(asked_first));
     rt->keep_conflicts = 0;
     rt->keep_more[0] = '\0';
     memset(rt->keep_first, 0, sizeof(rt->keep_first));
@@ -3282,13 +3274,20 @@ static void keep_run(fs_app *app, int i, fs_keep_choice choice, bool *dirty)
         keep_problem(app, e, plan.detail, plan.error);
         return;
     }
+    if (choice != FS_KEEP_CHOICE_NONE &&
+        !fs_keep_conflicts_match(&plan, asked_count, asked_first, asked_count < 4 ? asked_count : 4)) {
+        /* the files changed since the question: the answer covers none of the conflicts; they are asked again */
+        fs_log(FS_TR(app->lang, "keep %s: the files changed since the question; FirmSync will ask again at the next check",
+                     "keep %s: los archivos cambiaron desde la pregunta; FirmSync volverá a preguntar en la próxima comprobación"), e->name);
+        choice = FS_KEEP_CHOICE_NONE;
+    }
     memset(done, 0, sizeof(done));
     memset(&res, 0, sizeof(res));
     bool ok = fs_keep_apply(&app->cfg, &app->state, (size_t)i, &plan, choice, dry, app->lang, &res, done, err, sizeof(err));
     if (dry) {
         for (size_t k = 0; k < plan.n; k++) {
             if (plan.items[k].action == FS_KEEP_CONFLICT && choice == FS_KEEP_CHOICE_NONE) {
-                fs_log("keep %s: would ask %s", e->name, plan.items[k].rel);
+                fs_log(FS_TR(app->lang, "keep %s: would ask %s", "keep %s: se preguntaría %s"), e->name, plan.items[k].rel);
             }
         }
     } else {
@@ -3344,7 +3343,7 @@ static void keep_finish(fs_app *app, bool dirty)
     if (dirty) {
         char err[FS_MSG_MAX];
         if (!save_state(app, err, sizeof(err))) {
-            fs_log("keep: state.json not saved: %s", err);
+            fs_log(FS_TR(app->lang, "keep: state.json not saved: %s", "keep: state.json no se guardó: %s"), err);
             say(app, true, "%s", err);
         }
     }
@@ -3369,7 +3368,7 @@ void fs_app_keep_sync(fs_app *app, int i)
             continue;
         }
         if (!app->state_ok) { /* no record could be kept: nothing is synced */
-            keep_problem(app, e, "state.json is unreadable; settings sync skipped", FS_TR(app->lang, "state.json is unreadable: settings were not synced.", "state.json no se puede leer: no se sincronizaron los ajustes."));
+            keep_problem(app, e, FS_TR(app->lang, "state.json is unreadable; settings sync skipped", "state.json no se puede leer; se omite la sincronización de ajustes"), FS_TR(app->lang, "state.json is unreadable: settings were not synced.", "state.json no se puede leer: no se sincronizaron los ajustes."));
             continue;
         }
         keep_run(app, (int)k, FS_KEEP_CHOICE_NONE, &dirty);
@@ -3412,13 +3411,14 @@ void fs_app_keep_resolve(fs_app *app, int i, fs_keep_choice choice)
     }
     const fs_app_entry_t *e = &app->cfg.apps[i];
     if (choice == FS_KEEP_CHOICE_NONE) {
-        fs_log("keep %s: asked, the user chose Later: nothing written", e->name);
+        fs_log(FS_TR(app->lang, "keep %s: asked, the user chose Later: nothing written", "keep %s: se preguntó, el usuario eligió Luego: no se escribe nada"), e->name);
         return;
     }
     if (!app->state_ok || app->cfg.dry_run) {
         return;
     }
-    fs_log("keep %s: asked, the user chose %s", e->name, choice == FS_KEEP_CHOICE_SAVED ? "the saved settings" : "this console's settings");
+    fs_log(FS_TR(app->lang, "keep %s: asked, the user chose %s", "keep %s: se preguntó, el usuario eligió %s"), e->name,
+           choice == FS_KEEP_CHOICE_SAVED ? FS_TR(app->lang, "the saved settings", "los ajustes guardados") : FS_TR(app->lang, "this console's settings", "los ajustes de esta consola"));
     app->keep_saved = app->keep_applied = 0;
     bool dirty = false;
     keep_run(app, i, choice, &dirty);
