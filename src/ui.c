@@ -88,10 +88,6 @@ static void gpu_idle(void)
 /* Sprites in the atlas (gfx/ui.t3s); fewer = a wrong atlas, treated as missing. */
 #define ATLAS_SPRITES 15
 
-/* The one UI instance, for the shape helpers that have no `ui` parameter (rrect and friends). Set by fs_ui_init, cleared by
- * fs_ui_exit; NULL or without an atlas = the plain geometric shapes (fallback). */
-static fs_ui *g_ui;
-
 /* ---- drawing helpers ------------------------------------------------------------------------ */
 
 enum { ALIGN_LEFT, ALIGN_RIGHT, ALIGN_CENTER };
@@ -260,11 +256,6 @@ static float text_width(fs_ui *ui, const char *str, float px, bool bold)
     return bold && f.font == NULL ? w + 0.6f : w;
 }
 
-static bool have_atlas(void)
-{
-    return g_ui != NULL && g_ui->atlas != NULL;
-}
-
 /* One baked disc per radius (half pixels), ascending; src/ui_sprites.inc is made by tools/gen-ui-sprites.py. */
 static const struct {
     int radius2;
@@ -302,9 +293,9 @@ static void rrect_plain(float x, float y, float w, float h, float r, u32 c)
 
 /* Rounded rectangle, filled, on whole pixels: three opaque rects and the full anti-aliased disc at each corner (its inner
  * part lies under the rects: same opaque colour, so nothing blends twice). Radius 0 (none fits) = one rect. */
-static void rrect(float x, float y, float w, float h, float r, u32 c)
+static void rrect(fs_ui *ui, float x, float y, float w, float h, float r, u32 c)
 {
-    if (!have_atlas()) {
+    if (ui->atlas == NULL) {
         rrect_plain(x, y, w, h, r, c);
         return;
     }
@@ -331,17 +322,17 @@ static void rrect(float x, float y, float w, float h, float r, u32 c)
         C2D_DrawRectSolid(x, y + d, 0.0f, d, h - 2 * d, c);
         C2D_DrawRectSolid(x + w - d, y + d, 0.0f, d, h - 2 * d, c);
     }
-    sprite(g_ui, idx, x, y, c);
-    sprite(g_ui, idx, x + w - dd, y, c);
-    sprite(g_ui, idx, x, y + h - dd, c);
-    sprite(g_ui, idx, x + w - dd, y + h - dd, c);
+    sprite(ui, idx, x, y, c);
+    sprite(ui, idx, x + w - dd, y, c);
+    sprite(ui, idx, x, y + h - dd, c);
+    sprite(ui, idx, x + w - dd, y + h - dd, c);
 }
 
 /* Rounded rectangle with a border of `bw` px. */
-static void rrect_outline(float x, float y, float w, float h, float r, u32 fill, u32 line, float bw)
+static void rrect_outline(fs_ui *ui, float x, float y, float w, float h, float r, u32 fill, u32 line, float bw)
 {
-    rrect(x, y, w, h, r, line);
-    rrect(x + bw, y + bw, w - 2 * bw, h - 2 * bw, r - bw > 1 ? r - bw : 1, fill);
+    rrect(ui, x, y, w, h, r, line);
+    rrect(ui, x + bw, y + bw, w - 2 * bw, h - 2 * bw, r - bw > 1 ? r - bw : 1, fill);
 }
 
 /* The 2 px selection frame, no fill: the four 8 px quarters of the baked ring (r 8, 2 px wide) in the corners and four edge
@@ -385,12 +376,12 @@ static void ring(fs_ui *ui, float x, float y, float w, float h, u32 color)
     }
 }
 
-static void mark(float cx, float cy, bool ok)
+static void mark(fs_ui *ui, float cx, float cy, bool ok)
 {
     u32 col = ok ? C_OK : C_WARN;
-    if (have_atlas()) {
-        sprite(g_ui, ui_disc_r6_idx, cx - 6, cy - 6, col);
-        sprite(g_ui, ok ? ui_mark_ok_idx : ui_mark_warn_idx, cx - 6, cy - 6, C_CARD);
+    if (ui->atlas != NULL) {
+        sprite(ui, ui_disc_r6_idx, cx - 6, cy - 6, col);
+        sprite(ui, ok ? ui_mark_ok_idx : ui_mark_warn_idx, cx - 6, cy - 6, C_CARD);
         return;
     }
     C2D_DrawCircleSolid(cx, cy, 0.0f, 6.0f, col);
@@ -404,18 +395,18 @@ static void mark(float cx, float cy, bool ok)
 }
 
 /* The round key badge of an action button (26 px) and a spinner dot (4 px), centred on cx, cy. */
-static void badge(float cx, float cy, u32 col)
+static void badge(fs_ui *ui, float cx, float cy, u32 col)
 {
-    if (have_atlas())
-        sprite(g_ui, ui_disc_r13_idx, cx - 13, cy - 13, col);
+    if (ui->atlas != NULL)
+        sprite(ui, ui_disc_r13_idx, cx - 13, cy - 13, col);
     else
         C2D_DrawCircleSolid(cx, cy, 0.0f, 13, col);
 }
 
-static void dot(float cx, float cy, u32 col)
+static void dot(fs_ui *ui, float cx, float cy, u32 col)
 {
-    if (have_atlas())
-        sprite(g_ui, ui_dot_idx, cx - 2, cy - 2, col);
+    if (ui->atlas != NULL)
+        sprite(ui, ui_dot_idx, cx - 2, cy - 2, col);
     else
         C2D_DrawCircleSolid(cx, cy, 0.0f, 1.8f, col);
 }
@@ -497,7 +488,7 @@ static void draw_icon(fs_ui *ui, const fs_ui_icon *ic, float x, float y, float s
         return;
     }
     u32 r = (ic->rgb >> 16) & 0xFF, g = (ic->rgb >> 8) & 0xFF, b = ic->rgb & 0xFF;
-    rrect(x, y, size, size, size / 6.0f, COL(r, g, b));
+    rrect(ui, x, y, size, size, size / 6.0f, COL(r, g, b));
     /* the initial in dark or white, whichever reads on the tile */
     bool light = (r * 299 + g * 587 + b * 114) / 1000 > 140;
     text(ui, ic->initial, x + size / 2.0f, y + size / 2.0f, size >= 48.0f ? 26 : 13, light ? C_ON_BTN : C_TEXT, ALIGN_CENTER, true,
@@ -557,7 +548,7 @@ static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
 {
     u32 pbg, pfg;
     float pillw = 0;
-    rrect_outline(8, y, 384, 88, 10, C_CARD, C_CARD_LINE, 1);
+    rrect_outline(ui, 8, y, 384, 88, 10, C_CARD, C_CARD_LINE, 1);
 
     if (c->status_text[0] != '\0') {
         status_colors(c->status, &pbg, &pfg);
@@ -565,7 +556,7 @@ static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
         if (tw > 200)
             tw = 200;
         pillw = tw + 14;
-        rrect(382 - pillw, y + 8, pillw, 16, 8, pbg);
+        rrect(ui, 382 - pillw, y + 8, pillw, 16, 8, pbg);
         text(ui, c->status_text, 382 - 7, y + 16, 9, pfg, ALIGN_RIGHT, true, tw);
     }
     /* the title never runs under the pill */
@@ -577,7 +568,7 @@ static void draw_card(fs_ui *ui, const fs_ui_card *c, float y)
         text(ui, c->fields[i].value, x, y + 55, 13, C_TEXT, ALIGN_LEFT, true, 104);
     }
     if (c->note[0] != '\0') {
-        mark(26, y + 75, c->note_ok);
+        mark(ui, 26, y + 75, c->note_ok);
         text(ui, c->note, 38, y + 75, 9, C_MUTED, ALIGN_LEFT, false, 345);
     }
 }
@@ -594,7 +585,7 @@ static void draw_footer(fs_ui *ui, const fs_ui_model *m)
     float tw = text_width(ui, m->self_pill, 9, true);
     if (tw > 230)
         tw = 230;
-    rrect(8, 223, tw + 14, 16, 8, pbg);
+    rrect(ui, 8, 223, tw + 14, 16, 8, pbg);
     text(ui, m->self_pill, 15, 231, 9, pfg, ALIGN_LEFT, true, tw);
     text(ui, m->footer, 392, 231, 9, C_MUTED, ALIGN_RIGHT, false, 384 - (tw + 14) - 8);
 }
@@ -610,7 +601,7 @@ static void draw_top_main(fs_ui *ui, const fs_ui_model *m)
 static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool selected)
 {
     u32 pbg, pfg;
-    rrect_outline(8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, C_CARD_LINE, 1);
+    rrect_outline(ui, 8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, C_CARD_LINE, 1);
     if (selected)
         ring(ui, 8, y, 384, 34, C_OK);
     status_colors(r->status, &pbg, &pfg);
@@ -619,7 +610,7 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, bool select
         tw = text_width(ui, r->status_text, 9, true);
         if (tw > 150)
             tw = 150;
-        rrect(382 - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
+        rrect(ui, 382 - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
         text(ui, r->status_text, 382 - 7, y + 13, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
     }
     float tx = 20;
@@ -636,7 +627,7 @@ static void draw_top_apps(fs_ui *ui, const fs_ui_model *m)
 {
     draw_header(ui, m);
     if (m->napps == 0) {
-        rrect_outline(8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
+        rrect_outline(ui, 8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
         text(ui, m->apps_notice[0], 200, 76, 14, C_TEXT, ALIGN_CENTER, true, 360);
         text(ui, m->apps_notice[1], 200, 106, 10, C_MUTED, ALIGN_CENTER, false, 360);
     } else {
@@ -649,8 +640,8 @@ static void draw_top_apps(fs_ui *ui, const fs_ui_model *m)
         if (m->napps > FS_UI_APPS_VISIBLE) { /* scroll position */
             float th = 188.0f * FS_UI_APPS_VISIBLE / (float)m->napps;
             float ty = 36.0f + (188.0f - th) * (float)m->app_scroll / (float)(m->napps - FS_UI_APPS_VISIBLE);
-            rrect(394, 36, 3, 188, 1.5f, C_CARD_LINE);
-            rrect(394, ty, 3, th, 1.5f, C_OK);
+            rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
+            rrect(ui, 394, ty, 3, th, 1.5f, C_OK);
         }
     }
     draw_footer(ui, m);
@@ -664,7 +655,7 @@ static void draw_top(fs_ui *ui, const fs_ui_model *m)
         draw_top_main(ui, m);
 #if defined(FIRMSYNC_AUTORUN) || defined(FIRMSYNC_FAKE_AM_REFUSAL) || defined(FIRMSYNC_TEST_QUERY) || defined(FIRMSYNC_FAKE_SELF_RELEASE) || defined(FIRMSYNC_FAKE_LUMA_RELEASE) || defined(FIRMSYNC_FAKE_CTRNAND_ENV)
     /* A build made for emulator tests (no confirmation, or a faked AM refusal) must never pass for a real one. */
-    rrect(190, 5, 112, 18, 9, C_ERR);
+    rrect(ui, 190, 5, 112, 18, 9, C_ERR);
     text(ui, "TEST BUILD", 246, 14, 11, C_HEADER, ALIGN_CENTER, true, 100);
 #endif
 }
@@ -692,13 +683,13 @@ static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, float left_px
         return;
     text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 100);
     fs_ui_rect c = fs_ui_lang_chip_rect();
-    rrect_outline((float)c.x, (float)c.y, (float)c.w, (float)c.h, 13, C_DISABLED, C_CARD_LINE, 1);
+    rrect_outline(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 13, C_DISABLED, C_CARD_LINE, 1);
     for (int i = 0; i < 2; i++) {
         float hx = (float)c.x + 3 + i * (float)(c.w / 2 - 3);
         float hw = (float)(c.w / 2 - 3);
         bool active = (lang == 1) == (i == 1);
         if (active)
-            rrect(hx, (float)c.y + 3, hw, (float)c.h - 6, 10, C_OK);
+            rrect(ui, hx, (float)c.y + 3, hw, (float)c.h - 6, 10, C_OK);
         text(ui, i == 0 ? "EN" : "ES", hx + hw / 2, (float)c.y + (float)c.h / 2, 11,
              active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, 0);
     }
@@ -714,37 +705,37 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
             int lit = fs_check_spinner_phase((uint64_t)osGetTime(), 8);
             for (int d = 0; d < 8; d++) {
                 float a = (float)d * 6.2831853f / 8.0f;
-                dot(300.0f + 7.0f * sinf(a), 11.0f - 7.0f * cosf(a), d == lit ? C_OK : C_CARD_LINE);
+                dot(ui, 300.0f + 7.0f * sinf(a), 11.0f - 7.0f * cosf(a), d == lit ? C_OK : C_CARD_LINE);
             }
         }
         int pm = m->progress_permille > 1000 ? 1000 : m->progress_permille;
-        rrect(12, 22, 296, 6, 3, C_CARD_LINE);
+        rrect(ui, 12, 22, 296, 6, 3, C_CARD_LINE);
         if (pm > 0) {
             float fw = 296.0f * (float)pm / 1000.0f;
-            rrect(12, 22, fw < 6.0f ? 6.0f : fw, 6, 3, C_OK);
+            rrect(ui, 12, 22, fw < 6.0f ? 6.0f : fw, 6, 3, C_OK);
         }
     } else {
         for (int t = 0; t < 2; t++) {
             fs_ui_rect r = fs_ui_tab_rect(t);
             bool active = m->page == t;
             if (active)
-                rrect((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_OK);
+                rrect(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_OK);
             else
-                rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_DISABLED, C_CARD_LINE, 1);
+                rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, C_DISABLED, C_CARD_LINE, 1);
             text(ui, fs_ui_text(m->lang, t == 0 ? FS_STR_TAB_FIRMWARE : FS_STR_TAB_APPS), (float)r.x + r.w / 2.0f,
                  (float)r.y + r.h / 2.0f, 11, active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)r.w - 8);
         }
         if (m->page == 1) { /* Universal-DB switch: a chip you can touch */
             fs_ui_rect c = fs_ui_browser_chip_rect();
             if (m->browser_on)
-                rrect((float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_OK);
+                rrect(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_OK);
             else
-                rrect_outline((float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_DISABLED, C_CARD_LINE, 1);
+                rrect_outline(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_DISABLED, C_CARD_LINE, 1);
             text(ui, fs_ui_text(m->lang, m->browser_on ? FS_STR_CHIP_UDB_ON : FS_STR_CHIP_UDB_OFF), (float)c.x + c.w / 2.0f,
                  (float)c.y + c.h / 2.0f, 9, m->browser_on ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)c.w - 6);
         } else if (m->self_chip) { /* a FirmSync update is waiting: a chip to touch */
             fs_ui_rect c = fs_ui_self_chip_rect();
-            rrect((float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_WARN);
+            rrect(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 8, C_WARN);
             text(ui, fs_ui_text(m->lang, FS_STR_CHIP_SELF), (float)c.x + c.w / 2.0f, (float)c.y + c.h / 2.0f, 9, C_ON_WARN, ALIGN_CENTER, true,
                  (float)c.w - 6);
         } else {
@@ -756,9 +747,9 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
         fs_ui_rect r = fs_ui_action_rect(i);
         bool on = m->action_enabled[i] && !busy;
         u32 accent = ACTIONS[i].color;
-        rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 12, on ? C_CARD : C_DISABLED,
+        rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 12, on ? C_CARD : C_DISABLED,
                       on ? accent : C_CARD_LINE, 2);
-        badge((float)r.x + 22, (float)r.y + 36, on ? accent : C_CARD_LINE);
+        badge(ui, (float)r.x + 22, (float)r.y + 36, on ? accent : C_CARD_LINE);
         text(ui, ACTIONS[i].key, (float)r.x + 22, (float)r.y + 36, 12, C_ON_BTN, ALIGN_CENTER, true, 0);
         const char *l1 = fs_ui_text(m->lang, ACTIONS[i].line1), *l2 = fs_ui_text(m->lang, ACTIONS[i].line2);
         if (m->page == 1 && i == FS_UI_ACT_UPDATE_LUMA) { /* X installs or updates the selected app */
@@ -790,9 +781,9 @@ static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const ch
     u32 accent = danger ? C_WARN : C_OK;
     u32 on_accent = danger ? C_ON_WARN : C_ON_OK;
     fs_ui_rect p = fs_ui_confirm_panel_rect();
-    rrect_outline((float)p.x, (float)p.y, (float)p.w, (float)p.h, 12, C_CARD, accent, 2);
+    rrect_outline(ui, (float)p.x, (float)p.y, (float)p.w, (float)p.h, 12, C_CARD, accent, 2);
     if (danger)
-        mark((float)p.x + 20, (float)p.y + 20, false);
+        mark(ui, (float)p.x + 20, (float)p.y + 20, false);
     /* With an icon (48 px, y + 6 .. y + 54) the title and the first line sit to its right. */
     float ix = icon != NULL && icon->shown ? 58.0f : 0.0f;
     if (ix > 0.0f)
@@ -809,10 +800,10 @@ static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const ch
 
     fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
     /* until armed (see fs_ui_confirm_step) "Yes" is dimmed: it does not react yet */
-    rrect((float)yes.x, (float)yes.y, (float)yes.w, (float)yes.h, 10, armed ? accent : C_CARD_LINE);
+    rrect(ui, (float)yes.x, (float)yes.y, (float)yes.w, (float)yes.h, 10, armed ? accent : C_CARD_LINE);
     text(ui, fs_ui_text(lang, FS_STR_YES), (float)yes.x + yes.w / 2.0f, (float)yes.y + yes.h / 2.0f, 14,
          armed ? on_accent : C_MUTED, ALIGN_CENTER, true, (float)yes.w - 8);
-    rrect_outline((float)no.x, (float)no.y, (float)no.w, (float)no.h, 10, C_DISABLED, C_CARD_LINE, 2);
+    rrect_outline(ui, (float)no.x, (float)no.y, (float)no.w, (float)no.h, 10, C_DISABLED, C_CARD_LINE, 2);
     text(ui, fs_ui_text(lang, FS_STR_NO), (float)no.x + no.w / 2.0f, (float)no.y + no.h / 2.0f, 14, C_TEXT, ALIGN_CENTER,
          true, 0);
 }
@@ -862,7 +853,7 @@ static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const log_view *v, int
 {
     char buf[64];
     draw_header(ui, m);
-    rrect(8, 32, 384, 194, 10, C_CARD);
+    rrect(ui, 8, 32, 384, 194, 10, C_CARD);
     for (int i = 0; i < LOG_VISIBLE && first + i < v->nrows; i++) {
         const fs_wrap_row *r = &v->rows[first + i];
         float y = LOG_TOP + 8 + LOG_LINE_H * i;
@@ -889,16 +880,16 @@ static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const log_view *v, int
 static void draw_bottom_log(fs_ui *ui, int lang, int n, int first)
 {
     text(ui, fs_ui_text(lang, FS_STR_LOG_TITLE), 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 200);
-    rrect(12, 36, 296, 120, 10, C_CARD);
+    rrect(ui, 12, 36, 296, 120, 10, C_CARD);
     text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_SCROLL), 26, 62, 11, C_TEXT, ALIGN_LEFT, false, 270);
     text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_DRAG), 26, 86, 11, C_TEXT, ALIGN_LEFT, false, 270);
     text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_BACK), 26, 110, 11, C_TEXT, ALIGN_LEFT, false, 270);
     /* scroll position track */
-    rrect(296, 44, 6, 104, 3, C_CARD_LINE);
+    rrect(ui, 296, 44, 6, 104, 3, C_CARD_LINE);
     if (n > LOG_VISIBLE) {
         float th = 104.0f * LOG_VISIBLE / (float)n;
         float ty = 44.0f + (104.0f - th) * (float)first / (float)(n - LOG_VISIBLE);
-        rrect(296, ty, 6, th, 3, C_OK);
+        rrect(ui, 296, ty, 6, th, 3, C_OK);
     }
     draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), 10, NULL);
 }
@@ -1083,7 +1074,7 @@ static void draw_bottom_list(fs_ui *ui, int lang, const char *title, const char 
 {
     char buf[48];
     text(ui, title, 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 296);
-    rrect(12, 36, 296, 120, 10, C_CARD);
+    rrect(ui, 12, 36, 296, 120, 10, C_CARD);
     text(ui, fs_ui_text(lang, FS_STR_LIST_HINT), 26, 62, 11, C_TEXT, ALIGN_LEFT, false, 270);
     snprintf(buf, sizeof(buf), "%d / %d", n > 0 ? sel + 1 : 0, n);
     text(ui, buf, 26, 86, 11, C_MUTED, ALIGN_LEFT, false, 270);
@@ -1120,8 +1111,8 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
         if (n > FS_UI_APPS_VISIBLE) {
             float th = 188.0f * FS_UI_APPS_VISIBLE / (float)n;
             float ty = 36.0f + (188.0f - th) * (float)scroll / (float)(n - FS_UI_APPS_VISIBLE);
-            rrect(394, 36, 3, 188, 1.5f, C_CARD_LINE);
-            rrect(394, ty, 3, th, 1.5f, C_OK);
+            rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
+            rrect(ui, 394, ty, 3, th, 1.5f, C_OK);
         }
         scene(ui->bottom);
         draw_bottom_list(ui, m->lang, title, footer, sel, n);
@@ -1132,7 +1123,7 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
 
 static void draw_pick_button(fs_ui *ui, fs_ui_rect r, const char *label, bool on)
 {
-    rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, on ? C_OK : C_DISABLED, C_CARD_LINE, 1);
+    rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, on ? C_OK : C_DISABLED, C_CARD_LINE, 1);
     text(ui, label, (float)r.x + (float)r.w / 2, (float)r.y + (float)r.h / 2, 11, on ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, (float)r.w - 6);
 }
 
@@ -1157,7 +1148,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
         frame_begin(ui);
         scene(ui->top);
         draw_header(ui, m);
-        rrect_outline(8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
+        rrect_outline(ui, 8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
         fs_ui_build_pick_title(m->lang, app_name, buf, sizeof(buf));
         text(ui, buf, 200, 70, 14, C_TEXT, ALIGN_CENTER, true, 360);
         text(ui, fs_ui_text(m->lang, FS_STR_PICK_HINT), 200, 100, 10, C_MUTED, ALIGN_CENTER, false, 360);
@@ -1173,7 +1164,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
             int idx = st->scroll + k;
             fs_ui_rect r = fs_pick_row_rect(k);
             fs_ui_build_pick_row(m->lang, set->items[idx].name, set->items[idx].size, set->items[idx].has_size, st->mark_seq[idx] != 0, buf, sizeof(buf));
-            rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, st->mark_seq[idx] != 0 ? C_CARD_LINE : C_CARD, C_CARD_LINE, 1);
+            rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 8, st->mark_seq[idx] != 0 ? C_CARD_LINE : C_CARD, C_CARD_LINE, 1);
             if (idx == st->cursor)
                 ring(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, C_OK);
             text(ui, buf, (float)r.x + 10, (float)r.y + (float)r.h / 2, 11, C_TEXT, ALIGN_LEFT, false, (float)r.w - 20);
@@ -1314,7 +1305,6 @@ fs_ui *fs_ui_init(const char **why)
         C3D_TexSetFilter(C2D_SpriteSheetGetImage(ui->atlas, 0).tex, GPU_NEAREST, GPU_NEAREST);
     else
         fs_log("UI sprite atlas could not be loaded: shapes are drawn plain");
-    g_ui = ui;
     hidSetRepeatParameters(15, 3);
     return ui;
 }
@@ -1328,8 +1318,6 @@ void fs_ui_exit(fs_ui *ui)
     fs_ui_icons_free(ui);
     if (ui->atlas != NULL)
         C2D_SpriteSheetFree(ui->atlas);
-    if (g_ui == ui)
-        g_ui = NULL;
     free_fonts(ui);
     if (ui->buf != NULL)
         C2D_TextBufDelete(ui->buf);

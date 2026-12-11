@@ -372,7 +372,9 @@ first and creates the database only when AM says it is not available; never with
 
 - `C2D_DefaultMaxObjects` is 4096 (`C2D_DEFAULT_MAX_OBJECTS`); the budget for `src/ui.c` is half, 2048. One object per
   `C2D_DrawRectSolid`, per sprite/image and per glyph; `rrect` = 3 rects + 4 corner discs = 7, `rrect_outline` = 14, `ring` = 8.
-- Counted by reading the code path of the Apps page with 5 rows (selected row, scrollbar not needed), longest strings assumed
-  (not measured on the device; no counter was built in): top screen about 600 (header 36, five rows of about 90, selection ring 8,
-  footer about 50), bottom screen about 350 (bar and language chip 40, tabs 52, four action buttons 4 x 46, hint and message text).
-  Total about 950, with maximum-length strings under 1100: under the 2048 budget with margin.
+- Measured in Azahar (demo build, Apps page, 5 rows, the first selected, names of 22 characters, pill "Update available", a 40
+  character version line, source "GitHub"; Firmware/Apps tabs, the Universal-DB chip and the four action buttons below):
+  **top 618, bottom 246, total 864 objects**, under the 2048 budget. Method: a temporary counter (removed before the commit) that
+  macro-wrapped `C2D_DrawRectSolid`, `C2D_DrawImageAt`, `C2D_DrawCircleSolid` and `C2D_DrawLine` (+1 per call) and added the byte
+  length of every string `text()` drew (an upper bound of its glyphs: spaces are counted), logged once per run with `fs_log` through
+  `tools/azahar/run.sh`. The Firmware page has fewer objects (two cards, no rows).
