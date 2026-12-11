@@ -520,6 +520,91 @@ static void test_apps_extra(void)
     CHECK_EQ_INT(fs_ui_pick_apps_extra(false, FS_UI_KEY_A, false, 0, 0), FS_UI_ACT_NONE);
 }
 
+/* ---- three-answer dialog (settings conflict) ---- */
+
+static fs_ui_choice_result cidle(fs_ui_confirm_state *s, int n)
+{
+    fs_ui_choice_result r = FS_UI_CHOICE_NONE;
+    for (int i = 0; i < n; i++)
+        r = fs_ui_choice_step(s, 0, 0, false, 0, 0);
+    return r;
+}
+
+static void test_choice_guard(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    /* before the guard: A and X do nothing, B (Later) works at once */
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CHOICE_NONE);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_X, FS_UI_KEY_X, false, 0, 0), FS_UI_CHOICE_NONE);
+    fs_ui_confirm_init(&s);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_B, FS_UI_KEY_B, false, 0, 0), FS_UI_CHOICE_LATER);
+    /* armed: 30 frames and a full release */
+    fs_ui_confirm_init(&s);
+    cidle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK(fs_ui_confirm_armed(&s));
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_A, FS_UI_KEY_A, false, 0, 0), FS_UI_CHOICE_FIRST);
+    fs_ui_confirm_init(&s);
+    cidle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_X, FS_UI_KEY_X, false, 0, 0), FS_UI_CHOICE_SECOND);
+    /* a key held from the start never arms */
+    fs_ui_confirm_init(&s);
+    for (int i = 0; i < 2 * FS_UI_CONFIRM_ARM_FRAMES; i++)
+        CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_X, FS_UI_KEY_X, false, 0, 0), FS_UI_CHOICE_NONE);
+}
+
+static void test_choice_rects(void)
+{
+    fs_ui_rect p = fs_ui_confirm_panel_rect();
+    for (int i = 0; i < 3; i++) {
+        fs_ui_rect r = fs_ui_choice_button_rect(i);
+        CHECK(r.w > 0 && r.h > 0);
+        CHECK(r.x >= p.x && r.y >= p.y && r.x + r.w <= p.x + p.w && r.y + r.h <= p.y + p.h);
+        for (int j = i + 1; j < 3; j++) {
+            fs_ui_rect o = fs_ui_choice_button_rect(j);
+            CHECK(!(r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h));
+        }
+    }
+    CHECK_EQ_INT(fs_ui_choice_button_rect(3).w, 0);
+    CHECK_EQ_INT(fs_ui_choice_button_rect(-1).w, 0);
+}
+
+static void test_choice_touch(void)
+{
+    fs_ui_rect a = fs_ui_choice_button_rect(0), x = fs_ui_choice_button_rect(1), l = fs_ui_choice_button_rect(2);
+    int ax = a.x + a.w / 2, ay = a.y + a.h / 2, xx = x.x + x.w / 2, lx = l.x + l.w / 2;
+    fs_ui_confirm_state s;
+
+    /* begin and end in "first", armed: FIRST on release */
+    fs_ui_confirm_init(&s);
+    cidle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, ax, ay), FS_UI_CHOICE_NONE);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, 0, 0, false, 0, 0), FS_UI_CHOICE_FIRST);
+    /* second */
+    fs_ui_confirm_init(&s);
+    cidle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, xx, ay), FS_UI_CHOICE_NONE);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, 0, 0, false, 0, 0), FS_UI_CHOICE_SECOND);
+    /* later works unarmed */
+    fs_ui_confirm_init(&s);
+    cidle(&s, 3);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, lx, ay), FS_UI_CHOICE_NONE);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, 0, 0, false, 0, 0), FS_UI_CHOICE_LATER);
+    /* starts in first, slides to later: nothing */
+    fs_ui_confirm_init(&s);
+    cidle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, ax, ay), FS_UI_CHOICE_NONE);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, 0, FS_UI_KEY_TOUCH, true, lx, ay), FS_UI_CHOICE_NONE);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, 0, 0, false, 0, 0), FS_UI_CHOICE_NONE);
+    /* begun before armed, released after: refused */
+    fs_ui_confirm_init(&s);
+    cidle(&s, 3);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, FS_UI_KEY_TOUCH, FS_UI_KEY_TOUCH, true, ax, ay), FS_UI_CHOICE_NONE);
+    for (int i = 0; i < FS_UI_CONFIRM_ARM_FRAMES + 2; i++)
+        fs_ui_choice_step(&s, 0, FS_UI_KEY_TOUCH, true, ax, ay);
+    CHECK_EQ_INT(fs_ui_choice_step(&s, 0, 0, false, 0, 0), FS_UI_CHOICE_NONE);
+}
+
 int main(void)
 {
     test_grid_inside_screen_and_disjoint();
@@ -553,5 +638,8 @@ int main(void)
     test_apps_scroll();
     test_apps_extra();
     test_self_chip();
+    test_choice_guard();
+    test_choice_rects();
+    test_choice_touch();
     return CHECK_DONE();
 }

@@ -322,6 +322,47 @@ Mismas reglas de escritura (solo `sdmc:/`). Haz una copia de la SD antes.
 6. **Bajo `gm9/` nunca se reemplaza.** Con la app desinstalada, deja un `sdmc:/gm9/scripts/extra.gm9` distinto del de `extras/` y reinstala: el tuyo queda intacto y aparece `extra.gm9.new`.
 - Me mandas: foto de cada confirmación y del mensaje final, `log.txt`, y el SHA-256 de los archivos de la SD y de `extras/`.
 
+### Ajustes guardados (`keep`)
+
+Escribe en la SD (solo `sdmc:/`, con la escritura segura). Haz una copia de la SD antes. `keep` va en `apps.ini`, por app; FirmSync
+guarda esos archivos en `sdmc:/3ds/firmsync/extras/<app>/<la misma ruta>` y los vuelve a poner. Sincroniza tras cada comprobación (**A**)
+y justo después de instalar o actualizar esa app; solo con apps instaladas y activadas; la sincronización no necesita red.
+
+1. **`dry_run = true` primero.** Con Checkpoint instalado, en `apps.ini`:
+   `[Checkpoint]` / `repo = FlagBrew/Checkpoint` / `format = 3dsx` / `keep = 3ds/Checkpoint/config.json`, y para cloudpoint
+   `[cloudpoint]` / `repo = <su repo>` / `keep = 3ds/Cloudpoint/settings.ini`. Pulsa **A** en Apps. No se escribe nada;
+   `log.txt` dice `keep Checkpoint: would save 3ds/Checkpoint/config.json` (en español `se guardaría`), y la línea de estado no cambia.
+2. **Guardar (solo en la SD).** Pon `dry_run = false` y pulsa **A**.
+   - PASS: existe `sdmc:/3ds/firmsync/extras/Checkpoint/3ds/Checkpoint/config.json` con el mismo SHA-256 que el de `3ds/Checkpoint/`;
+     `log.txt` tiene `keep Checkpoint: saved 3ds/Checkpoint/config.json`; la línea de estado dice `Settings: 1 saved, 0 applied`
+     (`Ajustes: 1 guardados, 0 aplicados`); `state.json` tiene un registro `"kept"` con esa ruta.
+3. **Aplicar (solo en `extras/`).** Cambia la copia de `extras/` (otro contenido) y pulsa **A**.
+   - PASS: el archivo de la SD tiene ahora el contenido de `extras/`, el anterior queda como `<archivo>.bak` junto al de la SD,
+     y `log.txt` dice `keep Checkpoint: applied …`.
+4. **Otra consola.** Copia `sdmc:/3ds/firmsync/extras/` y `sdmc:/3ds/firmsync/apps.ini` a la segunda consola (sin `state.json`),
+   instala allí las apps (o deja que FirmSync las instale con **L**) y pulsa **A**. Sin archivo en la SD, los guardados se ponen solos
+   (`applied`); si la app ya tenía ajustes distintos en esa consola, FirmSync **pregunta** (paso siguiente).
+5. **La pregunta.** Cuando los dos lados difieren y no hay registro de la última sincronización (o ambos cambiaron), sale
+   `<app>: settings differ` con los archivos (hasta 4 y `+N more`). **A** y **X** esperan medio segundo y a que sueltes todas las teclas
+   (para que una pulsación anterior no responda por ti); **B** responde de inmediato:
+   - **A, «Use saved»**: la copia de `extras/` pasa a la SD (la de la SD queda como `.bak`).
+   - **X, «Keep this console's»**: la de la SD pasa a `extras/` (la guardada queda como `.bak` junto a ella, en `extras/<app>/`).
+   - **B, «Later»**: no se escribe ni se registra nada; vuelve a preguntar en la siguiente comprobación.
+   PASS: cada respuesta deja el resultado descrito, `log.txt` tiene `keep <app>: asked, the user chose …`, y tras A o X la
+   siguiente comprobación ya no pregunta.
+6. **Los `.bak`**: junto al archivo que se sustituye, en la SD (`3ds/Checkpoint/config.json.bak`) o en `extras/<app>/…/config.json.bak`;
+   la segunda sustitución deja `.bak.old`. Los archivos que acaban en `.bak`, `.tmp` o `.bak.old` junto a uno guardado son copias de
+   FirmSync y no se sincronizan, pero los `.bak` de `extras/<app>/` cuentan para el límite de 64 archivos de esa carpeta: si FirmSync dice
+   que hay demasiados archivos, borra ahí los `.bak` viejos.
+7. **Borrar no se sincroniza.** Borra el archivo en la SD: la siguiente comprobación lo vuelve a poner desde `extras/`. Para dejar de
+   guardarlo, quítalo de `keep` (y bórralo de los dos lados).
+- Me mandas: foto de la pregunta y de la línea de estado, `log.txt`, `state.json` y el SHA-256 de los archivos de la SD y de `extras/`.
+
+### Emulador: ajustes guardados
+
+`tools/azahar/keep-scenarios.sh --3dsx FirmSync.3dsx --out /tmp/keep` (el `.3dsx` con `CFLAGS_EXTRA=-DFIRMSYNC_FAKE_LUMA_RELEASE`)
+comprueba con `sha256sum` los casos a, b, c-en y c-es (la comprobación de la app Demo es una petición real que recibe 404; la sincronización es local en cualquier caso). Demuestra el flujo y la pantalla, no la consola.
+
 ### Apps — un CIA con sus archivos en un zip (consola real)
 
 Escribe la NAND (ticket) y la SD. **Antes: copia de seguridad de la NAND con GodMode9** (el CIA escribe su ticket en la NAND), copia de la SD y copia de `apps.ini`. Prueba primero `dry_run = true`, después el real.

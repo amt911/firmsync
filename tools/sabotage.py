@@ -57,6 +57,16 @@ ROWS = [
      "            case FS_GM9_OVERWRITE:\n                it->action = FS_EXTRA_REPLACE;", "            case FS_GM9_OVERWRITE:\n                it->action = FS_EXTRA_NEW;", "test-zip_plan_policy"),
     ("zip-prev-user", "a file the user changed is never replaced", "src/core/extras.c",
      "            case FS_GM9_WRITE_NEW:\n                it->action = FS_EXTRA_NEW;", "            case FS_GM9_WRITE_NEW:\n                it->action = FS_EXTRA_REPLACE;", "test-zip_plan_policy"),
+    # --- kept settings (docs/superpowers/specs/2026-12-11-keep-settings-design.md) ---
+    ("keep-conflict", "both sides changed (or no record) is a conflict, never a silent pick", "src/core/keep.c",
+     "    return FS_KEEP_CONFLICT;\n}", "    return FS_KEEP_SAVE;\n}", "test-keep"),
+    ("keep-effective-conflict", "a conflict answered SAVED applies the saved copy, never the SD file", "src/core/keep.c",
+     "choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_APPLY : choice == FS_KEEP_CHOICE_CONSOLE ? FS_KEEP_SAVE : FS_KEEP_NONE",
+     "choice == FS_KEEP_CHOICE_SAVED ? FS_KEEP_SAVE : choice == FS_KEEP_CHOICE_CONSOLE ? FS_KEEP_APPLY : FS_KEEP_NONE", "test-keep"),
+    ("keep-record-done", "no hash is recorded for an item that was not written", "src/core/keep.c",
+     "    if (!done) {\n        return NULL;\n    }\n    fs_keep_action act", "    if (!done && false) {\n        return NULL;\n    }\n    fs_keep_action act", "test-keep"),
+    ("keep-target", "the extras side is written only at extras/<section>/<kept path>", "src/core/keep.c",
+     "    if (cfg == NULL || target == NULL || app >= cfg->napps", "    if (true) {\n        return true;\n    }\n    if (cfg == NULL || target == NULL || app >= cfg->napps", "test-keep"),
     ("title-owner", "a CIA whose title ID another section installed is refused", "src/core/apps.c",
      "            if (j != app) {\n                return (int)j;", "            if (j != app && false) {\n                return (int)j;", "test-zip_status"),
     ("pick-no-silent", "no screen to ask on: the app is skipped, never chosen for", "src/core/apps.c",
@@ -435,6 +445,16 @@ ROWS = [
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || cp == '?' || index != alter || index == alter;", "test-ui_font"),
     ("dialog-guard", "the dialog entrance ends inside the confirm guard", "include/core/anim.h",
      "#define FS_ANIM_DIALOG_MS 150", "#define FS_ANIM_DIALOG_MS 600", "test-anim"),
+    # --- keep (core/config.c) ---
+    ("keep-dest", "a kept path must pass fs_extras_dest_check", "src/core/config.c",
+     "fs_extras_dest_result r = fs_extras_dest_check(cfg, NULL, dest);", "fs_extras_dest_result r = FS_EXTRAS_DEST_OK + (dest[0] - dest[0]);", "test-config"),
+    # --- three-answer settings dialog (core/ui_layout.c) ---
+    ("choice-arm", "the three-answer dialog's A and X need the arm guard", "src/core/ui_layout.c",
+     "    if (result == FS_UI_CHOICE_NONE && fs_ui_confirm_armed(s)) {", "    if (result == FS_UI_CHOICE_NONE) {", "test-ui_layout"),
+    ("choice-later-first", "touch that begins in a choice and ends in Later chooses nothing", "src/core/ui_layout.c",
+     "end == s->begin_region &&\n                 s->begin_armed", "true &&\n                 s->begin_armed", "test-ui_layout"),
+    ("choice-touch-armed", "a touch begun before the guard armed never chooses", "src/core/ui_layout.c",
+     "                 s->begin_armed && fs_ui_confirm_armed(s))\n            result = s->begin_region == 1", "                 fs_ui_confirm_armed(s))\n            result = s->begin_region == 1", "test-ui_layout"),
 ]
 
 

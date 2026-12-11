@@ -134,6 +134,7 @@ typedef struct {
     unsigned extras_replaced;  /* of those, existing files the install replaces (each is kept once as .bak) */
     unsigned extras_conflicts; /* different files in the way: the extra goes to <file>.new */
     const char *extras_error;  /* why they were refused (already a full line), NULL = a generic one */
+    const char *kept;          /* the app's `keep` paths joined with ", " (NULL or "" = none): one "Settings kept:" line, dropped when the 7 lines are full */
 } fs_ui_app_confirm;
 int fs_ui_build_app_confirm(fs_lang lang, const fs_ui_app_confirm *c, char *title, size_t tcap,
                             char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
@@ -153,6 +154,7 @@ typedef struct {
     const char *first_dest;         /* the first destination, "" = none */
     const char *conflict_names[2];  /* a few of the files that go to .new */
     unsigned nconflict_names;
+    const char *kept;               /* the app's `keep` paths joined with ", " (NULL or "" = none): one "Settings kept:" line, before the note */
     const char *note;               /* one last line (e.g. a hint for a known app), NULL = none */
 } fs_ui_zip_confirm;
 int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *title, size_t tcap,

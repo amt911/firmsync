@@ -944,11 +944,11 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
                     busy && m->progress_hint[0] != '\0' ? 9 : 10, fs_ui_text(m->lang, FS_STR_BAR_EXIT));
 }
 
-static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const char *const *lines,
-                                int nlines, bool danger, bool armed, const fs_ui_icon *icon)
+/* The panel of a confirmation: frame, optional icon and warning mark, title and lines. Shared by the Yes/No and the three-answer dialogs. */
+static void draw_confirm_panel(fs_ui *ui, const char *title, const char *const *lines, int nlines, bool danger,
+                               const fs_ui_icon *icon)
 {
     u32 accent = danger ? C_WARN : C_OK;
-    u32 on_accent = danger ? C_ON_WARN : C_ON_OK;
     fs_ui_rect p = fs_ui_confirm_panel_rect();
     rrect_outline(ui, (float)p.x, (float)p.y, (float)p.w, (float)p.h, 12, C_CARD, accent, 2);
     if (danger)
@@ -966,7 +966,14 @@ static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const ch
     for (int i = 0; i < nlines; i++)
         text(ui, lines[i], (float)p.x + 16 + (i == 0 ? ix : 0.0f), (float)p.y + 46 + 17.0f * i, 11, i == 0 ? C_TEXT : C_MUTED,
              ALIGN_LEFT, false, (float)p.w - 32 - (i == 0 ? ix : 0.0f));
+}
 
+static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const char *const *lines,
+                                int nlines, bool danger, bool armed, const fs_ui_icon *icon)
+{
+    u32 accent = danger ? C_WARN : C_OK;
+    u32 on_accent = danger ? C_ON_WARN : C_ON_OK;
+    draw_confirm_panel(ui, title, lines, nlines, danger, icon);
     fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
     /* until armed (see fs_ui_confirm_step) "Yes" is dimmed: it does not react yet */
     rrect(ui, (float)yes.x, (float)yes.y, (float)yes.w, (float)yes.h, 10, armed ? accent : C_CARD_LINE);
@@ -975,6 +982,38 @@ static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const ch
     rrect_outline(ui, (float)no.x, (float)no.y, (float)no.w, (float)no.h, 10, C_DISABLED, C_CARD_LINE, 2);
     text(ui, fs_ui_text(lang, FS_STR_NO), (float)no.x + no.w / 2.0f, (float)no.y + no.h / 2.0f, 14, C_TEXT, ALIGN_CENTER,
          true, 0);
+}
+
+/* A button label "row 1|row 2" drawn on two rows, centred in `r`. */
+static void draw_two_row_label(fs_ui *ui, const char *label, fs_ui_rect r, u32 color)
+{
+    char top[64];
+    const char *bar = strchr(label, '|');
+    size_t n = bar != NULL ? (size_t)(bar - label) : strlen(label);
+    if (n >= sizeof(top))
+        n = sizeof(top) - 1;
+    memcpy(top, label, n);
+    top[n] = '\0';
+    float cx = (float)r.x + r.w / 2.0f;
+    text(ui, top, cx, (float)r.y + (bar != NULL ? 14.0f : r.h / 2.0f), 11, color, ALIGN_CENTER, true, (float)r.w - 6);
+    if (bar != NULL)
+        text(ui, bar + 1, cx, (float)r.y + 29.0f, 11, color, ALIGN_CENTER, true, (float)r.w - 6);
+}
+
+static void draw_bottom_choice(fs_ui *ui, int lang, const char *title, const char *const *lines, int nlines, bool armed)
+{
+    draw_confirm_panel(ui, title, lines, nlines, false, NULL);
+    static const fs_ui_str labels[3] = {FS_STR_CHOICE_FIRST, FS_STR_CHOICE_SECOND, FS_STR_CHOICE_LATER};
+    for (int i = 0; i < 3; i++) {
+        fs_ui_rect r = fs_ui_choice_button_rect(i);
+        if (i < 2) { /* until armed these two are dimmed: they do not react yet */
+            rrect((float)r.x, (float)r.y, (float)r.w, (float)r.h, 10, armed ? C_OK : C_CARD_LINE);
+            draw_two_row_label(ui, fs_ui_text(lang, labels[i]), r, armed ? C_ON_OK : C_MUTED);
+        } else {
+            rrect_outline((float)r.x, (float)r.y, (float)r.w, (float)r.h, 10, C_DISABLED, C_CARD_LINE, 2);
+            draw_two_row_label(ui, fs_ui_text(lang, labels[i]), r, C_TEXT);
+        }
+    }
 }
 
 /* ---- log viewer ----------------------------------------------------------------------------- */
@@ -1152,6 +1191,42 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
         draw_top(ui, m);
         scene(ui->bottom);
         draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st), icon);
+        C3D_FrameEnd(0);
+    }
+    aptUnhook(&cookie);
+    return answer;
+}
+
+fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines)
+{
+    fs_ui_confirm_state st;
+    volatile bool resumed = false;
+    aptHookCookie cookie;
+    fs_ui_choice_result answer = FS_UI_CHOICE_LATER; /* closing the app is "Later": nothing chosen for the user */
+
+    fs_ui_confirm_init(&st);
+    aptHook(&cookie, on_apt_hook, (void *)&resumed);
+    while (aptMainLoop()) {
+        if (resumed) {
+            resumed = false;
+            fs_ui_confirm_resume(&st);
+        }
+        hidScanInput();
+        u32 held = hidKeysHeld() & ~CONFIRM_IGNORED_KEYS;
+        bool touched = (held & KEY_TOUCH) != 0;
+        touchPosition tp = {0, 0};
+        if (touched)
+            hidTouchRead(&tp);
+        fs_ui_choice_result r = fs_ui_choice_step(&st, hidKeysDown(), held, touched, tp.px, tp.py);
+        if (r != FS_UI_CHOICE_NONE) {
+            answer = r;
+            break;
+        }
+        frame_begin(ui);
+        scene(ui->top);
+        draw_top(ui, m);
+        scene(ui->bottom);
+        draw_bottom_choice(ui, m->lang, title, lines, nlines, fs_ui_confirm_armed(&st));
         C3D_FrameEnd(0);
     }
     aptUnhook(&cookie);

@@ -387,3 +387,16 @@ first and creates the database only when AM says it is not available; never with
   gliding) is `C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - 222, 0, 240 - 36, 400)`. Clear it with `GPU_SCISSOR_DISABLE`.
 - citro2d batches draws: call `C2D_Flush()` before setting the scissor and before clearing it, or the queued shapes are clipped
   with the wrong rectangle. The scissor ignores `C2D_ViewTranslate` (the page slide and start-up rise move the rows, not the clip).
+
+## Kept settings: the three-answer buttons and the emulator run (2026-12-11)
+
+- The choice dialog's buttons are 90 x 40 px with two label rows ("row 1|row 2", `draw_two_row_label`, 11 px, shrunk to fit 84 px).
+  "Keep this console's|(X)" did not fit on one row and was shrunk to about 7 px (everything was drawn but hard to read on the
+  console); the Spanish "Los de la consola|(X)" was shrunk a little. Seen in the Azahar screenshot, fixed by splitting the label
+  over the two rows ("Keep this|console's (X)", "Los de la|consola (X)"): both now draw at 11 px. A label with a long word and the key on its own row needs a
+  look in the emulator, not only the layout test. *(measured: Azahar shots, 2026-12-11)*
+- In `tools/azahar/` a click on Check can be dropped right after the first frame (seen once in scenario b: no check ran, no log line).
+  The `keep` steps use `clickuntil`, which repeats the click until the log line shows; a check is safe to repeat.
+- The emulator did reach GitHub: the Demo app's `demo/demo` answered HTTP 404, so the release check failed and the sync still ran,
+  which is what the scenarios need (the sync reads the SD only).
+

@@ -8,6 +8,7 @@
 
 #include "app.h"
 #include "core/pick.h"
+#include "core/ui_layout.h"
 #include "ui/model.h"
 
 typedef struct fs_ui fs_ui; /* opaque */
@@ -45,6 +46,11 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
 /* The same, with a 48 px Universal-DB icon left of the title (`icon` NULL or not shown: none). */
 bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int n, bool danger,
                         const fs_ui_icon *icon);
+
+/* The three-answer question for kept settings that differ on the SD and in extras: "Use saved (A)" (FIRST), "Keep this console's
+ * (X)" (SECOND), "Later (B)" (LATER). Same guard as fs_ui_confirm (A and X need ~0.5 s and a full release; a touch must begin and
+ * end in the same button); B, the Later button and closing the app answer LATER, which chooses nothing. */
+fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int n);
 
 /* Loads Universal-DB's `n` icon sheets (already checked by fs_t3x_check) into the GPU, in order. The caller may free its buffers
  * right after. False (nothing kept): not enough linear memory, or a sheet that citro2d refuses; icons are then placeholders. */

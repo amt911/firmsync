@@ -11,6 +11,7 @@
 #include "core/apps.h"
 #include "core/config.h"
 #include "core/github.h"
+#include "fsutil.h"
 #include "core/gm9_install.h"
 #include "core/luma_install.h"
 #include "core/marker.h"
@@ -82,6 +83,9 @@ typedef struct {
     uint64_t cia_size;
     bool needs_pick;                  /* the release has several files for a pattern: the user chooses (fs_app_pick_prepare) */
     bool has_zip;                     /* format = zip and the release has its zip (latest and latest_cia are that zip) */
+    unsigned keep_conflicts;          /* kept files waiting for the user's answer (settings sync; 0 = none). Never set under dry_run */
+    char keep_first[4][96];           /* the first of them (names cut at 95 bytes: for the question only, not a path to use) */
+    char keep_more[24];               /* "+N more" when there are more than four */
     bool extras_fresh;                /* only between the install and the CIA reinstall question: the app was not installed when it began (extras replace, not .new). Set when an install starts, cleared when it ends or the question is declined */
 } fs_app_rt;
 
@@ -168,6 +172,7 @@ typedef struct {
     fs_self_rt self;
     char self_argv0[FS_PATH_MAX]; /* the running FirmSync's path ("" = not an sdmc:/ path), kept so a new apps.ini entry is checked too */
     fs_cn_item cn[2];             /* CTRNAND sync, [0] Luma3DS boot.firm, [1] GodMode9 payload (milestone 6) */
+    unsigned keep_saved, keep_applied; /* kept settings: files the last sync (or answer) wrote to extras / back to the SD */
 } fs_app;
 
 void fs_app_init(fs_app *app);
@@ -300,6 +305,23 @@ const char *fs_app_self_dest(const fs_app *app);
  * safe-write function (the .bak is kept), or installs the CIA over the installed FirmSync through AM (only FirmSync's own
  * title ID passes; never delete-first). Under dry_run everything but the final write runs. False with app->message set. */
 bool fs_app_self_update(fs_app *app, fs_net_progress progress, void *ctx);
+
+/* ---- kept settings (apps.ini `keep`, core/keep.h): synced after each check and each install ---- */
+
+/* Syncs the kept files of app `i` (-1 = every app) between the SD and extras/<section>/: only enabled apps installed according to
+ * local facts (.3dsx at its path, CIA title in AM or recorded, zip files recorded; never the release check), never the network.
+ * Writes what the decision table says and records it in state.json (once, at the end); a file both sides changed is NOT
+ * written: it becomes a pending question (fs_app_keep_conflicts). A refusal or failure goes to the log and app->message and
+ * the other apps go on. Under dry_run: plans and logs only, no record, no question. Sets keep_saved / keep_applied. */
+void fs_app_keep_sync(fs_app *app, int i);
+/* The apps (indexes, at most `max`) with questions waiting; returns how many. */
+int fs_app_keep_conflicts(const fs_app *app, int *apps, int max);
+/* What the question for app `i` shows: a heading, at most 4 files and "+N more" (strings point into `app`); at most `max` lines. */
+void fs_app_keep_lines(const fs_app *app, int i, const char **lines, int max, int *n);
+/* The answer for app `i`: the plan is made again from what is on the disks now and applied with `choice`; only items that still
+ * are conflicts take it (SAVED = extras -> SD, CONSOLE = SD -> extras), the others go as in the sync. NONE ("Later") writes and
+ * records nothing. */
+void fs_app_keep_resolve(fs_app *app, int i, fs_keep_choice choice);
 
 /* A limit or HTTP error answer in words (shared by the checks). */
 void fs_app_explain_http(fs_lang lang, fs_source_kind kind, long status, const fs_rate_info *info, bool limited, char *out, size_t outlen);

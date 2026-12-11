@@ -1,0 +1,5 @@
+# b: only the saved copy changed since the last sync: it goes onto the SD, the old SD file kept as .bak
+untilframe 120
+clickuntil 563 552 keep Demo: applied @120
+pause 3
+shot keep-b-status-en

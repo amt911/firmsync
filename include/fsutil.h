@@ -12,6 +12,7 @@
 #include "core/cia.h"
 #include "core/ctrnand_text.h"
 #include "core/extras.h"
+#include "core/keep.h"
 #include "core/hash.h"
 #include "core/i18n.h"
 #include "core/release_plan.h" /* fs_content_kind */
@@ -188,5 +189,27 @@ typedef bool (*fs_extras_load_fn)(const fs_extra_item *it, uint8_t **data, size_
  * have the planned SHA-256 (fs_safe_write refuses others), a log line each, stop at the first failure. */
 bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
                           fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_apply_result *res, char *err, size_t errlen);
+
+/* ---- kept settings (include/core/keep.h) ---- */
+
+/* The SD side of the plan: every kept file and every file below a kept folder of `a`, lstat (a link is not followed), bounded
+ * and hashed exactly like fs_extras_list (same walker and limits; folders count their depth from the SD root), `rel` below the SD
+ * root. A kept folder where a file is kept (or the reverse), a link or a special entry goes to scan->odd_entry. ABSENT when
+ * none of the kept paths exists. FAILED (err, in `lang`) when something cannot be read. */
+fs_extras_list_result fs_keep_list_sd(const fs_app_entry_t *a, fs_extras_scan *scan, fs_lang lang, char *err, size_t errlen);
+
+typedef struct {
+    unsigned saved, applied, failed;
+    char failed_file[FS_PATH_MAX];
+} fs_keep_apply_result;
+
+/* Writes the SAVE and APPLY items of `plan` (app `app` of cfg) through fs_safe_write: SAVE is sdmc:/<rel> -> extras/<section>/<rel>,
+ * APPLY the reverse. A CONFLICT item is an APPLY for FS_KEEP_CHOICE_SAVED, a SAVE for FS_KEEP_CHOICE_CONSOLE and skipped for NONE.
+ * Right before each write: the target rule again (fs_keep_extras_target_ok or fs_extras_dest_check), both sides re-read and as the
+ * plan saw them, the source bytes (at most 4 MiB) with the planned SHA-256; then parents are created and the write is made with that
+ * SHA-256 expected. done[k] = item k was written. Stops at the first failure (err set, res->failed_file = the target).
+ * `dry_run`: the same checks and "would" log lines, nothing created or written. One log line per item. */
+bool fs_keep_apply(const fs_config_t *cfg, const fs_state_t *st, size_t app, const fs_keep_plan *plan, fs_keep_choice choice, bool dry_run,
+                   fs_lang lang, fs_keep_apply_result *res, bool done[FS_EXTRAS_MAX_FILES], char *err, size_t errlen);
 
 #endif
