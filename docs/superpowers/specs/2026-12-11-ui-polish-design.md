@@ -84,16 +84,17 @@ host-tested like the rest of `src/core/`.
 
 ## Decisions
 
-- **Shapes atlas.** `tools/gen-ui-sprites.py` (Pillow, like `tools/gen-resources.py`; supersampled 8× then reduced with a
-  box filter) writes `gfx/ui/*.png` and `gfx/ui.t3s`; the PNGs are committed, the script is the source. White shapes on
+- **Shapes atlas.** `tools/gen-ui-sprites.py` (Python standard library only, so `make test` can check the committed
+  PNGs on any machine without Pillow; each pixel's coverage supersampled 8×8) writes `gfx/ui/*.png` and `gfx/ui.t3s`; the PNGs are committed, the script is the source. White shapes on
   transparent, tinted at draw time (`C2D_PlainImageTint`, its alpha used for fades). Shapes: a filled disc per radius
   the code uses (corners are its four quarters, via sub-texture coordinates), rings where a frame must move on its own
   (the selection frame), the ✓ and "!" glyph marks, the spinner dot. Sprite names carry their size (for example
   `disc_r8`), so a size the code asks for and the atlas lacks is a compile error, not a silent fallback.
 - **Outlines** keep today's method: the outer shape in the line colour, the inner one in the fill colour, each with
   smooth corners. The selection frame becomes its own layer (a ring) so it can move between rows.
-- **Logo.** Redrawn by the script from vectors at exactly 22×22 (the sync arrows supersampled; "FS" from the vendored
-  Noto Sans Bold), drawn at scale 1 at an integer position. Same design as today's icon.
+- **Logo.** The square and the sync arrows redrawn by the script from vectors at exactly 22×22 (today's icon geometry
+  scaled by 22/48), drawn at scale 1 at an integer position; "FS" drawn on it at run time in the bundled Noto Sans Bold
+  8 px, so the letters are as sharp as the rest of the text. Same design as today's icon.
 - **Pure motion logic in `src/core/anim.c`** (`include/core/anim.h`), host-tested, coverage and mutation gates as usual:
   ease-out curve, a tween that re-targets from its current value, colour interpolation, the time-based follow used by
   the progress bar, the pulse, the start-up stagger, and every duration as a named constant. Time is `uint64_t`
