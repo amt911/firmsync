@@ -277,6 +277,15 @@ ROWS = [
     ("re-now", "the decision is recomputed at write time", "src/core/ctrnand.c", "    fs_cn_decision dn = fs_cn_decide(now);\n    if (dn.action == FS_CN_OFFER) {", "    fs_cn_decision dn = dp;\n    if (dn.action == FS_CN_OFFER) {", "test-ctrnand"),
     # --- state ---
     ("state-whitelist", "state records only whitelisted CTRNAND paths", "src/core/state.c", "if (fs_path_check_ctrnand(path) != FS_PATH_OK) {\n        return false;\n    }\n    for (size_t i = 0; i < c->nfiles; i++) {", "for (size_t i = 0; i < c->nfiles; i++) {", "test-state"),
+    # --- check progress (core/check_progress.c) ---
+    ("cp-clamp", "bar permille is capped at 1000", "src/core/check_progress.c",
+     "    if (done >= total)\n        return 1000;\n", "", "test-check_progress"),
+    ("cp-total", "bar permille is 0 when total <= 0 (no division by zero)", "src/core/check_progress.c",
+     "if (total <= 0 || done <= 0)", "if (done <= 0)", "test-check_progress"),
+    ("cp-phases", "spinner phase is 0 when phases <= 0 (no modulo by zero)", "src/core/check_progress.c",
+     "    if (phases <= 0)\n        return 0;\n", "", "test-check_progress"),
+    ("cp-utf8", "a cut label never ends inside a UTF-8 character", "src/core/check_progress.c",
+     "if (cut < len && ((unsigned char)full[cut] & 0xC0) == 0x80)", "if (false)", "test-check_progress"),
     # --- bundled UI font (src/core/ui_font.c) ---
     ("font-qmark", "'?' counts as a glyph the font has (mkbcfnt's alternate glyph is the '?' one)", "src/core/ui_font.c",
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),

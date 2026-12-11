@@ -465,3 +465,19 @@ No escribe nada. Mira la consola con el 3D apagado y, si puedes, compara con la 
    apreciable, abrir por primera vez una pantalla (registro, Apps, confirmación) no se nota lento, y las descargas y la instalación
    de un CIA siguen funcionando (sin errores de memoria en `log.txt`).
 6. **Salir.** Pulsa START. PASS: vuelve al Homebrew Launcher (o al menú HOME si usas el `.cia`) sin cuelgue ni pantalla de error.
+
+## Comprobar sin que parezca colgada
+
+No escribe nada. Con varias apps en `apps.ini` (cuantas más, mejor se ve).
+
+1. **Progreso.** A. PASS: mientras comprueba, el texto cambia en cada elemento (`Checking <nombre> (N/M)…`; en español
+   `Comprobando <nombre> (N/M)…`), la barra avanza y los puntos del indicador se mueven; la pantalla nunca se queda quieta.
+2. **Cancelar.** A otra vez y B a la mitad. PASS: el mensaje es `Check cancelled: N of M checked.` (en español
+   `Comprobación cancelada: N de M comprobados.`); las filas ya comprobadas conservan su estado, las demás dicen `Not checked`
+   (`Sin comprobar`) y no hay ninguna fila en rojo. `log.txt` no registra un `ERROR` por la cancelación.
+3. **Volver a comprobar.** A sin tocar B. PASS: todo se comprueba con normalidad, igual que antes.
+4. **HOME durante la comprobación.** A, pulsa HOME y vuelve a la app. PASS: la comprobación sigue donde iba y termina
+   con normalidad (HOME solo pausa: `aptMainLoop()` bloquea y devuelve true al volver; no cancela). Después, A otra vez y
+   cierra la app desde HOME (cerrar software): PASS: sale limpia, sin pantalla de error (solo ese cierre hace que
+   `!aptMainLoop()` cancele la comprobación).
+5. **Sin Wi-Fi.** Apaga el Wi-Fi y A. PASS: sale el mensaje de red de siempre, sin resumen de cancelación.
