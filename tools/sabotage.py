@@ -286,6 +286,11 @@ ROWS = [
      "    if (phases <= 0)\n        return 0;\n", "", "test-check_progress"),
     ("cp-utf8", "a cut label never ends inside a UTF-8 character", "src/core/check_progress.c",
      "if (cut < len && ((unsigned char)full[cut] & 0xC0) == 0x80)", "if (false)", "test-check_progress"),
+    # --- bundled UI font (src/core/ui_font.c) ---
+    ("font-qmark", "'?' counts as a glyph the font has (mkbcfnt's alternate glyph is the '?' one)", "src/core/ui_font.c",
+     "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),
+    ("font-missing", "a character the font lacks (the alternate glyph) still counts as missing", "src/core/ui_font.c",
+     "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || cp == '?' || index != alter || index == alter;", "test-ui_font"),
 ]
 
 
