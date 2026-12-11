@@ -326,7 +326,7 @@ Mismas reglas de escritura (solo `sdmc:/`). Haz una copia de la SD antes.
 
 Escribe en la SD (solo `sdmc:/`, con la escritura segura). Haz una copia de la SD antes. `keep` va en `apps.ini`, por app; FirmSync
 guarda esos archivos en `sdmc:/3ds/firmsync/extras/<app>/<la misma ruta>` y los vuelve a poner. Sincroniza tras cada comprobación (**A**)
-y justo después de instalar o actualizar esa app; solo con apps instaladas y activadas, y sin red.
+y justo después de instalar o actualizar esa app; solo con apps instaladas y activadas; la sincronización no necesita red.
 
 1. **`dry_run = true` primero.** Con Checkpoint instalado, en `apps.ini`:
    `[Checkpoint]` / `repo = FlagBrew/Checkpoint` / `format = 3dsx` / `keep = 3ds/Checkpoint/config.json`, y para cloudpoint
@@ -343,14 +343,17 @@ y justo después de instalar o actualizar esa app; solo con apps instaladas y ac
    instala allí las apps (o deja que FirmSync las instale con **L**) y pulsa **A**. Sin archivo en la SD, los guardados se ponen solos
    (`applied`); si la app ya tenía ajustes distintos en esa consola, FirmSync **pregunta** (paso siguiente).
 5. **La pregunta.** Cuando los dos lados difieren y no hay registro de la última sincronización (o ambos cambiaron), sale
-   `<app>: settings differ` con los archivos (hasta 4 y `+N more`). Los botones se apagan medio segundo:
+   `<app>: settings differ` con los archivos (hasta 4 y `+N more`). **A** y **X** esperan medio segundo y a que sueltes todas las teclas
+   (para que una pulsación anterior no responda por ti); **B** responde de inmediato:
    - **A, «Use saved»**: la copia de `extras/` pasa a la SD (la de la SD queda como `.bak`).
    - **X, «Keep this console's»**: la de la SD pasa a `extras/` (la guardada queda como `.bak` junto a ella, en `extras/<app>/`).
    - **B, «Later»**: no se escribe ni se registra nada; vuelve a preguntar en la siguiente comprobación.
    PASS: cada respuesta deja el resultado descrito, `log.txt` tiene `keep <app>: asked, the user chose …`, y tras A o X la
    siguiente comprobación ya no pregunta.
 6. **Los `.bak`**: junto al archivo que se sustituye, en la SD (`3ds/Checkpoint/config.json.bak`) o en `extras/<app>/…/config.json.bak`;
-   la segunda sustitución deja `.bak.old`.
+   la segunda sustitución deja `.bak.old`. Los archivos que acaban en `.bak`, `.tmp` o `.bak.old` junto a uno guardado son copias de
+   FirmSync y no se sincronizan, pero los `.bak` de `extras/<app>/` cuentan para el límite de 64 archivos de esa carpeta: si FirmSync dice
+   que hay demasiados archivos, borra ahí los `.bak` viejos.
 7. **Borrar no se sincroniza.** Borra el archivo en la SD: la siguiente comprobación lo vuelve a poner desde `extras/`. Para dejar de
    guardarlo, quítalo de `keep` (y bórralo de los dos lados).
 - Me mandas: foto de la pregunta y de la línea de estado, `log.txt`, `state.json` y el SHA-256 de los archivos de la SD y de `extras/`.
