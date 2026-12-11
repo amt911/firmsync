@@ -552,9 +552,11 @@ static void test_plan_side_files(void)
     CHECK_EQ_INT(p->n, 2);
     CHECK(strcmp(p->items[0].rel, "3ds/Cloudpoint/user.key") == 0);
     CHECK(strcmp(p->items[1].rel, "red-viper/configs/a.ini") == 0);
-    /* side files do not count for the post-plan limit: 61 plain + 3 side + 2 items */
+    /* side files do not count for the post-plan limit: 61 plain + 3 side in the extras (64 entries), 2 SD-only items.
+     * Right: 61 + 2 = 63. If the side files were counted: 64 + 2 = 66. */
     e = new_scan();
-    for (int i = 0; i < 59; i++) {
+    s = new_scan();
+    for (int i = 0; i < 61; i++) {
         char r[40];
         snprintf(r, sizeof(r), "x/f%02d", i);
         add(e, r, 1, 1);
@@ -562,11 +564,24 @@ static void test_plan_side_files(void)
     add(e, "3ds/Cloudpoint/user.key.bak", 1, 1);
     add(e, "3ds/Cloudpoint/user.key.tmp", 1, 1);
     add(e, "3ds/Cloudpoint/user.key.bak.old", 1, 1);
-    add(e, "red-viper/configs/a.ini", 1, 1);
-    add(e, "red-viper/configs/b.ini", 1, 1);
     CHECK_EQ_INT(e->n, 64);
-    CHECK_EQ_INT(fs_keep_plan_build(cfg_for(a), new_state(), 0, e, new_scan(), FS_LANG_EN, p), FS_KEEP_PLAN_OK);
+    add(s, "red-viper/configs/a.ini", 1, 1);
+    add(s, "red-viper/configs/b.ini", 1, 1);
+    CHECK_EQ_INT(fs_keep_plan_build(cfg_for(a), new_state(), 0, e, s, FS_LANG_EN, p), FS_KEEP_PLAN_OK);
     CHECK_EQ_INT(p->n, 2);
+    /* bytes: 3 plain of 4 MiB + a side file of 4 MiB (16 MiB in the scan) + an SD-only item of 1 byte.
+     * Right: 12 MiB + 1; with the side file counted: 16 MiB + 1. */
+    e = new_scan();
+    s = new_scan();
+    for (int i = 0; i < 3; i++) {
+        char r[40];
+        snprintf(r, sizeof(r), "x/f%d", i);
+        add(e, r, 4u * 1024 * 1024, 1);
+    }
+    add(e, "3ds/Cloudpoint/user.key.bak", 4u * 1024 * 1024, 1);
+    add(s, "3ds/Cloudpoint/user.key", 1, 1);
+    CHECK_EQ_INT(fs_keep_plan_build(cfg_for(a), new_state(), 0, e, s, FS_LANG_EN, p), FS_KEEP_PLAN_OK);
+    CHECK_EQ_INT(p->n, 1);
     /* a side file of a file that is not kept is a plain extra */
     e = new_scan();
     add(e, "x/y.bak", 1, 1);
