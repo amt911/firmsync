@@ -57,6 +57,11 @@ ROWS = [
      "            case FS_GM9_OVERWRITE:\n                it->action = FS_EXTRA_REPLACE;", "            case FS_GM9_OVERWRITE:\n                it->action = FS_EXTRA_NEW;", "test-zip_plan_policy"),
     ("zip-prev-user", "a file the user changed is never replaced", "src/core/extras.c",
      "            case FS_GM9_WRITE_NEW:\n                it->action = FS_EXTRA_NEW;", "            case FS_GM9_WRITE_NEW:\n                it->action = FS_EXTRA_REPLACE;", "test-zip_plan_policy"),
+    # --- kept settings (docs/superpowers/specs/2026-12-11-keep-settings-design.md) ---
+    ("keep-conflict", "both sides changed (or no record) is a conflict, never a silent pick", "src/core/keep.c",
+     "    return FS_KEEP_CONFLICT;\n}", "    return FS_KEEP_SAVE;\n}", "test-keep"),
+    ("keep-target", "the extras side is written only at extras/<section>/<kept path>", "src/core/keep.c",
+     "    if (cfg == NULL || target == NULL || app >= cfg->napps", "    if (true) {\n        return true;\n    }\n    if (cfg == NULL || target == NULL || app >= cfg->napps", "test-keep"),
     ("title-owner", "a CIA whose title ID another section installed is refused", "src/core/apps.c",
      "            if (j != app) {\n                return (int)j;", "            if (j != app && false) {\n                return (int)j;", "test-zip_status"),
     ("pick-no-silent", "no screen to ask on: the app is skipped, never chosen for", "src/core/apps.c",

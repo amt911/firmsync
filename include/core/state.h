@@ -16,6 +16,7 @@
 #define FS_STATE_MAX_FILES 128
 #define FS_STATE_TAG_MAX 32 /* bytes including the NUL */
 #define FS_STATE_MAX_ZIPFILES 256 /* files that zip apps wrote, all apps together */
+#define FS_STATE_MAX_KEPT 256     /* kept-settings records, all apps together */
 
 typedef struct {
     char path[FS_PATH_MAX];
@@ -81,6 +82,8 @@ typedef struct {
     fs_cia_record_t cias[FS_APPS_MAX]; /* "cias" in state.json; files from before CIAs have none */
     size_t nzip;
     fs_zip_file_record_t zip[FS_STATE_MAX_ZIPFILES]; /* "zip_files": what zip apps wrote; older files have none */
+    size_t nkept;
+    fs_file_hash_t kept[FS_STATE_MAX_KEPT]; /* "kept": the SHA-256 both sides had when a kept file was last synced; absolute SD paths */
     size_t ncia_heads;
     fs_cia_head_record_t cia_heads[FS_APPS_MAX]; /* "cia_heads" in state.json; absent in older files */
 } fs_state_t;
@@ -104,6 +107,13 @@ bool fs_state_set_ctrnand_file(fs_component_state_t *c, const char *path, const 
  * full list. Get gives NULL when there is no record. */
 bool fs_state_set_gm9_aux(fs_state_t *st, const char *path, const uint8_t sha256[FS_SHA256_SIZE]);
 const uint8_t *fs_state_gm9_aux_hash(const fs_state_t *st, const char *path);
+
+/* "kept": the hash a kept settings file (apps.ini `keep`, core/keep.h) had on both sides when last synced, by absolute SD
+ * path. Lookup ignores case (FAT); NULL = no record. Set replaces the entry of the same path, else appends; false,
+ * nothing changed, for a path that is not a plain SD file path or a full list. Drop is false when there was no record. */
+const uint8_t *fs_state_kept_hash(const fs_state_t *st, const char *path);
+bool fs_state_set_kept(fs_state_t *st, const char *path, const uint8_t sha[FS_SHA256_SIZE]);
+bool fs_state_drop_kept(fs_state_t *st, const char *path);
 
 /* Hash of `relpath` in the previous gm9/ release, or NULL if unknown. */
 const uint8_t *fs_state_gm9_release_hash(const fs_state_t *st, const char *relpath);
