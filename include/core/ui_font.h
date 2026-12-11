@@ -30,6 +30,12 @@ size_t fs_ui_utf8_next(const char *s, uint32_t *cp);
 /* True when has(ctx, cp) holds for every code point of `s` (an empty string: true). */
 bool fs_ui_font_has_all(const char *s, bool (*has)(void *ctx, uint32_t cp), void *ctx);
 
+/* Whether the font has a real glyph for `cp`, given `index` = what its glyph lookup returned and `alter` = the font's
+ * alternate glyph index. The lookup gives `alter` for a code point the font lacks, so index != alter means present. But
+ * mkbcfnt makes the alternate glyph the one of '?' (measured: index 31 in every baked font, FACTS.md), so '?' itself
+ * comes back as `alter` too and is present; and a space needs no glyph. */
+bool fs_ui_glyph_present(uint32_t cp, uint32_t index, uint32_t alter);
+
 /* Width of a NUL-terminated string, in the caller's units. */
 typedef float (*fs_ui_width_fn)(void *ctx, const char *s);
 
