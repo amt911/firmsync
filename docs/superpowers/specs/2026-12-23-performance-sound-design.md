@@ -14,12 +14,13 @@ picked B ("Me vale la B"). B replaces the earlier "no threads" decision (2026-12
 
 Read in the sources and in the container's libraries. **Nothing here has been timed on a console yet.**
 
-- **Input and drawing depend on curl.** During a check the D-pad is read and the screen redrawn only from curl's progress callback
-  (`on_check_net`, `src/main.c`). `curl_easy_perform` waits in `curl_multi_poll` with a 1000 ms timeout (checked in the
+- **Input and drawing depend on curl.** During a check the D-pad is read and the screen redrawn once at the start of each item
+  (`on_check_step`, `src/main.c`) and otherwise only from curl's progress callback (`on_check_net`). `curl_easy_perform` waits in `curl_multi_poll` with a 1000 ms timeout (checked in the
   container's `libcurl.a`, 8.4.0), so while a server is slow to answer there can be a second between two callbacks. A key pressed
   and released in that gap is lost. The page slide lasts 180 ms and the selection glide 120 ms, so they are not seen.
 - **Some steps have no callback at all:** the DNS lookup, the TLS handshake, hashing the installed apps, comparing the SD and
-  CTRNAND files, parsing Universal-DB (2.3 MB of JSON), and all of `fs_app_check_app` (the check after adding an app).
+  CTRNAND files, reading the head of a `.cia` (its callback, `cia_head_progress`, only notes a size), parsing Universal-DB (2.3 MB of
+  JSON), and all of `fs_app_check_app` (the check after adding an app).
 - **A new connection for each request.** `net_perform` calls `curl_easy_init` / `curl_easy_cleanup` every time, so each app costs a
   TLS handshake and a parse of the 113 certificates in `romfs/cacert.pem`, although most go to `api.github.com`.
 - **SD reads arrive in 1 KiB pieces.** libctru's `archive_fstat` reports no block size, so newlib gives each `FILE` a 1024-byte
@@ -38,9 +39,11 @@ Read in the sources and in the container's libraries. **Nothing here has been ti
 
 ## Goals
 
-1. **Fluid while busy.** During a check, the launch check and a download, input is read every frame and every existing animation
-   plays: page slide, selection glide, smooth scroll, pressed state, spinner, progress bar, pills.
+1. **Fluid while busy.** During a check, the launch check and the transfer of a download, input is read every frame and every
+   existing animation plays: page slide, selection glide, smooth scroll, pressed state, spinner, progress bar, pills.
    Target (agent's call): no gap between frames over 100 ms on either console.
+   **Outside the target:** writing files. After a transfer, FirmSync saves and unpacks the archive through the safe write, and a check
+   may end by saving `state.json` or kept settings. Those writes stay on the main thread, so the screen can still stop briefly there.
 2. **A shorter check.** One connection per server, reused by all its requests.
 3. **Full speed on New 3DS:** 804 MHz and L2 cache, for the `.3dsx` and the CIA.
 4. **Holding up or down** moves through the Apps list, idle or busy.
@@ -74,9 +77,17 @@ per frame. It returns only when the job has finished.
 
 ### 2. What uses it
 
-- **`net_perform`:** all requests. The caller's progress callback becomes the tick, so it runs on the main thread every frame, not
-  when curl decides. Received and total bytes pass between threads under a lock.
-- **Hashing during the check:** the installed apps (`refresh_app_file`) and the SD / CTRNAND comparison (`fs_app_cn_check`).
+- **`net_perform`:** all requests. The caller's progress callback runs from the tick, on the main thread every frame, not when curl
+  decides. Received and total bytes pass between threads under a lock. When the job ends, the callback always gets one last call with
+  the final numbers: `on_ui_progress` waits for `done >= total`, and `cia_head_of` needs the total size even if the request ended
+  before the first frame.
+- **The `.cia` head request** keeps its own callback for the size and also gets the check's one, so it draws and B cancels it.
+- **Reading and hashing during the check.** Only the inner steps are jobs: read a file and hash it (inside `refresh_app_file`),
+  `fs_cn_read_sd` and `fs_nand_read` (inside `cn_check_one`). The functions around them read and write the app state, so they stay on
+  the main thread and copy the result in afterwards.
+- **The callers in the check ask for the worker, the shared helpers never do.** `fs_sha256`, `fs_file_sha256` and `fs_read_file` are
+  also used by installs and safe writes; a hook inside them would move those to the worker.
+- **The SHA-256 of a downloaded archive** (already in memory), before anything is written.
 - **Parsing Universal-DB.**
 - **`fs_app_check_app`** gets the same callbacks as the A check; today it has none.
 - Any other step of the check that takes over 50 ms on the console, and only turns inputs into outputs, goes the same way.
@@ -140,6 +151,8 @@ This is the first commit, on its own, so a build of it gives the "before" number
 
 ## Verification
 
+- **Single-thread rule, seen failing:** a debug check stops the program if a safe write, a NAND write or an AM install starts on the
+  worker; it is sabotaged once.
 - **Host tests** (TDD, `src/core/`): cue choice, key repeat, `sound` key, the timing summary, the text cache's bookkeeping.
 - **Emulator:** screens unchanged pixel by pixel at rest, navigation during a check, cancel, exit during a request, the fallback without a
   thread, no `dspfirm.cdc`. It says nothing about real speed, Wi-Fi or how the sound comes out.
