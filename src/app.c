@@ -534,6 +534,8 @@ typedef struct {
     uint8_t *buf;
     size_t len;
     uint64_t total; /* Content-Length, as curl reports it: the file length when the source gives no size */
+    fs_net_progress next; /* the check's own callback, so the screen lives and B works here too; NULL = none */
+    void *next_ctx;
 } cia_head_sink;
 
 static bool cia_head_chunk(void *ctx, const uint8_t *data, size_t n)
@@ -547,12 +549,11 @@ static bool cia_head_chunk(void *ctx, const uint8_t *data, size_t n)
 
 static bool cia_head_progress(void *ctx, uint64_t done, uint64_t total)
 {
-    (void)done;
     cia_head_sink *s = ctx;
     if (total > s->total) {
         s->total = total;
     }
-    return true;
+    return s->next == NULL || s->next(s->next_ctx, done, total);
 }
 
 /* What the head of `lc`'s .cia says: from state.json when this release was read before, else fetched (64 KiB at most, never
@@ -567,7 +568,11 @@ static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_re
         h.title_version = c->title_version;
         return h;
     }
-    cia_head_sink s = {malloc(CIA_HEAD_FETCH_MAX), 0, 0};
+    cia_head_sink s = {.buf = malloc(CIA_HEAD_FETCH_MAX)};
+    if (app->check_active) {
+        s.next = app->check_net;
+        s.next_ctx = app->check_ctx;
+    }
     if (s.buf == NULL) {
         fs_log(FS_TR(app->lang, "%s: no memory to read the .cia header", "%s: sin memoria para leer la cabecera del .cia"), e->name);
         return h;
@@ -577,7 +582,9 @@ static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_re
     bool done = fs_net_download(lc->asset_url, fs_asset_size_cap(lc->asset_name), cia_head_progress, &s, cia_head_chunk, &s, &got, app->lang, err,
                                 sizeof(err));
     uint64_t file_len = fs_cia_head_file_len(lc->has_size, lc->asset_size, s.total, done, s.len);
-    if (!done && s.len < CIA_HEAD_FETCH_MAX) {
+    if (!done && app->check_active && app->check_cancelled) {
+        /* B: not an error, nothing to log */
+    } else if (!done && s.len < CIA_HEAD_FETCH_MAX) {
         fs_log(FS_TR(app->lang, "%s: could not read the .cia header: %s", "%s: no se pudo leer la cabecera del .cia: %s"), e->name, err);
     } else if (file_len == 0) {
         fs_log(FS_TR(app->lang, "%s: the size of the .cia of %s is not known, so its header cannot be checked", "%s: no se sabe el tamaño del .cia de %s, así que su cabecera no se puede comprobar"),
@@ -704,6 +711,10 @@ static fetch_result check_app(fs_app *app, int i)
         fs_cia_head head = {false, 0, 0};
         if (fs_cia_head_wanted(rec, &am)) {
             head = cia_head_of(app, e, &lc);
+            if (app->check_active && app->check_cancelled) { /* B: not checked, as when the release query is cancelled */
+                snprintf(rt->error, sizeof(rt->error), "%s", FS_TR(app->lang, "Cancelled.", "Cancelado."));
+                return FETCH_FAIL;
+            }
             uint64_t hid = fs_cia_status_title(rec, &lc, &head);
             if (hid != id && hid != 0) { /* no record: the head's ID is the one to ask AM about */
                 id = hid;
@@ -3158,7 +3169,11 @@ bool fs_app_check_app(fs_app *app, int i)
     if (i < 0 || (size_t)i >= app->cfg.napps || !app->cfg_ok || !app->net_ready) {
         return false;
     }
-    return check_app(app, i) == FETCH_OK;
+    app->check_cancelled = false;
+    app->check_active = true; /* the caller's check_net keeps the screen alive */
+    bool ok = check_app(app, i) == FETCH_OK;
+    app->check_active = false;
+    return ok;
 }
 
 size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)

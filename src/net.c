@@ -10,11 +10,14 @@
 #include <string.h>
 
 #include "version.h"
+#include "work.h"
 
 #define SOC_ALIGN 0x1000
 #define SOC_BUFFERSIZE 0x100000
 #define CA_BUNDLE "romfs:/cacert.pem"
 #define MAX_HEADERS (16 * 1024)
+#define MAX_KEPT_CONNECTIONS 3L
+#define KEPT_SECONDS 20L /* an idle connection older than this is not used again: sleep or a Wi-Fi change may have killed it */
 
 typedef struct {
     uint8_t *data;
@@ -24,11 +27,21 @@ typedef struct {
     void *chunk_ctx;
 } sink;
 
+/* One curl_easy_perform. The worker runs it; the main thread looks at it once per frame. */
 typedef struct {
+    CURL *c;
     fs_net_progress fn;
     void *ctx;
-} progress_ctx;
+    LightLock lock;         /* the next three belong to both threads */
+    curl_off_t done, total;
+    bool cancel;            /* fn said no: it sticks */
+    CURLcode cc;            /* the rest is the worker's until the job ends */
+    long status, connections;
+    curl_off_t connect_us;
+} transfer;
 
+/* One handle for every request: curl keeps its open connections and TLS sessions in it. Every option is dropped after each request. */
+static CURL *handle;
 /* The soc buffer must outlive socExit; it is owned by the net layer for the app's lifetime. */
 static u32 *soc_buffer;
 static fs_net_stats stats;
@@ -79,6 +92,8 @@ bool fs_net_init(fs_lang lang, char *err, size_t errlen)
 void fs_net_exit(void)
 {
     if (soc_buffer != NULL) {
+        curl_easy_cleanup(handle); /* closes the kept connections; NULL is fine */
+        handle = NULL;
         curl_global_cleanup();
         socExit();
         free(soc_buffer);
@@ -135,29 +150,67 @@ static size_t on_header(char *p, size_t size, size_t n, void *ud)
     return sink_add(s, p, size * n) ? size * n : 0;
 }
 
+/* Main thread: passes the numbers on and keeps a "no". */
+static void show_progress(void *ud)
+{
+    transfer *t = ud;
+    if (t->fn == NULL) {
+        return;
+    }
+    LightLock_Lock(&t->lock);
+    uint64_t done = (uint64_t)t->done, total = (uint64_t)t->total;
+    LightLock_Unlock(&t->lock);
+    if (!t->fn(t->ctx, done, total)) {
+        LightLock_Lock(&t->lock);
+        t->cancel = true;
+        LightLock_Unlock(&t->lock);
+    }
+}
+
+/* curl's own callback, on the worker: only copies the numbers. */
 static int on_progress(void *ud, curl_off_t total, curl_off_t done, curl_off_t ut, curl_off_t un)
 {
     (void)ut;
     (void)un;
-    progress_ctx *pc = ud;
-    if (pc->fn != NULL && !pc->fn(pc->ctx, (uint64_t)done, (uint64_t)total)) {
-        return 1; /* abort */
+    transfer *t = ud;
+    LightLock_Lock(&t->lock);
+    t->done = done;
+    t->total = total;
+    LightLock_Unlock(&t->lock);
+    if (!fs_work_on_worker()) {
+        show_progress(t); /* no worker thread: nobody else is drawing */
     }
-    return 0;
+    LightLock_Lock(&t->lock);
+    bool cancel = t->cancel;
+    LightLock_Unlock(&t->lock);
+    return cancel ? 1 : 0;
+}
+
+static void transfer_job(void *ud)
+{
+    transfer *t = ud;
+    t->cc = curl_easy_perform(t->c);
+    curl_easy_getinfo(t->c, CURLINFO_RESPONSE_CODE, &t->status);
+    curl_easy_getinfo(t->c, CURLINFO_NUM_CONNECTS, &t->connections);
+    curl_easy_getinfo(t->c, CURLINFO_APPCONNECT_TIME_T, &t->connect_us);
 }
 
 static bool net_perform(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
                         fs_net_chunk chunk, void *chunk_ctx, fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
 {
     memset(resp, 0, sizeof(*resp));
-    CURL *c = curl_easy_init();
+    if (handle == NULL) {
+        handle = curl_easy_init();
+    }
+    CURL *c = handle;
     if (c == NULL) {
         snprintf(err, errlen, "%s", FS_TR(lang, "Could not set up the connection (out of memory). Close other apps and try again.", "No se pudo preparar la conexión (sin memoria). Cierra otras apps e inténtalo de nuevo."));
         return false;
     }
     sink body = {NULL, 0, 0, max_len, false, chunk, chunk_ctx};
     sink head = {NULL, 0, 0, MAX_HEADERS, false, NULL, NULL};
-    progress_ctx pc = {progress, ctx};
+    transfer t = {.c = c, .fn = progress, .ctx = ctx};
+    LightLock_Init(&t.lock);
     struct curl_slist *hdrs = NULL;
     if (accept != NULL) {
         char line[96];
@@ -191,17 +244,17 @@ static bool net_perform(const char *url, const char *accept, bool gzip, size_t m
     curl_easy_setopt(c, CURLOPT_HEADERDATA, &head);
     curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, on_progress);
-    curl_easy_setopt(c, CURLOPT_XFERINFODATA, &pc);
+    curl_easy_setopt(c, CURLOPT_XFERINFODATA, &t);
+    curl_easy_setopt(c, CURLOPT_MAXCONNECTS, MAX_KEPT_CONNECTIONS);
+    curl_easy_setopt(c, CURLOPT_MAXAGE_CONN, KEPT_SECONDS);
 
-    CURLcode cc = curl_easy_perform(c);
-    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &resp->status);
-    long connections = 0;
-    curl_off_t connect_us = 0;
-    curl_easy_getinfo(c, CURLINFO_NUM_CONNECTS, &connections);
-    curl_easy_getinfo(c, CURLINFO_APPCONNECT_TIME_T, &connect_us);
-    stats_add(connections, connect_us);
+    fs_work_run(transfer_job, &t, show_progress, &t);
+    show_progress(&t); /* the final numbers */
+    CURLcode cc = t.cc;
+    resp->status = t.status;
+    stats_add(t.connections, t.connect_us);
+    curl_easy_reset(c); /* no option outlives its request (they point into this stack frame); the connections stay */
     curl_slist_free_all(hdrs);
-    curl_easy_cleanup(c);
 
     if (cc != CURLE_OK) {
         if (body.too_big || cc == CURLE_FILESIZE_EXCEEDED) {

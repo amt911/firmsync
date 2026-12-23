@@ -485,12 +485,12 @@ static u32 busy_nav(session *s)
     return down;
 }
 
-/* Bounded redraw rate while busy: 100 ms, or 33 ms for 300 ms after a move so the slide and glide animate. */
+/* Redraw rate while busy: every frame for 300 ms after a move, so the slide and glide animate; otherwise every 33 ms, which
+ * leaves the processor to the worker on an Old 3DS. */
 static bool busy_redraw_due(const session *s, u64 last_ms)
 {
     u64 now = osGetTime();
-    u64 every = now - s->nav_ms < 300 ? 33 : 100;
-    return now - last_ms >= every;
+    return now - s->nav_ms < 300 || now - last_ms >= 33;
 }
 
 static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
@@ -516,14 +516,25 @@ static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
     return aptMainLoop();
 }
 
-/* B or HOME during a check: read the keys now (the main loop is not running). */
+/* B or closing during a check: read the keys now (the main loop is not running). True from then on. */
 static bool check_wants_cancel(session *s)
 {
-    if (busy_nav(s) & KEY_B || !aptMainLoop()) {
+    bool cancel = (busy_nav(s) & KEY_B) != 0;
+    if ((!aptMainLoop() || cancel) && !s->app->check_cancelled) {
         s->app->check_cancelled = true;
-        return true;
+        snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Cancelling…", "Cancelando…"));
+        s->hint[0] = '\0';
     }
-    return false;
+    return s->app->check_cancelled;
+}
+
+/* A redraw while a request waits; nothing once the system has asked the app to close. */
+static void present_waiting(session *s)
+{
+    if (!aptShouldClose() && busy_redraw_due(s, s->check_ms)) {
+        s->check_ms = osGetTime();
+        present(s);
+    }
 }
 
 static void show_check_hint(session *s)
@@ -550,14 +561,20 @@ static bool on_check_net(void *ctx, uint64_t done, uint64_t total)
     (void)done;
     (void)total;
     session *s = ctx;
-    if (check_wants_cancel(s))
-        return false;
-    u64 now = osGetTime();
-    if (busy_redraw_due(s, s->check_ms)) { /* bounded redraw rate; keeps the spinner turning */
-        s->check_ms = now;
-        present(s);
-    }
-    return true;
+    bool cancel = check_wants_cancel(s);
+    present_waiting(s); /* also after a cancel, until the request has ended */
+    return !cancel;
+}
+
+/* The check of an app that has just been added: the screen stays alive, but B does not cancel it. */
+static bool on_added_net(void *ctx, uint64_t done, uint64_t total)
+{
+    (void)done;
+    (void)total;
+    session *s = ctx;
+    (void)busy_nav(s);
+    present_waiting(s);
+    return aptMainLoop();
 }
 
 static void ui_keep_questions(session *s, int only);
@@ -1147,8 +1164,14 @@ static bool ui_udb_entry(session *s, const fs_udb_t *db, const fs_udb_hit *h)
     }
     s->selected = idx;
     s->scroll = fs_ui_apps_scroll(idx, s->scroll, (int)app->cfg.napps); /* the new row is in view */
+    s->spinner = true;
     begin_busy(s, FS_TR(app->lang, "Checking…", "Comprobando…"), -1);
+    app->check_net = on_added_net;
+    app->check_ctx = s;
+    s->check_ms = 0;
     bool ok = fs_app_check_app(app, idx);
+    app->check_net = NULL;
+    app->check_ctx = NULL;
     end_busy(s);
     fs_app_udb_close(app); /* the multi-MB tree is not needed any more: free it before the install's own buffers */
     if (!ok || !fs_app_install_offered(app, idx)) {
