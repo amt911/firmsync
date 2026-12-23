@@ -23,8 +23,8 @@ Read in the sources and in the container's libraries. **Nothing here has been ti
   JSON), and all of `fs_app_check_app` (the check after adding an app).
 - **A new connection for each request.** `net_perform` calls `curl_easy_init` / `curl_easy_cleanup` every time, so each app costs a
   TLS handshake and a parse of the 113 certificates in `romfs/cacert.pem`, although most go to `api.github.com`.
-- **SD reads arrive in 1 KiB pieces.** libctru's `archive_fstat` reports no block size, so newlib gives each `FILE` a 1024-byte
-  buffer, and `fread` of a large block refills through it. No file sets its own buffer.
+- ~~SD reads arrive in 1 KiB pieces.~~ **Wrong, measured in Azahar on 2026-12-23:** each `FILE` does get a 1024-byte buffer, but newlib
+  reads the bulk of a large `fread` straight into the caller's memory. Hashing 1 MiB makes 33 reads (the largest 64512 bytes), not 1024.
 - **New 3DS runs at Old 3DS speed.** `resources/app.rsf` asks for 268 MHz without the L2 cache, and nothing calls
   `osSetSpeedupEnable`.
 - **Text is laid out again every frame:** each string is measured and parsed at least twice per frame, more when it does not fit.
@@ -110,7 +110,7 @@ connections. One API query per component per user action, as now.
 
 ### 4. SD, processor, text, list
 
-- **SD:** large reads in `src/fsutil.c` reach the system in blocks of the size asked for. Same bytes, same error codes.
+- **SD:** no change. Reads already reach the system in large blocks (see *What the code does today*); dropped after measuring.
 - **Processor:** `osSetSpeedupEnable(true)` at start; `CpuSpeed: 804MHz` and `EnableL2Cache: true` in the RSF, with `ptm:sysm` in its
   service list. No effect on Old 3DS.
 - **Text:** the result of laying out a string (font, cut, glyphs) is kept and reused while string, size, weight and width are the same.

@@ -80,7 +80,10 @@ void fs_net_stats_take(fs_net_stats *out);            /* returns the totals sinc
   `osSetSpeedupEnable(true)` before anything else.
 - [ ] **Step 4:** `tools/dkp.sh make cia` → `built ... FirmSync.cia`; `make test` → green. Commit `perf: run at 804 MHz with the L2 cache on New 3DS`.
 
-### Task 3: SD reads in full-size blocks
+### Task 3: SD reads in full-size blocks — dropped after step 1
+
+Measured before the change: 33 calls for 1 MiB, the largest 64512 bytes. The premise (1024 calls) was wrong; at most 16 small reads per
+MiB could be saved. No code changes.
 
 **Files:** Modify `src/fsutil.c` (`fs_read_file_ex`, `hash_file`, the two CIA readers). Docs: `docs/FINDINGS.md`.
 
