@@ -88,6 +88,26 @@ static bool cn_wanted(const fs_app *app, int i)
     return app->comps[i].enabled && fs_cn_paths_from_config(&app->cfg, i == 0 ? FS_CN_LUMA : FS_CN_GM9).sync_enabled;
 }
 
+/* Both files read and hashed on the worker; the caller copies the result into app->cn[]. */
+typedef struct {
+    fs_cn_comp comp;
+    const char *src, *dest;
+    fs_cn_sd sd;
+    fs_cn_ctr ctr;
+    uint32_t ctr_code;
+    bool dest_read;
+} cn_read_job;
+
+static void run_cn_read(void *arg)
+{
+    cn_read_job *j = arg;
+    fs_cn_read_sd(j->comp, j->src, &j->sd);
+    j->dest_read = fs_cn_dest_check(j->comp, j->dest) == FS_PATH_OK && j->sd.present;
+    if (j->dest_read) {
+        fs_nand_read(j->comp, j->dest, &j->ctr, &j->ctr_code);
+    }
+}
+
 static void cn_check_one(fs_app *app, int i)
 {
     fs_cn_item *it = &app->cn[i];
@@ -99,9 +119,12 @@ static void cn_check_one(fs_app *app, int i)
     in->comp = i == 0 ? FS_CN_LUMA : FS_CN_GM9;
     snprintf(it->src, sizeof(it->src), "%s", cn_src(app, i));
     snprintf(in->dest, sizeof(in->dest), "%s", cn_dest(app, i));
-    fs_cn_read_sd(in->comp, it->src, &in->sd);
-    if (fs_cn_dest_check(in->comp, in->dest) == FS_PATH_OK && in->sd.present) {
-        fs_nand_read(in->comp, in->dest, &in->ctr, &it->ctr_code);
+    cn_read_job job = {.comp = in->comp, .src = it->src, .dest = in->dest};
+    fs_app_work(app, run_cn_read, &job);
+    in->sd = job.sd;
+    if (job.dest_read) {
+        in->ctr = job.ctr;
+        it->ctr_code = job.ctr_code;
 #ifdef FIRMSYNC_FAKE_CTRNAND_ENV
         /* Emulator test build only: Azahar cannot open the CTRNAND archive (0xC8804478), so the file is shown as absent to
          * reach the confirmation screens. The write then fails at the real archive open: the failure path is the real one. */

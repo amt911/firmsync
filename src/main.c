@@ -556,6 +556,17 @@ static bool on_check_step(void *ctx, int done, int total, const char *name)
     return true;
 }
 
+/* While a long read or hash runs on the worker outside a check. Nothing to do when no operation is shown as running. */
+static void on_busy_tick(void *ctx)
+{
+    session *s = ctx;
+    if (s->busy) {
+        (void)busy_nav(s);
+        (void)aptMainLoop();
+        present_waiting(s);
+    }
+}
+
 static bool on_check_net(void *ctx, uint64_t done, uint64_t total)
 {
     (void)done;
@@ -1472,10 +1483,15 @@ static void run_ui(fs_ui *ui, fs_app *app)
                (unsigned long)rc);
     }
     sys_refresh(&s);
-    fs_app_cn_check(app); /* read-only: the cards say how CTRNAND compares with the SD from the start */
 #ifdef FIRMSYNC_START_PAGE /* screenshots: open on that page (make CFLAGS_EXTRA="-DFIRMSYNC_START_PAGE=1") */
     s.page = FIRMSYNC_START_PAGE;
 #endif
+    app->busy_tick = on_busy_tick;
+    app->busy_ctx = &s;
+    s.spinner = true;
+    begin_busy(&s, FS_TR(app->lang, "Reading the SD and CTRNAND…", "Leyendo la SD y la CTRNAND…"), -1);
+    fs_app_cn_check(app); /* read-only: the cards say how CTRNAND compares with the SD from the start */
+    end_busy(&s);
     present(&s);
     show_long_error(&s); /* a config.ini or apps.ini error from start-up */
     ui_self_launch(&s);

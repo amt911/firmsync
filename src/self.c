@@ -235,6 +235,19 @@ static bool write_over_running(fs_app *app, const fs_write_req *req, char *err, 
     return ok;
 }
 
+typedef struct {
+    const uint8_t *body;
+    size_t len;
+    const fs_release_t *release; /* read only */
+    fs_self_verify_result result;
+} verify_job;
+
+static void run_verify(void *arg)
+{
+    verify_job *j = arg;
+    j->result = fs_self_verify_buffer(j->body, j->len, j->release);
+}
+
 /* .3dsx: asset in memory (size and digest checked), then the safe write over the running file. */
 static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
 {
@@ -268,7 +281,9 @@ static bool update_3dsx(fs_app *app, fs_net_progress progress, void *ctx)
     len = resp.len;
 #endif
     bool ok = false;
-    fs_self_verify_result v = fs_self_verify_buffer(body, len, r);
+    verify_job job = {body, len, r, FS_SELF_VERIFY_OK};
+    fs_app_work(app, run_verify, &job);
+    fs_self_verify_result v = job.result;
     if (v != FS_SELF_VERIFY_OK) {
         failf(app, FS_TR(app->lang, "FirmSync was not updated: %s", "FirmSync no se actualizó: %s"), fs_self_verify_message(v, app->lang));
     } else {
