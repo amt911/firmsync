@@ -17,6 +17,7 @@
 #include "core/paths.h"
 #include "core/writeplan.h"
 #include "log.h"
+#include "work.h"
 
 bool fs_file_exists(const char *path)
 {
@@ -231,11 +232,26 @@ static bool rename_exec(fs_ws_step step, void *vctx)
     return false;
 }
 
+/* The functions that write run on the main thread only: the worker (src/work.c) is for work that waits or computes. */
+static bool refuse_on_worker(fs_lang lang, char *err, size_t errlen)
+{
+    if (!fs_work_on_worker()) {
+        return false;
+    }
+    snprintf(err, errlen, "%s",
+             FS_TR(lang, "internal error: a write was asked for outside the main thread", "error interno: se pidió escribir fuera del hilo principal"));
+    fs_log("ERROR %s", err);
+    return true;
+}
+
 bool fs_safe_write_ex(const fs_write_req *req, char *err, size_t errlen, bool *io_failed)
 {
     bool io_fail = false; /* set once the SD is touched: every failure after that point is the SD's */
     if (io_failed != NULL) {
         *io_failed = false;
+    }
+    if (refuse_on_worker(req->lang, err, errlen)) {
+        return false;
     }
     char tmp[FS_PATH_MAX + 8], bak[FS_PATH_MAX + 8], old_bak[FS_PATH_MAX + 12];
     char new_hex[FS_SHA256_HEX_SIZE], old_hex[FS_SHA256_HEX_SIZE] = "-";
@@ -591,6 +607,9 @@ bool fs_cia_install(const fs_cia_install_req *req, fs_cia_install_result *res, c
 {
     memset(res, 0, sizeof(*res));
     fs_cia_info info;
+    if (refuse_on_worker(req->lang, err, errlen)) {
+        return false;
+    }
     if (!fs_cia_install_mode_ok(req->self_update, req->delete_first)) { /* never delete-first for FirmSync itself: a failure would leave no FirmSync */
         snprintf(err, errlen, "%s", FS_TR(req->lang, "FirmSync is never removed before its own update.", "FirmSync nunca se quita antes de su propia actualización."));
         return false;
@@ -1511,6 +1530,9 @@ fs_cn_outcome fs_nand_sync(const fs_nand_req *req, uint8_t new_hash[FS_SHA256_SI
     err[0] = '\0';
     *hint = FS_CN_HINT_STRANDED;
     memset(new_hash, 0, FS_SHA256_SIZE);
+    if (refuse_on_worker(lang, err, errlen)) {
+        return outcome;
+    }
 
     /* 1. Only whitelisted names, and only the ones the user confirmed. */
     if (fs_cn_dest_check(req->comp, req->dest) != FS_PATH_OK || req->planned->comp != req->comp ||

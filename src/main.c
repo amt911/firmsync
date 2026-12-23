@@ -22,6 +22,7 @@
 #include "log.h"
 #include "ui/ui.h"
 #include "version.h"
+#include "work.h"
 
 typedef struct {
     PrintConsole top, bottom;
@@ -1624,6 +1625,7 @@ int main(int argc, char **argv)
         run_console(&app);
     }
 
+    fs_work_exit(); /* before the network it uses goes away */
     fs_app_exit(&app);
     romfsExit();
     return 0;
