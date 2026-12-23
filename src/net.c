@@ -31,6 +31,23 @@ typedef struct {
 
 /* The soc buffer must outlive socExit; it is owned by the net layer for the app's lifetime. */
 static u32 *soc_buffer;
+static fs_net_stats stats;
+
+void fs_net_stats_take(fs_net_stats *out)
+{
+    *out = stats;
+    memset(&stats, 0, sizeof(stats));
+}
+
+/* `connect_us` covers the whole request, redirects included; it means nothing when every connection was a kept one. */
+static void stats_add(long connections, curl_off_t connect_us)
+{
+    stats.requests++;
+    if (connections > 0) {
+        stats.connections += (uint32_t)connections;
+        stats.connect_ms += (uint32_t)(connect_us / 1000);
+    }
+}
 
 bool fs_net_init(fs_lang lang, char *err, size_t errlen)
 {
@@ -178,6 +195,11 @@ static bool net_perform(const char *url, const char *accept, bool gzip, size_t m
 
     CURLcode cc = curl_easy_perform(c);
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &resp->status);
+    long connections = 0;
+    curl_off_t connect_us = 0;
+    curl_easy_getinfo(c, CURLINFO_NUM_CONNECTS, &connections);
+    curl_easy_getinfo(c, CURLINFO_APPCONNECT_TIME_T, &connect_us);
+    stats_add(connections, connect_us);
     curl_slist_free_all(hdrs);
     curl_easy_cleanup(c);
 

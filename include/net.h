@@ -18,6 +18,12 @@ typedef struct {
 /* Called during a transfer; return false to cancel it. */
 typedef bool (*fs_net_progress)(void *ctx, uint64_t done, uint64_t total);
 
+/* Requests made since the last call, how many opened a connection, and the time those took to connect (name lookup, TCP and TLS). */
+typedef struct {
+    uint32_t requests, connections, connect_ms;
+} fs_net_stats;
+void fs_net_stats_take(fs_net_stats *out); /* returns the totals and zeroes them */
+
 bool fs_net_init(fs_lang lang, char *err, size_t errlen);
 void fs_net_exit(void);
 

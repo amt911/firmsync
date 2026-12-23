@@ -13,6 +13,7 @@
 #include "core/check_progress.h"
 #include "core/ctrnand_text.h"
 #include "core/msgfmt.h"
+#include "core/perf.h"
 #include "core/text.h"
 #include "core/udb_search.h"
 #include "core/ui_layout.h"
@@ -241,6 +242,7 @@ typedef struct {
     char hint[24];  /* "B: cancel" */
     u64 check_ms;   /* last redraw from the net callback */
     u64 nav_ms;     /* last page or selection move made while busy (redraws faster for a moment) */
+    fs_perf perf;   /* the check that is running: its time and longest pause go to the log */
     bool ptmu; /* ptmuInit worked */
     int battery;
     bool charging;
@@ -398,6 +400,24 @@ static void present(session *s)
 {
     build_model(s);
     fs_ui_draw(s->ui, &s->model);
+    fs_perf_frame(&s->perf, osGetTime());
+}
+
+static void perf_begin(session *s, const char *step)
+{
+    fs_net_stats old;
+    fs_net_stats_take(&old); /* requests made before this one are not its own */
+    fs_perf_begin(&s->perf, osGetTime(), step);
+}
+
+/* One line for log.txt: how long `what` took and its longest pause between two frames. */
+static void perf_end(session *s, const char *what)
+{
+    fs_net_stats st;
+    char line[200];
+    fs_net_stats_take(&st);
+    fs_perf_line(&s->perf, osGetTime(), what, st.requests, st.connections, st.connect_ms, line, sizeof(line));
+    fs_log("%s", line);
 }
 
 /* A blocking operation is about to start: show it once, because nothing redraws during it. */
@@ -516,6 +536,7 @@ static bool on_check_step(void *ctx, int done, int total, const char *name)
     session *s = ctx;
     if (check_wants_cancel(s))
         return false;
+    fs_perf_step(&s->perf, name);
     fs_check_step_label(s->app->lang, name, done, total, s->label, sizeof(s->label));
     s->permille = fs_check_permille(done - 1, total);
     show_check_hint(s);
@@ -542,6 +563,7 @@ static void ui_keep_questions(session *s, int only);
 
 static void ui_check(session *s)
 {
+    perf_begin(s, "start");
     begin_busy(s, FS_TR(s->app->lang, "Checking…", "Comprobando…"), -1);
     s->app->check_step = on_check_step;
     s->app->check_net = on_check_net;
@@ -551,8 +573,11 @@ static void ui_check(session *s)
     s->app->check_step = NULL;
     s->app->check_net = NULL;
     s->app->check_ctx = NULL;
+    fs_perf_step(&s->perf, "CTRNAND");
     fs_app_cn_check(s->app); /* read-only look at CTRNAND for the card lines */
+    fs_perf_step(&s->perf, "kept settings");
     fs_app_keep_sync(s->app, -1); /* kept settings: the SD only, so it runs even when the network part failed */
+    perf_end(s, "check");
     end_busy(s);
     ui_keep_questions(s, -1);
 }
@@ -1347,12 +1372,14 @@ static void ui_self_launch(session *s)
         return;
     }
     snprintf(s->label, sizeof(s->label), "%s", FS_TR(app->lang, "Checking FirmSync…", "Comprobando FirmSync…"));
+    perf_begin(s, "FirmSync");
     begin_busy(s, s->label, -1);
     show_check_hint(s);
     app->check_net = on_check_net;
     app->check_ctx = s;
     s->check_ms = 0;
     fs_app_self_check_at_launch(app);
+    perf_end(s, "launch check");
     app->check_net = NULL;
     app->check_ctx = NULL;
     end_busy(s);

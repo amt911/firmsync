@@ -1,0 +1,78 @@
+#include <string.h>
+
+#include "check.h"
+#include "core/perf.h"
+
+static void test_line_names_the_longest_gap(void)
+{
+    fs_perf p;
+    char b[200];
+    fs_perf_begin(&p, 1000, "start");
+    fs_perf_step(&p, "Luma3DS");
+    fs_perf_frame(&p, 1016);
+    fs_perf_frame(&p, 1350);
+    fs_perf_step(&p, "GodMode9");
+    fs_perf_frame(&p, 1366);
+    fs_perf_line(&p, 1400, "check", 14, 2, 1900, b, sizeof b);
+    CHECK_EQ_STR(b, "perf check: 400 ms, 14 requests, 2 connections (1900 ms connecting), 3 frames, longest gap 334 ms at Luma3DS");
+}
+
+static void test_the_end_is_the_last_gap(void)
+{
+    fs_perf p;
+    char b[200];
+    fs_perf_begin(&p, 0, "start");
+    fs_perf_line(&p, 500, "launch check", 1, 1, 300, b, sizeof b);
+    CHECK_EQ_STR(b, "perf launch check: 500 ms, 1 requests, 1 connections (300 ms connecting), 0 frames, longest gap 500 ms at start");
+}
+
+static void test_a_later_smaller_gap_does_not_replace_the_longest(void)
+{
+    fs_perf p;
+    fs_perf_begin(&p, 0, "a");
+    fs_perf_frame(&p, 100);
+    fs_perf_step(&p, "b");
+    fs_perf_frame(&p, 200); /* equal: the first one stays */
+    fs_perf_frame(&p, 250);
+    CHECK_EQ_INT(p.max_gap_ms, 100);
+    CHECK_EQ_STR(p.at, "a");
+}
+
+static void test_clock_going_back_is_no_gap(void)
+{
+    fs_perf p;
+    fs_perf_begin(&p, 1000, "a");
+    fs_perf_frame(&p, 900);
+    CHECK_EQ_INT(p.max_gap_ms, 0);
+    CHECK_EQ_INT(p.frames, 1);
+    fs_perf_frame(&p, 930); /* counted from the new time */
+    CHECK_EQ_INT(p.max_gap_ms, 30);
+    char b[200];
+    fs_perf_line(&p, 940, "x", 0, 0, 0, b, sizeof b); /* ends before it began: 0 ms, not a huge number */
+    CHECK_EQ_STR(b, "perf x: 0 ms, 0 requests, 0 connections (0 ms connecting), 2 frames, longest gap 30 ms at a");
+}
+
+static void test_long_names_and_small_buffers(void)
+{
+    fs_perf p;
+    char name[101], b[10];
+    memset(name, 'n', 100);
+    name[100] = '\0';
+    fs_perf_begin(&p, 0, name);
+    CHECK_EQ_INT(strlen(p.step), sizeof(p.step) - 1);
+    fs_perf_step(&p, NULL);
+    CHECK_EQ_STR(p.step, "");
+    memset(b, 'x', sizeof b);
+    fs_perf_line(&p, 5, "check", 0, 0, 0, b, sizeof b);
+    CHECK_EQ_STR(b, "perf chec");
+}
+
+int main(void)
+{
+    test_line_names_the_longest_gap();
+    test_the_end_is_the_last_gap();
+    test_a_later_smaller_gap_does_not_replace_the_longest();
+    test_clock_going_back_is_no_gap();
+    test_long_names_and_small_buffers();
+    return CHECK_DONE();
+}
