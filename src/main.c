@@ -460,7 +460,7 @@ static void mb_text(fs_lang lang, uint64_t bytes, char *out, size_t n)
 static u32 busy_nav(session *s)
 {
     hidScanInput();
-    u32 down = hidKeysDown();
+    u32 down = fs_ui_nav_keys(hidKeysDown(), hidKeysDownRepeat());
     touchPosition tp = {0, 0};
     bool touched = (down & KEY_TOUCH) != 0;
     if (touched)
@@ -1520,7 +1520,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
     while (!exiting && aptMainLoop()) {
         hidScanInput();
         touchPosition tp = {0, 0};
-        u32 down = hidKeysDown();
+        u32 down = fs_ui_nav_keys(hidKeysDown(), hidKeysDownRepeat());
         bool touched = (down & KEY_TOUCH) != 0;
         if (touched) {
             hidTouchRead(&tp);

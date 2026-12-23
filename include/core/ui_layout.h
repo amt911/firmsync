@@ -58,6 +58,10 @@ fs_ui_action fs_ui_pick_self(bool busy, bool chip_shown, bool touched, int touch
  * the log viewer is modal and the language switch writes config.ini. B is the caller's (cancel). */
 fs_ui_action fs_ui_pick_busy(uint32_t keys_down, bool touched, int touch_x, int touch_y);
 
+/* The keys of this scan (`down`, HID's keys pressed now) plus D-pad up and down from `repeat` (HID's keys down again while held):
+ * holding up or down goes on through the Apps list, and nothing else repeats. */
+uint32_t fs_ui_nav_keys(uint32_t down, uint32_t repeat);
+
 /* Apps page: rows visible at once on the top screen, selection and scrolling. */
 #define FS_UI_APPS_VISIBLE 5
 /* selected + delta, clamped to 0..napps-1 (no wrap); 0 when there are no apps. */

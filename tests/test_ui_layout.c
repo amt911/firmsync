@@ -84,6 +84,22 @@ static void test_pick_while_busy(void)
     CHECK_EQ_INT(fs_ui_pick_busy(FS_UI_KEY_START | FS_UI_KEY_DRIGHT, false, 0, 0), FS_UI_ACT_PAGE_APPS);
 }
 
+/* Held keys: only D-pad up and down come back from HID's repeat. */
+static void test_nav_keys(void)
+{
+    CHECK_EQ_INT(fs_ui_nav_keys(0, 0), 0);
+    CHECK_EQ_INT(fs_ui_nav_keys(0, 1u << 6), 1u << 6);
+    CHECK_EQ_INT(fs_ui_nav_keys(0, 1u << 7), 1u << 7);
+    CHECK_EQ_INT(fs_ui_nav_keys(1u << 0, 1u << 7), (1u << 0) | (1u << 7));
+    CHECK_EQ_INT(fs_ui_nav_keys(1u << 6, 1u << 6), 1u << 6);
+    /* A B SELECT START right left R L X Y touch: a press passes, a repeat never does */
+    const int bits[] = {0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 20};
+    for (size_t i = 0; i < sizeof(bits) / sizeof(bits[0]); i++) {
+        CHECK_EQ_INT(fs_ui_nav_keys(1u << bits[i], 0), 1u << bits[i]);
+        CHECK_EQ_INT(fs_ui_nav_keys(0, 1u << bits[i]), 0);
+    }
+}
+
 static void test_chip(void)
 {
     fs_ui_rect c = fs_ui_lang_chip_rect();
@@ -661,6 +677,7 @@ int main(void)
     test_confirm_ignores_chip_and_r();
     test_tabs_literal_and_clear();
     test_page_keys_and_tabs();
+    test_nav_keys();
     test_select_move();
     test_apps_scroll();
     test_apps_extra();

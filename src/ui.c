@@ -13,6 +13,7 @@
 #include "core/check_progress.h"
 #include "core/logwrap.h"
 #include "core/shape.h"
+#include "core/textcache.h"
 #include "core/ui_font.h"
 #include "core/ui_layout.h"
 #include "core/ui_text.h"
@@ -64,10 +65,27 @@ typedef char key_y_matches_[(FS_UI_KEY_Y == KEY_Y) ? 1 : -1];
 #define C_ON_BTN COL(14, 18, 34)
 #define C_DIM COL(70, 82, 118)
 
+/* How one string is drawn. */
+typedef struct {
+    C2D_Font font; /* NULL = system font */
+    float scale;   /* native_scale() for a bundled font; PX() of the size for the system font */
+    float lift;    /* pixels the line is moved up so the letters, not the line box, are centred on y */
+} face;
+
+/* A string ready to draw. */
+typedef struct {
+    C2D_Text t;
+    face f;
+    float w, h;
+} laid;
+
 struct fs_ui {
     C3D_RenderTarget *top;
     C3D_RenderTarget *bottom;
-    C2D_TextBuf buf;     /* glyphs of the strings drawn this frame */
+    C2D_TextBuf kept;    /* glyphs of the strings kept between frames (tc says which, laid[] how) */
+    fs_textcache tc;
+    laid laid[FS_TC_SLOTS];
+    C2D_TextBuf buf;     /* glyphs of the strings drawn this frame that could not be kept */
     C2D_TextBuf measure; /* scratch for width measurements */
     C2D_Font fonts[2][FS_UI_FONT_SLOTS]; /* [bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size; NULL until first used */
     bool font_failed[2][FS_UI_FONT_SLOTS]; /* that one could not be loaded (logged once): strings of that size use the system font */
@@ -137,13 +155,6 @@ static float native_scale(C2D_Font font)
 /* Noto Sans: the middle of lower-case and capital letters sits about 0.08 em below the middle of the line box (ascent 1.069,
  * descent 0.293, x-height 0.536, caps 0.714); a little more is lifted so a pill's text looks centred (checked in Azahar). */
 #define LIFT 0.1f
-
-/* How one string is drawn. */
-typedef struct {
-    C2D_Font font; /* NULL = system font */
-    float scale;   /* native_scale() for a bundled font; PX() of the size for the system font */
-    float lift;    /* pixels the line is moved up so the letters, not the line box, are centred on y */
-} face;
 
 typedef struct {
     fs_ui *ui;
@@ -233,50 +244,60 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
     return w;
 }
 
+/* `str` laid out as layout() says: kept from an earlier frame, or done now and kept when there is room. False when there is
+ * nothing to draw. */
+static bool lay_out(fs_ui *ui, const char *str, float px, bool bold, float maxw, laid *out)
+{
+    int slot = fs_tc_find(&ui->tc, str, px, bold, maxw);
+    if (slot >= 0) {
+        *out = ui->laid[slot];
+        return true;
+    }
+    char b[TEXT_MAX], e[TEXT_MAX + 4];
+    const char *shown;
+    fs_ui_sanitize(str, b, sizeof(b));
+    if (b[0] == '\0')
+        return false;
+    layout(ui, b, px, bold, maxw, &out->f, e, &shown);
+    slot = fs_tc_add(&ui->tc, str, px, bold, maxw, (int)strlen(shown), TEXT_GLYPHS); /* bytes >= glyphs */
+    /* Never drop text silently: when this frame's glyph buffer could overflow, submit what is queued
+     * (drawing copies the glyphs into the GPU command queue) and start the buffer again. */
+    if (slot < 0 && C2D_TextBufGetNumGlyphs(ui->buf) + TEXT_MAX > TEXT_GLYPHS) {
+        C2D_Flush();
+        C2D_TextBufClear(ui->buf);
+    }
+    C2D_TextFontParse(&out->t, out->f.font, slot >= 0 ? ui->kept : ui->buf, shown);
+    C2D_TextOptimize(&out->t);
+    C2D_TextGetDimensions(&out->t, out->f.scale, out->f.scale, &out->w, &out->h);
+    if (slot >= 0)
+        ui->laid[slot] = *out;
+    return true;
+}
+
 /* Draws `str` with its vertical centre at y, on whole pixels. Control characters are drawn as spaces. `maxw` > 0: the text
  * never exceeds it (see layout()), except a lone "…" when maxw is narrower than that. Returns the drawn width. `bold` picks the Bold font; with the system font, the fallback,
  * it is faked by a second pass half a pixel right. */
 static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 color, int align,
                   bool bold, float maxw)
 {
-    char b[TEXT_MAX], e[TEXT_MAX + 4];
-    const char *shown;
-    face f;
-    C2D_Text t;
-    float w, h;
-
-    fs_ui_sanitize(str, b, sizeof(b));
-    if (b[0] == '\0')
+    laid l;
+    if (!lay_out(ui, str, px, bold, maxw, &l))
         return 0.0f;
-    w = layout(ui, b, px, bold, maxw, &f, e, &shown);
-    /* Never drop text silently: when the glyph buffer could overflow, submit what is queued
-     * (drawing copies the glyphs into the GPU command queue) and start the buffer again. */
-    if (C2D_TextBufGetNumGlyphs(ui->buf) + TEXT_MAX > TEXT_GLYPHS) {
-        C2D_Flush();
-        C2D_TextBufClear(ui->buf);
-    }
-    C2D_TextFontParse(&t, f.font, ui->buf, shown);
-    C2D_TextOptimize(&t);
-    C2D_TextGetDimensions(&t, f.scale, f.scale, &w, &h);
-    float left = floorf((align == ALIGN_RIGHT ? x - w : align == ALIGN_CENTER ? x - w / 2.0f : x) + 0.5f);
-    float top = floorf(y - h / 2.0f - f.lift + 0.5f);
-    C2D_DrawText(&t, C2D_WithColor, left, top, 0.0f, f.scale, f.scale, color);
-    if (bold && f.font == NULL)
-        C2D_DrawText(&t, C2D_WithColor, left + 0.6f, top, 0.0f, f.scale, f.scale, color);
-    return w;
+    float left = floorf((align == ALIGN_RIGHT ? x - l.w : align == ALIGN_CENTER ? x - l.w / 2.0f : x) + 0.5f);
+    float top = floorf(y - l.h / 2.0f - l.f.lift + 0.5f);
+    C2D_DrawText(&l.t, C2D_WithColor, left, top, 0.0f, l.f.scale, l.f.scale, color);
+    if (bold && l.f.font == NULL)
+        C2D_DrawText(&l.t, C2D_WithColor, left + 0.6f, top, 0.0f, l.f.scale, l.f.scale, color);
+    return l.w;
 }
 
 /* Width `str` takes when drawn by text() without a limit (same font, same size). The system font's faked bold is 0.6 px wider. */
 static float text_width(fs_ui *ui, const char *str, float px, bool bold)
 {
-    char b[TEXT_MAX], e[TEXT_MAX + 4];
-    const char *shown;
-    face f;
-    fs_ui_sanitize(str, b, sizeof(b));
-    if (b[0] == '\0')
+    laid l;
+    if (!lay_out(ui, str, px, bold, 0.0f, &l))
         return 0.0f;
-    float w = layout(ui, b, px, bold, 0.0f, &f, e, &shown);
-    return bold && f.font == NULL ? w + 0.6f : w;
+    return bold && l.f.font == NULL ? l.w + 0.6f : l.w;
 }
 
 /* One baked disc per radius (half pixels), ascending; src/ui_sprites.inc is made by tools/gen-ui-sprites.py. */
@@ -1167,6 +1188,10 @@ static void draw_bottom_log(fs_ui *ui, int lang, int n, int first)
 static void frame_begin(fs_ui *ui)
 {
     C2D_TextBufClear(ui->buf);
+    if (ui->tc.full) { /* only here: a slot in use never changes in the middle of a frame */
+        fs_tc_clear(&ui->tc);
+        C2D_TextBufClear(ui->kept);
+    }
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 }
 
@@ -1609,11 +1634,12 @@ fs_ui *fs_ui_init(const char **why)
 
     ui->top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     ui->bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+    ui->kept = C2D_TextBufNew(TEXT_GLYPHS);
     ui->buf = C2D_TextBufNew(TEXT_GLYPHS);
     ui->measure = C2D_TextBufNew(TEXT_MAX + 8);
     if (ui->top == NULL || ui->bottom == NULL) {
         *why = "render target creation failed";
-    } else if (ui->buf == NULL || ui->measure == NULL) {
+    } else if (ui->kept == NULL || ui->buf == NULL || ui->measure == NULL) {
         *why = "text buffer allocation failed";
     }
     if ((*why)[0] != '\0') {
@@ -1646,6 +1672,8 @@ void fs_ui_exit(fs_ui *ui)
     if (ui->atlas != NULL)
         C2D_SpriteSheetFree(ui->atlas);
     free_fonts(ui);
+    if (ui->kept != NULL)
+        C2D_TextBufDelete(ui->kept);
     if (ui->buf != NULL)
         C2D_TextBufDelete(ui->buf);
     if (ui->measure != NULL)
