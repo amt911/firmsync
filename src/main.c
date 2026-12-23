@@ -1573,6 +1573,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
 
 int main(int argc, char **argv)
 {
+    osSetSpeedupEnable(true); /* New 3DS: 804 MHz and the L2 cache, also for the .3dsx; nothing on an Old 3DS */
     const char *why = "";
     fs_ui *ui = fs_ui_init(&why); /* starts gfx itself */
     Result rc = romfsInit();

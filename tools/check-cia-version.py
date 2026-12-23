@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a built CIA carries the title version its VERSION asks for.
+"""Check that a built CIA carries the title version its VERSION asks for, and asks a New 3DS for its full speed.
 
     check-cia-version.py FILE MAJOR MINOR MICRO
     check-cia-version.py --selftest
@@ -8,6 +8,9 @@ AM refuses a CIA whose title version is not above the installed one (0xC8E083FC)
 title version silently blocks every later update. makerom 0.19.0 drops the minor number
 (docs/FINDINGS.md); `make cia` runs this check on every CIA it builds.
 The title version is (major << 10) | (minor << 4) | micro, in both the TMD and the ticket.
+
+The speed is resources/app.rsf's CpuSpeed and EnableL2Cache: without them a New 3DS runs the CIA at 268 MHz with the L2
+cache off. makerom puts them in the extended header of the first content (3dbrew, NCCH/Extended Header, "flag1").
 """
 import struct
 import sys
@@ -15,6 +18,9 @@ import sys
 SIG_BODY = {0x10003: 4 + 0x200 + 0x3C, 0x10004: 4 + 0x100 + 0x3C, 0x10005: 4 + 0x3C + 0x40}
 TMD_VERSION = 0x9C  # offsets inside the signed body
 TIK_VERSION = 0xA6
+NCCH_MAGIC = 0x100    # in the content: the NCCH header is 0x200 bytes, then the extended header
+SPEED_FLAGS = 0x200 + 0x200 + 0x0C  # ... whose ARM11 local capabilities start at 0x200
+L2_CACHE, CPU_804MHZ = 1, 2
 
 
 def align(x):
@@ -50,17 +56,29 @@ def versions(d):
     return struct.unpack_from(">H", d, tmd_body + TMD_VERSION)[0], struct.unpack_from(">H", d, tik_body + TIK_VERSION)[0]
 
 
+def speed_errors(d):
+    hdr, _, _, cert, tik, tmd = struct.unpack_from("<IHHIII", d, 0)
+    content = align(hdr) + align(cert) + align(tik) + align(tmd)
+    if content + SPEED_FLAGS >= len(d) or d[content + NCCH_MAGIC:content + NCCH_MAGIC + 4] != b"NCCH":
+        raise ValueError("the first content is not an NCCH")
+    flags = d[content + SPEED_FLAGS]
+    return [f"New 3DS speed: {what}" for bit, what in ((L2_CACHE, "L2 cache off"), (CPU_804MHZ, "CPU at 268 MHz")) if not flags & bit]
+
+
 def check(d, major, minor, micro):
     want = title_version(major, minor, micro)
     tmd, tik = versions(d)
     errors = [f"{name} title version {got} ({got >> 10}.{(got >> 4) & 63}.{got & 15}), expected {want} ({major}.{minor}.{micro})"
               for name, got in (("TMD", tmd), ("ticket", tik)) if got != want]
-    return errors
+    return errors + speed_errors(d)
 
 
-def planted(tmd_ver, tik_ver, sig=0x10004):
+def planted(tmd_ver, tik_ver, sig=0x10004, speed=L2_CACHE | CPU_804MHZ, magic=b"NCCH"):
     hdr, cert, tik, tmd = 0x2020, 0x40, 0x350, 0xB34
-    d = bytearray(align(hdr) + align(cert) + align(tik) + align(tmd))
+    content = align(hdr) + align(cert) + align(tik) + align(tmd)
+    d = bytearray(content + 0x600)
+    d[content + NCCH_MAGIC:content + NCCH_MAGIC + 4] = magic
+    d[content + 0x40C] = speed
     struct.pack_into("<IHHIII", d, 0, hdr, 0, 0, cert, tik, tmd)
     tik_off = align(hdr) + align(cert)
     tmd_off = tik_off + align(tik)
@@ -78,7 +96,12 @@ def selftest():
     assert len(check(planted(2, 82), 0, 5, 2)) == 1  # makerom 0.19.0: minor dropped from the TMD
     assert len(check(planted(82, 2), 0, 5, 2)) == 1
     assert len(check(planted(1, 1), 0, 5, 1)) == 2  # the real v0.5.1 release CIA
-    for bad in (lambda: check(planted(82, 82, sig=0x1234), 0, 5, 2), lambda: check(planted(82, 82)[:0x2100], 0, 5, 2),
+    assert check(planted(82, 82, speed=3), 0, 5, 2) == []
+    assert check(planted(82, 82, speed=7), 0, 5, 2) == []  # other bits are not ours to judge
+    assert check(planted(82, 82, speed=2), 0, 5, 2) == ["New 3DS speed: L2 cache off"]
+    assert check(planted(82, 82, speed=1), 0, 5, 2) == ["New 3DS speed: CPU at 268 MHz"]
+    assert check(planted(82, 82, speed=0), 0, 5, 2) == ["New 3DS speed: L2 cache off", "New 3DS speed: CPU at 268 MHz"]
+    for bad in (lambda: check(planted(82, 82, magic=b"????"), 0, 5, 2), lambda: check(planted(82, 82)[:-0x200], 0, 5, 2), lambda: check(planted(82, 82, sig=0x1234), 0, 5, 2), lambda: check(planted(82, 82)[:0x2100], 0, 5, 2),
                 lambda: check(b"\0" * 8, 0, 5, 2), lambda: title_version(0, 64, 0), lambda: title_version(0, 0, 16)):
         try:
             bad()
