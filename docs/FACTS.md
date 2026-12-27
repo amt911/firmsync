@@ -201,3 +201,13 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
   apps: first check 10 requests over 5 connections, the next checks 0 new connections. *(measured 2026-12-27; an emulator on a PC, not a console)*
 - SD reads were not the problem: hashing takes 33 `FSFILE_Read` calls per MiB (largest 64512 bytes). *(measured in Azahar)*
 - `src/core/textcache.c` keeps up to 160 laid-out strings; when it is full the UI clears it and its text buffer at the next frame's start.
+
+## Menu sounds (2026-12-27)
+
+- `src/core/ui_sound.c` says which cue an event gives; `src/sound.c` plays it through NDSP on two channels in turn. A move less than 80 ms
+  after the last one that sounded is silent. Main thread only.
+- The samples are made by `tools/gen-sounds.py` (sine waves, 16-bit mono, 22050 Hz) into `data/cue_*.pcm`, linked with bin2s and copied to
+  linear memory. `make test` checks that they match the script.
+- NDSP needs `sdmc:/3ds/dspfirm.cdc`. Without it `ndspInit` gives 0xD880A7FA and the app stays silent. Azahar accepts any 4 KiB file with
+  that name and plays the buffers to the end (status 3, done). *(measured 2026-12-27; an emulator, not a console)*
+- A CIA needs `dsp::DSP` in `resources/app.rsf`. *(not tried on a console)*

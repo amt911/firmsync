@@ -66,5 +66,7 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 12. **Performance of the check** (user, 2026-12-23: "es al comprobar, va mal, al moverme faltan animaciones también"). Done on
    `feat/perf-sound`: requests, hashes and large parses on one worker thread, connections kept between requests, text laid out once,
    full speed on a New 3DS, held D-pad repeats, a `perf` log line. Design `docs/superpowers/specs/2026-12-23-performance-sound-design.md`;
-   console steps `docs/TESTING.md` § Rendimiento: antes y después (not timed on a console yet). **Next: menu sounds**, own PR
-   (`docs/superpowers/plans/2026-12-23-menu-sounds.md`).
+   console steps `docs/TESTING.md` § Rendimiento: antes y después (not timed on a console yet). Merged (#36).
+13. **Menu sounds** (user, 2026-12-23: "que tuviera algo de sonido al moverse por los menus"). Done on `feat/menu-sounds`: move, accept,
+   back and error cues, a switch in the bottom bar, `[general] sound`. Same design, section 5; console steps `docs/TESTING.md`
+   § Sonidos del menú (how it sounds on a console: the user's to say).

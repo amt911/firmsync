@@ -73,7 +73,7 @@ bool fs_cue_new_error(fs_cue_gate *g, bool is_error, unsigned message_seq); /* t
 **Files:** Create `tools/gen-sounds.py`, `data/cue_{move,accept,back,error}.pcm`, `include/sound.h`, `src/sound.c`. Modify `tests/host.mk`,
 `resources/app.rsf` (`dsp::DSP`), `src/main.c` (`main`).
 
-**Interfaces — consumes:** `fs_cue`. **Produces:** `void fs_sound_init(bool on); void fs_sound_set(bool on); void fs_sound_play(fs_cue c); void
+**Interfaces — consumes:** `fs_cue`. **Produces:** `void fs_sound_set(bool on, fs_lang lang); (starts NDSP too) void fs_sound_play(fs_cue c); void
 fs_sound_exit(void);`
 
 - [ ] **Step 1: generator.** 16-bit mono, 22050 Hz, standard library only. Lengths: move 25 ms, accept 90 ms (two rising notes), back 90 ms (two
