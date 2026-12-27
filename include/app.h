@@ -26,6 +26,7 @@
 #include "core/ctrnand.h"
 #include "core/t3x.h"
 #include "core/udb_icons.h"
+#include "work.h"
 
 #define FS_CONFIG_PATH "sdmc:/3ds/firmsync/config.ini"
 #define FS_APPS_PATH "sdmc:/3ds/firmsync/apps.ini"
@@ -139,12 +140,14 @@ typedef struct {
     bool net_ready;
     /* Step hook of fs_app_check: called before each item with its 1-based number, the total and its name; false = cancel.
      * check_net / check_ctx go to the release queries (false aborts the request; the callback sets check_cancelled first).
-     * All NULL / false by default; read only while fs_app_check runs (check_active), so every other caller behaves as before. */
+     * All NULL / false by default; read only while fs_app_check or fs_app_check_app runs (check_active), so every other caller behaves as before. */
     fs_check_step_fn check_step;
     fs_net_progress check_net;
     void *check_ctx;
     bool check_cancelled;
-    bool check_active;  /* true only inside fs_app_check: the hook fields above are read only then */
+    bool check_active;  /* true only inside fs_app_check and fs_app_check_app: the hook fields above are read only then */
+    fs_work_fn busy_tick; /* keeps the screen alive while fs_app_work waits outside a check; NULL = nobody draws */
+    void *busy_ctx;
     unsigned message_seq; /* bumped by every say(): the UI shows a long error once per message, even when the text repeats */
     char message[FS_MSG_MAX];
     bool message_is_error;
@@ -371,6 +374,13 @@ bool fs_app_apps_remove(fs_app *app, int i);
 
 /* Asks the release source about app `i` only (the Universal-DB tree opened above is reused). True when it answered. */
 bool fs_app_check_app(fs_app *app, int i);
+
+/* Runs a long read or hash on the worker and keeps the screen alive: with check_net while a check is active (B is noted, the job
+ * still ends), else with busy_tick. Without either (start-up, the text console) it runs right here. `job` gets everything it
+ * needs in `arg` and must not touch `app`. */
+void fs_app_work(fs_app *app, fs_work_fn job, void *arg);
+/* SHA-256 of a buffer, through fs_app_work. */
+void fs_app_hash(fs_app *app, const void *data, size_t len, uint8_t out[FS_SHA256_SIZE]);
 
 /* Indices of the apps "Install everything missing" would install (checked, not installed, offered), in file order;
  * the return value is the count, even past outmax. */

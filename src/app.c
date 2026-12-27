@@ -157,6 +157,65 @@ static void load_state(fs_app *app)
 
 static void refresh_app_file(fs_app *app, int i);
 
+static void work_tick(void *ctx)
+{
+    fs_app *app = ctx;
+    if (app->check_active && app->check_net != NULL) {
+        (void)app->check_net(app->check_ctx, 0, 0); /* a cancel stays in check_cancelled */
+    } else if (app->busy_tick != NULL) {
+        app->busy_tick(app->busy_ctx);
+    }
+}
+
+void fs_app_work(fs_app *app, fs_work_fn job, void *arg)
+{
+    if ((app->check_active && app->check_net != NULL) || app->busy_tick != NULL) {
+        fs_work_run(job, arg, work_tick, app);
+    } else {
+        job(arg);
+    }
+}
+
+typedef struct {
+    const void *data;
+    size_t len;
+    uint8_t *out;
+} hash_job;
+
+static void run_hash(void *arg)
+{
+    const hash_job *j = arg;
+    fs_sha256(j->data, j->len, j->out);
+}
+
+void fs_app_hash(fs_app *app, const void *data, size_t len, uint8_t out[FS_SHA256_SIZE])
+{
+    fs_app_work(app, run_hash, &(hash_job){data, len, out});
+}
+
+typedef struct {
+    const char *path;
+    uint8_t sha256[FS_SHA256_SIZE];
+    bool ok;
+} file_hash_job;
+
+static void run_file_hash(void *arg)
+{
+    file_hash_job *j = arg;
+    j->ok = fs_file_sha256(j->path, j->sha256);
+}
+
+typedef struct {
+    const char *body;
+    fs_udb_t *udb;
+} udb_parse_job;
+
+static void run_udb_parse(void *arg)
+{
+    udb_parse_job *j = arg;
+    j->udb = fs_udb_parse(j->body);
+}
+
 void fs_app_init(fs_app *app)
 {
     memset(app, 0, sizeof(*app));
@@ -294,7 +353,9 @@ static bool fetch_udb(fs_app *app, const fs_source_t *src, const char *name, fs_
             fs_net_free(&resp);
         } else {
             /* parsed once, here; the raw text is not kept */
-            app->udb = fs_udb_parse((const char *)resp.body);
+            udb_parse_job job = {(const char *)resp.body, NULL};
+            fs_app_work(app, run_udb_parse, &job);
+            app->udb = job.udb;
             if (app->udb == NULL) {
                 snprintf(app->udb_error, sizeof(app->udb_error), "%s",
                          fs_source_result_message(FS_GH_BAD_JSON, FS_SRC_UDB, app->lang));
@@ -482,8 +543,6 @@ static void refresh_app_file(fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
-    uint8_t *data = NULL;
-    size_t len = 0;
     memset(rt->sha256, 0, sizeof(rt->sha256));
     rt->installed_tag[0] = '\0';
     if (e->format == FS_APP_FMT_ZIP) {
@@ -491,14 +550,18 @@ static void refresh_app_file(fs_app *app, int i)
         return;
     }
     rt->present = fs_file_exists(e->path);
-    if (rt->present && fs_read_file(e->path, FS_ASSET_MAX_SIZE, &data, &len)) {
-        fs_sha256(data, len, rt->sha256);
+    if (!rt->present) {
+        return;
+    }
+    file_hash_job job = {.path = e->path};
+    fs_app_work(app, run_file_hash, &job);
+    if (job.ok) {
+        memcpy(rt->sha256, job.sha256, sizeof(rt->sha256));
         const fs_app_record_t *rec = fs_state_find_app(&app->state, e->path);
         if (rec != NULL && fs_github_repo_equal(rec->repo, e->repo) && memcmp(rec->sha256, rt->sha256, FS_SHA256_SIZE) == 0) {
             snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", rec->tag);
         }
     }
-    free(data);
 }
 
 /* A zip app's files as state.json knows them: how many, whether every one still has the hash FirmSync recorded, and the
@@ -534,6 +597,8 @@ typedef struct {
     uint8_t *buf;
     size_t len;
     uint64_t total; /* Content-Length, as curl reports it: the file length when the source gives no size */
+    fs_net_progress next; /* the check's own callback, so the screen lives and B works here too; NULL = none */
+    void *next_ctx;
 } cia_head_sink;
 
 static bool cia_head_chunk(void *ctx, const uint8_t *data, size_t n)
@@ -547,12 +612,11 @@ static bool cia_head_chunk(void *ctx, const uint8_t *data, size_t n)
 
 static bool cia_head_progress(void *ctx, uint64_t done, uint64_t total)
 {
-    (void)done;
     cia_head_sink *s = ctx;
     if (total > s->total) {
         s->total = total;
     }
-    return true;
+    return s->next == NULL || s->next(s->next_ctx, done, total);
 }
 
 /* What the head of `lc`'s .cia says: from state.json when this release was read before, else fetched (64 KiB at most, never
@@ -567,7 +631,11 @@ static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_re
         h.title_version = c->title_version;
         return h;
     }
-    cia_head_sink s = {malloc(CIA_HEAD_FETCH_MAX), 0, 0};
+    cia_head_sink s = {.buf = malloc(CIA_HEAD_FETCH_MAX)};
+    if (app->check_active) {
+        s.next = app->check_net;
+        s.next_ctx = app->check_ctx;
+    }
     if (s.buf == NULL) {
         fs_log(FS_TR(app->lang, "%s: no memory to read the .cia header", "%s: sin memoria para leer la cabecera del .cia"), e->name);
         return h;
@@ -577,7 +645,9 @@ static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_re
     bool done = fs_net_download(lc->asset_url, fs_asset_size_cap(lc->asset_name), cia_head_progress, &s, cia_head_chunk, &s, &got, app->lang, err,
                                 sizeof(err));
     uint64_t file_len = fs_cia_head_file_len(lc->has_size, lc->asset_size, s.total, done, s.len);
-    if (!done && s.len < CIA_HEAD_FETCH_MAX) {
+    if (!done && app->check_active && app->check_cancelled) {
+        /* B: not an error, nothing to log */
+    } else if (!done && s.len < CIA_HEAD_FETCH_MAX) {
         fs_log(FS_TR(app->lang, "%s: could not read the .cia header: %s", "%s: no se pudo leer la cabecera del .cia: %s"), e->name, err);
     } else if (file_len == 0) {
         fs_log(FS_TR(app->lang, "%s: the size of the .cia of %s is not known, so its header cannot be checked", "%s: no se sabe el tamaño del .cia de %s, así que su cabecera no se puede comprobar"),
@@ -704,6 +774,10 @@ static fetch_result check_app(fs_app *app, int i)
         fs_cia_head head = {false, 0, 0};
         if (fs_cia_head_wanted(rec, &am)) {
             head = cia_head_of(app, e, &lc);
+            if (app->check_active && app->check_cancelled) { /* B: not checked, as when the release query is cancelled */
+                snprintf(rt->error, sizeof(rt->error), "%s", FS_TR(app->lang, "Cancelled.", "Cancelado."));
+                return FETCH_FAIL;
+            }
             uint64_t hid = fs_cia_status_title(rec, &lc, &head);
             if (hid != id && hid != 0) { /* no record: the head's ID is the one to ask AM about */
                 id = hid;
@@ -961,7 +1035,7 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return fail(app, c, FS_TR(app->lang, "the downloaded size does not match GitHub's.", "el tamaño descargado no coincide con el de GitHub."));
     }
     uint8_t digest[FS_SHA256_SIZE];
-    fs_sha256(resp.body, resp.len, digest);
+    fs_app_hash(app, resp.body, resp.len, digest);
     if (c->latest.has_digest && memcmp(digest, c->latest.asset_sha256, FS_SHA256_SIZE) != 0) {
         fs_net_free(&resp);
         return fail(app, c, FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub."));
@@ -1636,7 +1710,7 @@ static part_result install_3dsx(fs_app *app, int i, fs_net_progress progress, vo
         return PART_FAILED;
     }
     uint8_t digest[FS_SHA256_SIZE];
-    fs_sha256(resp.body, resp.len, digest);
+    fs_app_hash(app, resp.body, resp.len, digest);
     if (rt->latest.has_digest && memcmp(digest, rt->latest.asset_sha256, FS_SHA256_SIZE) != 0) {
         fs_net_free(&resp);
         app_fail(app, e, FS_TR(app->lang, "the downloaded SHA-256 does not match GitHub's.", "el SHA-256 descargado no coincide con el de GitHub."));
@@ -2180,7 +2254,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
     }
     const char *why = NULL;
     uint8_t digest[FS_SHA256_SIZE];
-    fs_sha256(job->resp.body, job->resp.len, digest);
+    fs_app_hash(app, job->resp.body, job->resp.len, digest);
     if (job->resp.status != 200) {
         snprintf(err, sizeof(err), FS_TR(app->lang, "the download answered HTTP %ld.", "la descarga respondió HTTP %ld."), job->resp.status);
         why = err;
@@ -3158,7 +3232,11 @@ bool fs_app_check_app(fs_app *app, int i)
     if (i < 0 || (size_t)i >= app->cfg.napps || !app->cfg_ok || !app->net_ready) {
         return false;
     }
-    return check_app(app, i) == FETCH_OK;
+    app->check_cancelled = false;
+    app->check_active = true; /* the caller's check_net keeps the screen alive */
+    bool ok = check_app(app, i) == FETCH_OK;
+    app->check_active = false;
+    return ok;
 }
 
 size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)

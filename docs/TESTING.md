@@ -575,5 +575,22 @@ No escribe nada por sí mismo; usa una comprobación (A) o una instalación norm
    terminar la app instalada es la que se eligió al empezar, aunque hayas movido la selección.
 3. **Lo que no hace nada mientras trabaja:** A, X, Y, L, START, SELECT (registro), R y el chip EN/ES. PASS: nada empieza ni se
    cierra; al terminar, nada de lo pulsado se ejecuta solo.
-4. **Pausas.** Al conectar con un servidor o al cerrar la instalación de un CIA la pantalla puede quedarse quieta 1–2 s; anota si
-   es más.
+4. **Pausas.** Al conectar con un servidor la pantalla ya no debe pararse (ver la sección siguiente). Al cerrar la instalación de un
+   CIA o al escribir archivos puede quedarse quieta 1–2 s; anota si es más.
+
+## Rendimiento: antes y después
+
+No escribe en la NAND. Hacen falta dos `.3dsx`: el código de antes más la línea `perf` (commit `fb87dcf`, «antes») y el nuevo («después»), y el
+mismo `apps.ini` para las dos. Todavía no se ha medido en ninguna consola: el número bueno es el tuyo.
+
+1. **La medida.** Con cada `.3dsx`: abre la app, espera a que acabe el arranque, pulsa **A** y espera al final. En
+   `sdmc:/3ds/firmsync/log.txt` busca la última línea `perf check:`. PASS: en «después» hay menos conexiones que peticiones y los
+   milisegundos totales y la pausa más larga (`longest gap`) bajan. Pulsa A otra vez: las conexiones nuevas deben ser 0 o casi.
+   Manda las líneas de las dos versiones y di si es una Old o una New 3DS.
+2. **Moverse mientras comprueba.** Tras pulsar A, izquierda/derecha varias veces. PASS: la página se desliza, sin saltar de golpe,
+   también mientras conecta; el indicador circular no se para.
+3. **B justo después de A.** PASS: sale «Cancelando…» y termina en pocos segundos, sin cerrarse ni bloquearse.
+4. **HOME durante una comprobación**, y volver. PASS: sigue o acaba con un error claro. Repite cerrando la app desde HOME: se cierra.
+5. **Dormir.** Comprueba, cierra la tapa un minuto, ábrela y vuelve a comprobar. PASS: la segunda comprobación funciona.
+6. **Mantener abajo en Apps**, quieto y mientras comprueba. PASS: la selección avanza sola, fila a fila, sin tirones.
+7. **New 3DS con el CIA.** Instala `FirmSync.cia` y repite el paso 1: usa la velocidad completa de la consola.

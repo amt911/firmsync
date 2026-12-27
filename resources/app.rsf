@@ -55,8 +55,8 @@ AccessControlInfo:
   RunnableOnSleep               : false
   SpecialMemoryArrange          : true
   SystemModeExt                 : Legacy
-  CpuSpeed                      : 268MHz
-  EnableL2Cache                 : false
+  CpuSpeed                      : 804MHz # New 3DS only: an Old 3DS ignores both (tools/check-cia-version.py checks them)
+  EnableL2Cache                 : true
   CanAccessCore2                : false
   IORegisterMapping:
    - 1ff00000-1ff7ffff
@@ -183,6 +183,7 @@ AccessControlInfo:
    - hid:USER
    - ndm:u
    - ptm:u
+   - ptm:sysm # osSetSpeedupEnable (src/main.c)
    - soc:U
 
 SystemControlInfo:

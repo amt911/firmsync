@@ -13,6 +13,7 @@
 #include "core/check_progress.h"
 #include "core/ctrnand_text.h"
 #include "core/msgfmt.h"
+#include "core/perf.h"
 #include "core/text.h"
 #include "core/udb_search.h"
 #include "core/ui_layout.h"
@@ -21,6 +22,7 @@
 #include "log.h"
 #include "ui/ui.h"
 #include "version.h"
+#include "work.h"
 
 typedef struct {
     PrintConsole top, bottom;
@@ -241,6 +243,7 @@ typedef struct {
     char hint[24];  /* "B: cancel" */
     u64 check_ms;   /* last redraw from the net callback */
     u64 nav_ms;     /* last page or selection move made while busy (redraws faster for a moment) */
+    fs_perf perf;   /* the check that is running: its time and longest pause go to the log */
     bool ptmu; /* ptmuInit worked */
     int battery;
     bool charging;
@@ -398,6 +401,24 @@ static void present(session *s)
 {
     build_model(s);
     fs_ui_draw(s->ui, &s->model);
+    fs_perf_frame(&s->perf, osGetTime());
+}
+
+static void perf_begin(session *s, const char *step)
+{
+    fs_net_stats old;
+    fs_net_stats_take(&old); /* requests made before this one are not its own */
+    fs_perf_begin(&s->perf, osGetTime(), step);
+}
+
+/* One line for log.txt: how long `what` took and its longest pause between two frames. */
+static void perf_end(session *s, const char *what)
+{
+    fs_net_stats st;
+    char line[200];
+    fs_net_stats_take(&st);
+    fs_perf_line(&s->perf, osGetTime(), what, st.requests, st.connections, st.connect_ms, line, sizeof(line));
+    fs_log("%s", line);
 }
 
 /* A blocking operation is about to start: show it once, because nothing redraws during it. */
@@ -439,7 +460,7 @@ static void mb_text(fs_lang lang, uint64_t bytes, char *out, size_t n)
 static u32 busy_nav(session *s)
 {
     hidScanInput();
-    u32 down = hidKeysDown();
+    u32 down = fs_ui_nav_keys(hidKeysDown(), hidKeysDownRepeat());
     touchPosition tp = {0, 0};
     bool touched = (down & KEY_TOUCH) != 0;
     if (touched)
@@ -464,12 +485,12 @@ static u32 busy_nav(session *s)
     return down;
 }
 
-/* Bounded redraw rate while busy: 100 ms, or 33 ms for 300 ms after a move so the slide and glide animate. */
+/* Redraw rate while busy: every frame for 300 ms after a move, so the slide and glide animate; otherwise every 33 ms, which
+ * leaves the processor to the worker on an Old 3DS. */
 static bool busy_redraw_due(const session *s, u64 last_ms)
 {
     u64 now = osGetTime();
-    u64 every = now - s->nav_ms < 300 ? 33 : 100;
-    return now - last_ms >= every;
+    return now - s->nav_ms < 300 || now - last_ms >= 33;
 }
 
 static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
@@ -495,14 +516,25 @@ static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
     return aptMainLoop();
 }
 
-/* B or HOME during a check: read the keys now (the main loop is not running). */
+/* B or closing during a check: read the keys now (the main loop is not running). True from then on. */
 static bool check_wants_cancel(session *s)
 {
-    if (busy_nav(s) & KEY_B || !aptMainLoop()) {
+    bool cancel = (busy_nav(s) & KEY_B) != 0;
+    if ((!aptMainLoop() || cancel) && !s->app->check_cancelled) {
         s->app->check_cancelled = true;
-        return true;
+        snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Cancelling…", "Cancelando…"));
+        s->hint[0] = '\0';
     }
-    return false;
+    return s->app->check_cancelled;
+}
+
+/* A redraw while a request waits; nothing once the system has asked the app to close. */
+static void present_waiting(session *s)
+{
+    if (!aptShouldClose() && busy_redraw_due(s, s->check_ms)) {
+        s->check_ms = osGetTime();
+        present(s);
+    }
 }
 
 static void show_check_hint(session *s)
@@ -516,6 +548,7 @@ static bool on_check_step(void *ctx, int done, int total, const char *name)
     session *s = ctx;
     if (check_wants_cancel(s))
         return false;
+    fs_perf_step(&s->perf, name);
     fs_check_step_label(s->app->lang, name, done, total, s->label, sizeof(s->label));
     s->permille = fs_check_permille(done - 1, total);
     show_check_hint(s);
@@ -523,25 +556,43 @@ static bool on_check_step(void *ctx, int done, int total, const char *name)
     return true;
 }
 
+/* While a long read or hash runs on the worker outside a check. Nothing to do when no operation is shown as running. */
+static void on_busy_tick(void *ctx)
+{
+    session *s = ctx;
+    if (s->busy) {
+        (void)busy_nav(s);
+        (void)aptMainLoop();
+        present_waiting(s);
+    }
+}
+
 static bool on_check_net(void *ctx, uint64_t done, uint64_t total)
 {
     (void)done;
     (void)total;
     session *s = ctx;
-    if (check_wants_cancel(s))
-        return false;
-    u64 now = osGetTime();
-    if (busy_redraw_due(s, s->check_ms)) { /* bounded redraw rate; keeps the spinner turning */
-        s->check_ms = now;
-        present(s);
-    }
-    return true;
+    bool cancel = check_wants_cancel(s);
+    present_waiting(s); /* also after a cancel, until the request has ended */
+    return !cancel;
+}
+
+/* The check of an app that has just been added: the screen stays alive, but B does not cancel it. */
+static bool on_added_net(void *ctx, uint64_t done, uint64_t total)
+{
+    (void)done;
+    (void)total;
+    session *s = ctx;
+    (void)busy_nav(s);
+    present_waiting(s);
+    return aptMainLoop();
 }
 
 static void ui_keep_questions(session *s, int only);
 
 static void ui_check(session *s)
 {
+    perf_begin(s, "start");
     begin_busy(s, FS_TR(s->app->lang, "Checking…", "Comprobando…"), -1);
     s->app->check_step = on_check_step;
     s->app->check_net = on_check_net;
@@ -551,8 +602,13 @@ static void ui_check(session *s)
     s->app->check_step = NULL;
     s->app->check_net = NULL;
     s->app->check_ctx = NULL;
+    s->hint[0] = '\0'; /* what follows is short and local: B no longer cancels anything */
+    snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Reading the SD and CTRNAND…", "Leyendo la SD y la CTRNAND…"));
+    fs_perf_step(&s->perf, "CTRNAND");
     fs_app_cn_check(s->app); /* read-only look at CTRNAND for the card lines */
+    fs_perf_step(&s->perf, "kept settings");
     fs_app_keep_sync(s->app, -1); /* kept settings: the SD only, so it runs even when the network part failed */
+    perf_end(s, "check");
     end_busy(s);
     ui_keep_questions(s, -1);
 }
@@ -1121,8 +1177,14 @@ static bool ui_udb_entry(session *s, const fs_udb_t *db, const fs_udb_hit *h)
     }
     s->selected = idx;
     s->scroll = fs_ui_apps_scroll(idx, s->scroll, (int)app->cfg.napps); /* the new row is in view */
+    s->spinner = true;
     begin_busy(s, FS_TR(app->lang, "Checking…", "Comprobando…"), -1);
+    app->check_net = on_added_net;
+    app->check_ctx = s;
+    s->check_ms = 0;
     bool ok = fs_app_check_app(app, idx);
+    app->check_net = NULL;
+    app->check_ctx = NULL;
     end_busy(s);
     fs_app_udb_close(app); /* the multi-MB tree is not needed any more: free it before the install's own buffers */
     if (!ok || !fs_app_install_offered(app, idx)) {
@@ -1347,12 +1409,14 @@ static void ui_self_launch(session *s)
         return;
     }
     snprintf(s->label, sizeof(s->label), "%s", FS_TR(app->lang, "Checking FirmSync…", "Comprobando FirmSync…"));
+    perf_begin(s, "FirmSync");
     begin_busy(s, s->label, -1);
     show_check_hint(s);
     app->check_net = on_check_net;
     app->check_ctx = s;
     s->check_ms = 0;
     fs_app_self_check_at_launch(app);
+    perf_end(s, "launch check");
     app->check_net = NULL;
     app->check_ctx = NULL;
     end_busy(s);
@@ -1421,10 +1485,15 @@ static void run_ui(fs_ui *ui, fs_app *app)
                (unsigned long)rc);
     }
     sys_refresh(&s);
-    fs_app_cn_check(app); /* read-only: the cards say how CTRNAND compares with the SD from the start */
 #ifdef FIRMSYNC_START_PAGE /* screenshots: open on that page (make CFLAGS_EXTRA="-DFIRMSYNC_START_PAGE=1") */
     s.page = FIRMSYNC_START_PAGE;
 #endif
+    app->busy_tick = on_busy_tick;
+    app->busy_ctx = &s;
+    s.spinner = true;
+    begin_busy(&s, FS_TR(app->lang, "Reading the SD and CTRNAND…", "Leyendo la SD y la CTRNAND…"), -1);
+    fs_app_cn_check(app); /* read-only: the cards say how CTRNAND compares with the SD from the start */
+    end_busy(&s);
     present(&s);
     show_long_error(&s); /* a config.ini or apps.ini error from start-up */
     ui_self_launch(&s);
@@ -1453,7 +1522,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
     while (!exiting && aptMainLoop()) {
         hidScanInput();
         touchPosition tp = {0, 0};
-        u32 down = hidKeysDown();
+        u32 down = fs_ui_nav_keys(hidKeysDown(), hidKeysDownRepeat());
         bool touched = (down & KEY_TOUCH) != 0;
         if (touched) {
             hidTouchRead(&tp);
@@ -1539,6 +1608,8 @@ static void run_ui(fs_ui *ui, fs_app *app)
         show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
     }
+    app->busy_tick = NULL; /* its session ends with this function */
+    app->busy_ctx = NULL;
     if (s.ptmu) {
         ptmuExit();
     }
@@ -1546,6 +1617,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
 
 int main(int argc, char **argv)
 {
+    osSetSpeedupEnable(true); /* New 3DS: 804 MHz and the L2 cache, also for the .3dsx; nothing on an Old 3DS */
     const char *why = "";
     fs_ui *ui = fs_ui_init(&why); /* starts gfx itself */
     Result rc = romfsInit();
@@ -1596,6 +1668,7 @@ int main(int argc, char **argv)
         run_console(&app);
     }
 
+    fs_work_exit(); /* before the network it uses goes away */
     fs_app_exit(&app);
     romfsExit();
     return 0;

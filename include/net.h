@@ -15,8 +15,16 @@ typedef struct {
     char *headers; /* raw header block of the last response, malloc'd */
 } fs_net_response;
 
-/* Called during a transfer; return false to cancel it. */
+/* The request runs on the worker (src/work.c); this is called on the main thread about once per frame, from the first moment
+ * (name lookup and TLS included), and once more at the end with the final numbers. Returning false cancels: that sticks, and the
+ * calls go on until curl has let go. */
 typedef bool (*fs_net_progress)(void *ctx, uint64_t done, uint64_t total);
+
+/* Requests made since the last call, how many opened a connection, and the time those took to connect (name lookup, TCP and TLS). */
+typedef struct {
+    uint32_t requests, connections, connect_ms;
+} fs_net_stats;
+void fs_net_stats_take(fs_net_stats *out); /* returns the totals and zeroes them */
 
 bool fs_net_init(fs_lang lang, char *err, size_t errlen);
 void fs_net_exit(void);
@@ -30,7 +38,8 @@ bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, 
                 fs_net_response *resp, fs_lang lang, char *err, size_t errlen);
 void fs_net_free(fs_net_response *resp);
 
-/* Receives a download piece by piece; return false to stop it (the transfer then fails). */
+/* Receives a download piece by piece; return false to stop it (the transfer then fails). Called on the worker: it may touch only
+ * what its own ctx holds. */
 typedef bool (*fs_net_chunk)(void *ctx, const uint8_t *data, size_t n);
 
 /* GET over https only, the body passed to `chunk` as it arrives (never more than a few KiB in memory here), at

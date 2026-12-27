@@ -1,5 +1,6 @@
 #include "log.h"
 
+#include <3ds.h>
 #include <stdbool.h>
 
 #include "core/logrot.h"
@@ -11,10 +12,14 @@
 #include <string.h>
 #include <time.h>
 
+static LightLock log_lock = 1; /* 1 = free (LightLock_Init's value): the worker (src/work.c) writes lines too */
+
 void fs_log(const char *fmt, ...)
 {
+    LightLock_Lock(&log_lock);
     FILE *f = fopen(FS_LOG_PATH, "a");
     if (f == NULL) {
+        LightLock_Unlock(&log_lock);
         return;
     }
     time_t now = time(NULL);
@@ -30,6 +35,7 @@ void fs_log(const char *fmt, ...)
     va_end(ap);
     fputc('\n', f);
     fclose(f);
+    LightLock_Unlock(&log_lock);
 }
 
 #define LOG_LINE_MAX 1024

@@ -186,6 +186,18 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 
 - While an operation runs, `busy_nav` (`src/main.c`) is the only input path: `on_ui_progress`, `on_check_step` (through
   `check_wants_cancel`) and `on_check_net` scan once per call and apply `fs_ui_pick_busy` (pages, Apps selection). Redraws:
-  100 ms, 33 ms for 300 ms after a move. Writes without a progress callback (Luma/GM9 files, keep sync) still freeze the screen.
+  every 33 ms, every frame for 300 ms after a move (since 2026-12-23). Writes without a progress callback (Luma/GM9 files, keep sync) still freeze the screen.
 - `fs_app_self_check` runs only from `fs_app_self_check_at_launch` (`ui_self_launch`, after `show_long_error`); `fs_app_check`
   passes `self_counted = false` to `fs_check_total` and its summary no longer mentions FirmSync.
+
+## The worker thread and the check's speed (2026-12-23)
+
+- `fs_work_run` (`src/work.c`) runs one job on one worker (64 KiB stack, priority just below the main thread, same core) and calls a tick on
+  the main thread about 60 times a second. Without a thread, or from the worker itself, the job runs in place. Jobs: `curl_easy_perform`,
+  the hashes of large files, the Universal-DB parse, the CTRNAND reads. **Writes never run there**: `fs_safe_write` and the other
+  functions that change something refuse when `fs_work_on_worker()`. *(seen in Azahar: refused, no file; with the guard removed it writes)*
+- `fs_net_progress` runs on the main thread, `fs_net_chunk` on the worker: a chunk callback touches only its own context.
+- One `CURL *` for the whole app, reset after each request; an idle connection older than 20 s is not reused. Azahar, real network, five
+  apps: first check 10 requests over 5 connections, the next checks 0 new connections. *(measured 2026-12-27; an emulator on a PC, not a console)*
+- SD reads were not the problem: hashing takes 33 `FSFILE_Read` calls per MiB (largest 64512 bytes). *(measured in Azahar)*
+- `src/core/textcache.c` keeps up to 160 laid-out strings; when it is full the UI clears it and its text buffer at the next frame's start.

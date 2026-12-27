@@ -144,6 +144,11 @@ fs_ui_action fs_ui_pick_busy(uint32_t keys_down, bool touched, int touch_x, int 
     return FS_UI_ACT_NONE;
 }
 
+uint32_t fs_ui_nav_keys(uint32_t down, uint32_t repeat)
+{
+    return down | (repeat & (FS_UI_KEY_DUP | FS_UI_KEY_DDOWN));
+}
+
 fs_ui_action fs_ui_pick_action(const bool enabled[FS_UI_ACT_COUNT], bool busy, uint32_t keys_down,
                                bool touched, int touch_x, int touch_y)
 {

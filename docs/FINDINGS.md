@@ -445,3 +445,13 @@ first and creates the database only when AM says it is not available; never with
 - Fix: `tools/makerom-title-version.patch` renames the macros, applied by `tools/setup-cia-tools.sh`. A stale `tools/bin/makerom`
   is rebuilt, because the patch's SHA-256 is kept next to it. `make cia` runs `tools/check-cia-version.py` and deletes a CIA
   whose TMD or ticket version is not `(major << 10) | (minor << 4) | micro`. v0.5.2 is 82, above any earlier CIA (at most 15).
+
+## `LightEvent_WaitTimeout` reports "timed out" for signaled waits in Azahar (feat/perf-sound, 2026-12-23)
+
+- 1000 short jobs gave 1000 extra ticks when the wait's result decided whether the job had ended. A flag set by the worker decides now
+  (`w.ended`); the event only wakes the main thread. Right on a console too, where a signal can be left over from the last job.
+
+## Several `xvfb-run -a` started at once pick the same display (2026-12-23)
+
+- The clicks then land in another run's window and scenarios time out. Give each run its own number: `FS_AZ_INNER=1 xvfb-run -n N …
+  tools/azahar/run.sh …`. Too many emulators at once also make a scenario time out: run 3 or 4.
