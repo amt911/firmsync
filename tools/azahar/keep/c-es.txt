@@ -5,6 +5,6 @@ pause 3
 shot keep-c-dialog-es
 pause 2
 click 543 691
-until asked, the user chose the saved settings @60
+until se preguntó, el usuario eligió los ajustes guardados @60
 pause 3
 shot keep-c-after-es

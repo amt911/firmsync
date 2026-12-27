@@ -73,7 +73,7 @@ for n in $NAMES; do
      grep -q "keep Demo: applied $REL" "$OUT/out-b/log.txt" && echo "  ok   log: applied" || { echo "  FAIL log: applied"; ok=0; };;
   c-*) chk "$(H "$S")" "$(H "$OUT/before-$n-extras")" "SD copy equals the saved copy"
      chk "$(H "$E")" "$(H "$OUT/before-$n-extras")" "saved copy untouched"
-     grep -q "the user chose the saved settings" "$OUT/out-$n/log.txt" && echo "  ok   log: chose the saved settings" || { echo "  FAIL log: choice"; ok=0; };;
+     grep -qE "the user chose the saved settings|el usuario eligió los ajustes guardados" "$OUT/out-$n/log.txt" && echo "  ok   log: chose the saved settings" || { echo "  FAIL log: choice"; ok=0; };;
   esac
   grep -q "keep Demo" "$OUT/out-$n/log.txt" || { echo "  FAIL no keep line in the log"; ok=0; }
   if [ "$ok" = 1 ]; then echo "$n PASS"; else echo "$n FAIL"; fail=1; fi
