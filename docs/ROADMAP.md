@@ -63,3 +63,8 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    `docs/superpowers/specs/2026-12-11-busy-nav-self-launch-design.md`: the progress callbacks move the page and the Apps
    selection (`fs_ui_pick_busy`, no threads); FirmSync's release is asked once at start-up and offered at once, no longer by A.
    Console steps: `docs/TESTING.md` § Moverse mientras trabaja and § Autoactualización.
+12. **Performance of the check** (user, 2026-12-23: "es al comprobar, va mal, al moverme faltan animaciones también"). Done on
+   `feat/perf-sound`: requests, hashes and large parses on one worker thread, connections kept between requests, text laid out once,
+   full speed on a New 3DS, held D-pad repeats, a `perf` log line. Design `docs/superpowers/specs/2026-12-23-performance-sound-design.md`;
+   console steps `docs/TESTING.md` § Rendimiento: antes y después (not timed on a console yet). **Next: menu sounds**, own PR
+   (`docs/superpowers/plans/2026-12-23-menu-sounds.md`).

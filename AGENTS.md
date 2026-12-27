@@ -242,7 +242,7 @@ firmsync/
 │   │                       #   ui_view (app data -> screen model: pills, fields, actions, footer, Apps page, install confirmation),
 │   │                       #   apps (installed-version status of extra apps; apps.ini lives in config), source (GitHub/Codeberg/GitLab/Universal-DB forms and URL rules),
 │   │                       #   ui_font (bundled-font sizes, fit, "…" cut)
-│   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, github, archive, fsutil (safe write), luma, gm9, log
+│   └── *.c                 # 3DS side: main/menu, ui (citro2d), net, work, github, archive, fsutil (safe write), luma, gm9, log
 ├── gfx/                    # *.t3s textures converted by tex3ds (ui.t3s -> the UI sprite atlas)
 ├── tests/                  # host tests for src/core/ (synthetic FIRMs built in the test)
 ├── tools/                  # dkp.sh + dkp-setup.sh (container build), setup-cia-tools.sh, mutation.sh,
@@ -400,11 +400,11 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     covers 6 and 7; only 6 writes Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
     todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on 5–8 ("2 a la vez").
-  - **Crisp text** (user, 2026-12-10: "El texto se ve algo borroso"; took the agent's recommendation): Noto Sans
-    bitmap fonts at exact px, system font only as fallback (`docs/superpowers/specs/2026-12-10-crisp-text-design.md`).
-  - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels, no threads.
+  - **Crisp text** (2026-12-10): `docs/superpowers/specs/2026-12-10-crisp-text-design.md`.
+  - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels ("no threads" ended 2026-12-23).
   - 2026-12-11: kept settings (`keep`, both ways, asks per app), UI polish, busy navigation, self-check:
     docs/superpowers/specs/2026-12-11-{keep-settings,ui-polish,busy-nav-self-launch}-design.md
+  - 2026-12-23: one worker thread (`src/work.c`) for waits and hashes, never for writes.
 
 ## Git & GitHub
 
