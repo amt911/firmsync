@@ -41,6 +41,7 @@ typedef struct {
     bool include_prereleases;
     int min_battery_percent;
     bool dry_run;
+    bool sound; /* [general] sound: the menu sounds */
     bool universal_db_browser; /* [apps] universal_db_browser: the Apps page offers the Universal-DB search (Y) */
     struct {
         bool enabled;
@@ -117,6 +118,9 @@ size_t fs_config_set_language(const char *text, size_t len, fs_lang lang, char *
  * blank line; a newline is added first when the text does not end with one). Every other byte is kept. Return
  * value as fs_config_set_language. */
 size_t fs_config_set_browser(const char *text, size_t len, bool on, char *out, size_t n);
+
+/* The same for [general] sound = true|false, except that a missing [general] is added at the top (as fs_config_set_language). */
+size_t fs_config_set_sound(const char *text, size_t len, bool on, char *out, size_t n);
 
 /* Writes the default config.ini (English comments) into `buf` when it fits, always
  * NUL-terminated if n > 0. Returns the length the full text needs (without the NUL). */

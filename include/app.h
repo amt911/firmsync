@@ -346,6 +346,7 @@ void fs_app_set_language(fs_app *app, fs_lang lang);
  * An explicit user action: written even under dry_run. False, with app->message set, when it could not be saved
  * (the switch is then left as it was). */
 bool fs_app_set_browser(fs_app *app, bool on);
+bool fs_app_set_sound(fs_app *app, bool on); /* the same for the menu sounds (config.ini [general] sound) */
 
 /* Downloads Universal-DB's data file once and keeps the parsed tree (NULL when it fails: app->message says why).
  * fs_app_udb_close frees it; call it when the browser is left. */

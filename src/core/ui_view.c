@@ -693,6 +693,7 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
 
     fill_self(m, v);
     m->browser_on = v->browser_on;
+    m->sound_on = v->sound_on;
     m->nmissing = v->nmissing < 0 ? 0 : v->nmissing;
     if (m->page == 1 && !v->busy) {
         m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = v->browser_on && v->can_check; /* Y: Search */

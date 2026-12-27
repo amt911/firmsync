@@ -94,6 +94,7 @@ typedef struct {
     int app_scroll;
     const char *apps_error;      /* why apps.ini was not loaded, NULL = fine or absent */
     bool browser_on;             /* [apps] universal_db_browser */
+    bool sound_on;               /* [general] sound */
     int nmissing;                /* apps "Install everything missing" would install */
     fs_uv_self self;             /* FirmSync's own release */
     const char *self_tag;        /* "v0.2.0" for AVAILABLE, DEV, PUBLISHING and REFUSED */

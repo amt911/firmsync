@@ -57,6 +57,17 @@ Descarga de la [página de releases](../../releases) uno de estos archivos (ambo
 
 Todos los botones también se tocan con el lápiz.
 
+## Sonidos del menú
+
+Suenan al moverte, aceptar, volver atrás y cuando algo termina en error. Se apagan y encienden con el botón de la nota (♪) de la barra
+de abajo: verde, encendidos; gris, apagados. La elección se guarda en `config.ini` (`sound`).
+
+La consola solo puede reproducirlos si existe `sdmc:/3ds/dspfirm.cdc`, que muchas apps homebrew también usan. Si no lo tienes, créalo
+una vez: abre el menú de Rosalina (L + abajo + SELECT), entra en *Miscellaneous options* y elige *Dump DSP firmware*. Sin ese archivo
+FirmSync funciona igual, en silencio, y lo dice en `log.txt`.
+
+Una versión de FirmSync anterior a los sonidos no reconoce la clave `sound` y rechaza el `config.ini`: si vuelves a una, borra esa línea.
+
 ## `config.ini`
 
 Está en `sdmc:/3ds/firmsync/config.ini`. Lo que falte toma el valor por defecto. Una línea mal escrita no se ignora: la app dice
@@ -69,6 +80,7 @@ language = en                 ; en | es
 include_prereleases = false   ; true: acepta versiones preliminares de GitHub
 min_battery_percent = 20      ; 0-100: por debajo, no escribe en la NAND (salvo que cargues)
 dry_run = false               ; true: ensayo, ver más abajo
+sound = true                  ; sonidos del menú (necesitan sdmc:/3ds/dspfirm.cdc)
 
 [luma]
 enabled = true

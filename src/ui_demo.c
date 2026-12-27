@@ -49,6 +49,7 @@ static void fill_demo_model(fs_ui_model *m, int lang)
 {
     memset(m, 0, sizeof(*m));
     m->lang = lang;
+    m->sound_on = lang == 0; /* both looks of the chip */
     /* Like fs_ui_build_model: a git-describe version can outgrow the field, so cut it instead of truncating in snprintf. */
     char ver[64];
     snprintf(ver, sizeof(ver), "v%s", FIRMSYNC_VERSION);

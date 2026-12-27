@@ -177,6 +177,7 @@ AccessControlInfo:
    - APT:U
    - ac:u
    - cfg:u
+   - dsp::DSP # the menu sounds (src/sound.c)
    - fs:USER
    - gsp::Gpu
    - gsp::Lcd

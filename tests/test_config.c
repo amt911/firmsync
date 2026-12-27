@@ -453,6 +453,45 @@ static void test_browser_switch(void)
     CHECK_EQ_STR(tiny, "[apps]\n");
 }
 
+static void check_sound(const char *in, bool on, const char *expected)
+{
+    char out[512];
+    size_t need = fs_config_set_sound(in, strlen(in), on, out, sizeof(out));
+    CHECK_EQ_INT((int)need, (int)strlen(expected));
+    CHECK_EQ_STR(out, expected);
+}
+
+static void test_sound_switch(void)
+{
+    fs_config_t cfg;
+    fs_config_error_t err;
+    CHECK(parse("", &cfg, &err));
+    CHECK(cfg.sound); /* on by default */
+    CHECK(parse("[general]\nsound = false\n", &cfg, &err));
+    CHECK(!cfg.sound);
+    CHECK(parse("[general]\nsound = true\n", &cfg, &err));
+    CHECK(cfg.sound);
+    expect_error("[general]\nsound = maybe\n", 2, "sound");
+    expect_error("[general]\nsound = true\nsound = false\n", 3, "twice");
+    expect_error("[apps]\nsound = true\n", 2, "unknown key");
+
+    /* an existing line: only the value changes */
+    check_sound("[general]\n  sound=true  ; mine\ndry_run = true\n", false, "[general]\n  sound=false  ; mine\ndry_run = true\n");
+    /* a missing key goes right after [general], a missing section at the top */
+    check_sound("# x\n[general]\nlanguage = es\n", false, "# x\n[general]\nsound = false\nlanguage = es\n");
+    check_sound("[luma]\nenabled = true\n", true, "[general]\nsound = true\n\n[luma]\nenabled = true\n");
+
+    char buf[2048], out[2100];
+    size_t n = fs_config_default_text(buf, sizeof(buf));
+    CHECK(n < sizeof(buf));
+    CHECK(strstr(buf, "\nsound = true") != NULL);
+    CHECK(parse(buf, &cfg, &err));
+    CHECK(cfg.sound);
+    CHECK(fs_config_set_sound(buf, n, false, out, sizeof(out)) < sizeof(out));
+    CHECK(parse(out, &cfg, &err));
+    CHECK(!cfg.sound);
+}
+
 static void test_app_destination_recheck(void)
 {
     static fs_config_t cfg;
@@ -977,6 +1016,7 @@ int main(void)
     test_peek_language();
     test_set_language();
     test_browser_switch();
+    test_sound_switch();
     test_failure_leaves_nothing_enabled();
     test_apps();
     test_app_sources();

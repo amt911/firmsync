@@ -20,6 +20,7 @@
 #include "core/ui_view.h"
 #include "core/ui_view_gm9.h"
 #include "log.h"
+#include "sound.h"
 #include "ui/ui.h"
 #include "version.h"
 #include "work.h"
@@ -230,6 +231,7 @@ typedef struct {
     char sd[2][24];
     char running[24];
     char ctrnand[2][64]; /* the CTRNAND line of each card (milestone 6) */
+    fs_cue_gate cues;   /* which error message has already sounded */
     unsigned shown_seq; /* app->message_seq of the last long error already shown in full */
     char source_label[FS_UI_MAX_APPS][24]; /* "GitHub 3DSX+CIA" per app row */
     char label[64];
@@ -383,6 +385,7 @@ static void build_model(session *s)
     v->app_scroll = s->scroll;
     v->apps_error = app->apps_error;
     v->browser_on = app->cfg.universal_db_browser;
+    v->sound_on = app->cfg.sound;
     v->nmissing = (int)fs_app_missing(app, NULL, 0);
     v->can_check = app->cfg_ok && app->net_ready;
     v->busy = s->busy;
@@ -466,6 +469,7 @@ static u32 busy_nav(session *s)
     if (touched)
         hidTouchRead(&tp);
     fs_ui_action act = fs_ui_pick_busy(down, touched, tp.px, tp.py);
+    const int page = s->page, selected = s->selected;
     switch (act) {
     case FS_UI_ACT_PAGE_FIRMWARE:
     case FS_UI_ACT_PAGE_APPS:
@@ -480,6 +484,7 @@ static u32 busy_nav(session *s)
         return down;
     }
     fs_ui_press(s->ui, act);
+    fs_sound_play(fs_cue_action(act, s->page != page || s->selected != selected));
     s->nav_ms = osGetTime();
     present(s); /* the move shows at once, whatever the redraw rate */
     return down;
@@ -522,6 +527,7 @@ static bool check_wants_cancel(session *s)
     bool cancel = (busy_nav(s) & KEY_B) != 0;
     if ((!aptMainLoop() || cancel) && !s->app->check_cancelled) {
         s->app->check_cancelled = true;
+        fs_sound_play(cancel ? FS_CUE_BACK : FS_CUE_NONE);
         snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Cancelling…", "Cancelando…"));
         s->hint[0] = '\0';
     }
@@ -1454,6 +1460,9 @@ static void discard_input(void)
 static void show_long_error(session *s)
 {
     const fs_app *app = s->app;
+    if (fs_cue_new_error(&s->cues, app->message_is_error, app->message_seq)) {
+        fs_sound_play(FS_CUE_ERROR);
+    }
     if (!fs_msg_show_long(app->message_is_error, strlen(app->message), app->message_seq, s->shown_seq)) {
         return;
     }
@@ -1532,6 +1541,11 @@ static void run_ui(fs_ui *ui, fs_app *app)
         }
         build_model(&s);
         const fs_ui_action act = fs_ui_poll(&s.model, down, touched, tp.px, tp.py);
+        const int page = s.page, selected = s.selected;
+        const bool idle_b = act == FS_UI_ACT_REMOVE && s.model.napps == 0; /* B on an empty list does nothing */
+        if (act != FS_UI_ACT_TOGGLE_SOUND && !idle_b) {
+            fs_sound_play(fs_cue_action(act, false)); /* before the action, which may take long; moves sound after it */
+        }
         if (fs_ui_press(s.ui, act)) /* one frame of the pressed control, then the action */
             present(&s);
         switch (act) {
@@ -1590,6 +1604,14 @@ static void run_ui(fs_ui *ui, fs_app *app)
             ui_toggle_browser(&s);
             discard_input();
             break;
+        case FS_UI_ACT_TOGGLE_SOUND:
+            if (fs_app_set_sound(app, !app->cfg.sound)) {
+                fs_sound_set(app->cfg.sound, app->lang);
+                fs_sound_play(FS_CUE_ACCEPT); /* heard only when it has just been turned on */
+            }
+            fs_app_cn_check(app); /* config.ini was rewritten: read the CTRNAND comparison again (read-only) */
+            discard_input();
+            break;
         case FS_UI_ACT_SELF_UPDATE:
             ui_self_update(&s);
             discard_input();
@@ -1605,6 +1627,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
         default:
             break;
         }
+        fs_sound_play(fs_cue_after(act, s.page != page || s.selected != selected));
         show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
     }
@@ -1659,7 +1682,9 @@ int main(int argc, char **argv)
         fs_log("ERROR romfsInit 0x%08lX", (unsigned long)rc);
     }
     if (ui != NULL) {
+        fs_sound_set(app.cfg.sound, app.lang);
         run_ui(ui, &app);
+        fs_sound_exit();
         fs_ui_exit(ui);
     } else {
         fs_log(FS_TR(app.lang, "ERROR graphical interface did not start (%s): using the text console",

@@ -594,3 +594,19 @@ mismo `apps.ini` para las dos. Todavía no se ha medido en ninguna consola: el n
 5. **Dormir.** Comprueba, cierra la tapa un minuto, ábrela y vuelve a comprobar. PASS: la segunda comprobación funciona.
 6. **Mantener abajo en Apps**, quieto y mientras comprueba. PASS: la selección avanza sola, fila a fila, sin tirones.
 7. **New 3DS con el CIA.** Instala `FirmSync.cia` y repite el paso 1: usa la velocidad completa de la consola.
+
+## Sonidos del menú
+
+No escribe en la NAND; el interruptor escribe `config.ini` en la SD. Necesita `sdmc:/3ds/dspfirm.cdc` (README, «Sonidos del menú») y el
+volumen de la consola subido.
+
+1. **Cada sonido.** Cambia de página y de app: un toque corto. Pulsa un botón o «Sí»: dos notas que suben. B o «No» en un diálogo, o B en
+   el registro: dos notas que bajan. Comprueba con el Wi-Fi apagado: un sonido grave doble, una sola vez.
+2. **Silencio donde toca.** Al final de la lista, en un botón apagado o en la página en la que ya estás no suena nada.
+3. **Mantener abajo** en una lista larga. PASS: toques sueltos y suaves, no un zumbido.
+4. **El interruptor.** Toca la nota: gris y en silencio. Cierra y abre la app: sigue apagado. Tócala otra vez: verde y suena.
+5. **HOME y dormir.** Pulsa HOME justo al sonar algo y vuelve; cierra la tapa y ábrela. PASS: ninguna nota se queda sonando y los sonidos
+   siguen funcionando.
+6. **Sin el archivo.** Renombra `dspfirm.cdc` y abre la app. PASS: todo funciona en silencio y `log.txt` tiene un aviso de `ndspInit`.
+7. **Volumen.** Compáralo con el menú HOME y di si molesta, si se oye poco o si algún sonido no te gusta.
+8. **CIA.** Repite el paso 1 con `FirmSync.cia` instalado: usa otro permiso para el sonido.
