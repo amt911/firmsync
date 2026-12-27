@@ -2908,7 +2908,10 @@ static bool save_switch(fs_lang lang, config_set_fn set, size_t field, bool on, 
                 fs_write_req req = {FS_CONFIG_PATH, (const uint8_t *)out, need, FS_KIND_FILE, NULL, false, lang};
                 saved = fs_safe_write(&req, err, errlen);
             } else {
-                fs_config_parse((const char *)text, len, lang, check, &cerr); /* the line of the file as it is, without the one added */
+                fs_config_error_t now = {0, ""};
+                if (!fs_config_parse((const char *)text, len, lang, check, &now)) {
+                    cerr = now; /* the line of the file as it is, without the one added */
+                }
                 snprintf(err, errlen, FS_TR(lang, "config.ini, line %d: %s", "config.ini, línea %d: %s"), cerr.line, cerr.message);
             }
         }

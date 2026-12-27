@@ -20,6 +20,18 @@ static void test_actions(void)
     CHECK_EQ_INT(fs_cue_action(FS_UI_ACT_COUNT, true), FS_CUE_NONE);
 }
 
+/* After an action has run: only a move sounds. An install that also moved the selection does not sound a second time. */
+static void test_after_an_action(void)
+{
+    CHECK_EQ_INT(fs_cue_after(FS_UI_ACT_SELECT_UP, true), FS_CUE_MOVE);
+    CHECK_EQ_INT(fs_cue_after(FS_UI_ACT_SELECT_DOWN, false), FS_CUE_NONE);
+    CHECK_EQ_INT(fs_cue_after(FS_UI_ACT_PAGE_APPS, true), FS_CUE_MOVE);
+    CHECK_EQ_INT(fs_cue_after(FS_UI_ACT_UPDATE_GM9, true), FS_CUE_NONE);
+    CHECK_EQ_INT(fs_cue_after(FS_UI_ACT_SYNC_CTRNAND, true), FS_CUE_NONE);
+    CHECK_EQ_INT(fs_cue_after(FS_UI_ACT_REMOVE, true), FS_CUE_NONE);
+    CHECK_EQ_INT(fs_cue_after(FS_UI_ACT_CHECK, true), FS_CUE_NONE);
+}
+
 static void test_dialogs(void)
 {
     CHECK_EQ_INT(fs_cue_confirm(FS_UI_CONFIRM_YES), FS_CUE_ACCEPT);
@@ -60,6 +72,7 @@ static void test_an_error_sounds_once(void)
 int main(void)
 {
     test_actions();
+    test_after_an_action();
     test_dialogs();
     test_moves_do_not_pile_up();
     test_an_error_sounds_once();

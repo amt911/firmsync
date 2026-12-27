@@ -17,6 +17,12 @@ fs_cue fs_cue_action(fs_ui_action act, bool moved)
     }
 }
 
+fs_cue fs_cue_after(fs_ui_action act, bool moved)
+{
+    fs_cue c = fs_cue_action(act, moved);
+    return c == FS_CUE_MOVE ? c : FS_CUE_NONE;
+}
+
 fs_cue fs_cue_confirm(fs_ui_confirm_result r)
 {
     return r == FS_UI_CONFIRM_YES ? FS_CUE_ACCEPT : r == FS_UI_CONFIRM_NO ? FS_CUE_BACK : FS_CUE_NONE;

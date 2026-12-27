@@ -13,6 +13,8 @@ typedef enum { FS_CUE_NONE = 0, FS_CUE_MOVE, FS_CUE_ACCEPT, FS_CUE_BACK, FS_CUE_
 
 /* `moved`: the page or the selected row really changed (only looked at for the page and selection actions). */
 fs_cue fs_cue_action(fs_ui_action act, bool moved);
+/* The cue once the action has run: a move that moved something. The others sounded before it, and never again at its end. */
+fs_cue fs_cue_after(fs_ui_action act, bool moved);
 fs_cue fs_cue_confirm(fs_ui_confirm_result r);
 fs_cue fs_cue_choice(fs_ui_choice_result r);
 

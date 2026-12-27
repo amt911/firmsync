@@ -1627,9 +1627,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
         default:
             break;
         }
-        if (s.page != page || s.selected != selected) {
-            fs_sound_play(fs_cue_action(act, true));
-        }
+        fs_sound_play(fs_cue_after(act, s.page != page || s.selected != selected));
         show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
     }
