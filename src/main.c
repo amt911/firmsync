@@ -602,6 +602,8 @@ static void ui_check(session *s)
     s->app->check_step = NULL;
     s->app->check_net = NULL;
     s->app->check_ctx = NULL;
+    s->hint[0] = '\0'; /* what follows is short and local: B no longer cancels anything */
+    snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Reading the SD and CTRNAND…", "Leyendo la SD y la CTRNAND…"));
     fs_perf_step(&s->perf, "CTRNAND");
     fs_app_cn_check(s->app); /* read-only look at CTRNAND for the card lines */
     fs_perf_step(&s->perf, "kept settings");
@@ -1606,6 +1608,8 @@ static void run_ui(fs_ui *ui, fs_app *app)
         show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
     }
+    app->busy_tick = NULL; /* its session ends with this function */
+    app->busy_ctx = NULL;
     if (s.ptmu) {
         ptmuExit();
     }

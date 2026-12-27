@@ -98,4 +98,5 @@ void fs_work_exit(void)
     threadJoin(w.thread, U64_MAX);
     threadFree(w.thread);
     w.thread = NULL;
+    w.failed = true; /* a job asked for after this runs in place */
 }
