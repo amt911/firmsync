@@ -30,6 +30,8 @@ test: $(TEST_BINS)
 	@echo "== tools/sharpen-fonts.py --selftest"; python3 -I -B tools/sharpen-fonts.py --selftest
 	@echo "== tools/gen-ui-sprites.py --selftest"; python3 -I -B tools/gen-ui-sprites.py --selftest
 	@echo "== tools/gen-ui-sprites.py --check"; python3 -I -B tools/gen-ui-sprites.py --check
+	@echo "== tools/gen-sounds.py --selftest"; python3 -I -B tools/gen-sounds.py --selftest
+	@echo "== tools/gen-sounds.py --check"; python3 -I -B tools/gen-sounds.py --check
 
 test-%: $(HOST_BUILD)/test_%
 	./$<

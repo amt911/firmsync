@@ -46,6 +46,26 @@ static bool overlap(fs_ui_rect a, fs_ui_rect b)
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+static void test_sound_chip(void)
+{
+    fs_ui_rect c = fs_ui_sound_chip_rect();
+    expect_rect(c, 206, 211, 26, 26);
+    CHECK(!overlap(c, fs_ui_lang_chip_rect()));
+    for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
+        CHECK(!overlap(c, fs_ui_action_rect(i)));
+    }
+    static const int in[4][2] = {{206, 211}, {231, 211}, {206, 236}, {231, 236}};
+    static const int out[4][2] = {{205, 211}, {232, 211}, {206, 237}, {206, 210}};
+    for (int i = 0; i < 4; i++) {
+        CHECK_EQ_INT(fs_ui_pick_sound(false, true, in[i][0], in[i][1]), FS_UI_ACT_TOGGLE_SOUND);
+        CHECK_EQ_INT(fs_ui_pick_sound(false, true, out[i][0], out[i][1]), FS_UI_ACT_NONE);
+        CHECK_EQ_INT(fs_ui_pick_sound(true, true, in[i][0], in[i][1]), FS_UI_ACT_NONE); /* it writes config.ini: not while busy */
+        CHECK_EQ_INT(fs_ui_pick_sound(false, false, in[i][0], in[i][1]), FS_UI_ACT_NONE);
+        CHECK_EQ_INT(fs_ui_pick_busy(0, true, in[i][0], in[i][1]), FS_UI_ACT_NONE);
+        CHECK_EQ_INT(fs_ui_pick_action(ALL, false, 0, true, in[i][0], in[i][1]), FS_UI_ACT_NONE); /* and it is no other control */
+    }
+}
+
 static void test_confirm_buttons_clear_of_actions(void)
 {
     for (int i = 0; i < FS_UI_ACT_COUNT; i++) {
@@ -651,6 +671,7 @@ int main(void)
 {
     test_grid_inside_screen_and_disjoint();
     test_literal_rects();
+    test_sound_chip();
     test_confirm_buttons_clear_of_actions();
     test_chip();
     test_grid_order();

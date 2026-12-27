@@ -19,6 +19,7 @@
 #include "core/ui_text.h"
 #include "core/ui_view.h"
 #include "log.h"
+#include "sound.h"
 #include "ui.h"      /* build/ui.h: the atlas sprite indices (tex3ds, gfx/ui.t3s) */
 #include "ui_t3x.h" /* build/ui_t3x.h: the atlas itself, embedded */
 
@@ -127,7 +128,7 @@ static void gpu_idle(void)
 }
 
 /* Sprites in the atlas (gfx/ui.t3s); fewer = a wrong atlas, treated as missing. */
-#define ATLAS_SPRITES 15
+#define ATLAS_SPRITES 16
 
 /* ---- drawing helpers ------------------------------------------------------------------------ */
 
@@ -455,6 +456,15 @@ static void dot(fs_ui *ui, float cx, float cy, u32 col)
         C2D_DrawCircleSolid(cx, cy, 0.0f, 1.8f, col);
 }
 
+/* The note of the sound chip, 12x12 at (x, y). Without the atlas a dot stands for it. */
+static void note(fs_ui *ui, float x, float y, u32 col)
+{
+    if (ui->atlas != NULL)
+        sprite(ui, ui_note_idx, x, y, col);
+    else
+        dot(ui, x + 6, y + 6, col);
+}
+
 /* ---- top screen ----------------------------------------------------------------------------- */
 
 /* ---- Universal-DB icons --------------------------------------------------------------------- */
@@ -586,7 +596,7 @@ static float press_dy(const fs_ui *ui, fs_ui_action act)
 bool fs_ui_press(fs_ui *ui, fs_ui_action act)
 {
     bool control = (act >= 0 && act < FS_UI_ACT_COUNT) || act == FS_UI_ACT_PAGE_FIRMWARE || act == FS_UI_ACT_PAGE_APPS ||
-                   act == FS_UI_ACT_TOGGLE_LANG || act == FS_UI_ACT_TOGGLE_BROWSER || act == FS_UI_ACT_SELF_UPDATE;
+                   act == FS_UI_ACT_TOGGLE_LANG || act == FS_UI_ACT_TOGGLE_BROWSER || act == FS_UI_ACT_TOGGLE_SOUND || act == FS_UI_ACT_SELF_UPDATE;
     if (!control)
         return false;
     ui->pressed = act;
@@ -906,14 +916,15 @@ static const struct {
     {FS_STR_BTN_DL_GM9_1, FS_STR_BTN_DL_GM9_2, "L", C_BTN_L},
 };
 
-/* Bottom bar: SELECT / language chip (also R) / START. `left` replaces the SELECT text; right == NULL hides the chip. */
-static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, float left_px, const char *right)
+/* Bottom bar: SELECT / language chip (also R) / sound chip / START. `left` replaces the SELECT text; right == NULL
+ * hides the chips. */
+static void draw_bottom_bar(fs_ui *ui, int lang, bool sound_on, const char *left, float left_px, const char *right)
 {
     C2D_DrawRectSolid(0, 208, 0.0f, FS_UI_BOTTOM_W, 32, C_HEADER);
     text(ui, left, 12, 224, left_px, C_MUTED, ALIGN_LEFT, false, 100);
     if (right == NULL)
         return;
-    text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 100);
+    text(ui, right, 308, 224, 10, C_MUTED, ALIGN_RIGHT, false, 72);
     fs_ui_rect c = fs_ui_lang_chip_rect();
     float dy = press_dy(ui, FS_UI_ACT_TOGGLE_LANG);
     rrect_outline(ui, (float)c.x, (float)c.y, (float)c.w, (float)c.h, 13, press_fill(ui, FS_UI_ACT_TOGGLE_LANG, C_DISABLED), C_CARD_LINE, 1);
@@ -926,6 +937,12 @@ static void draw_bottom_bar(fs_ui *ui, int lang, const char *left, float left_px
         text(ui, i == 0 ? "EN" : "ES", hx + hw / 2, (float)c.y + (float)c.h / 2 + dy, 11,
              active ? C_ON_OK : C_MUTED, ALIGN_CENTER, true, 0);
     }
+    fs_ui_rect n = fs_ui_sound_chip_rect();
+    if (sound_on)
+        rrect(ui, (float)n.x, (float)n.y, (float)n.w, (float)n.h, 13, press_fill(ui, FS_UI_ACT_TOGGLE_SOUND, C_OK));
+    else
+        rrect_outline(ui, (float)n.x, (float)n.y, (float)n.w, (float)n.h, 13, press_fill(ui, FS_UI_ACT_TOGGLE_SOUND, C_DISABLED), C_CARD_LINE, 1);
+    note(ui, (float)n.x + 7, (float)n.y + 7 + press_dy(ui, FS_UI_ACT_TOGGLE_SOUND), sound_on ? C_ON_OK : C_MUTED);
 }
 
 static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
@@ -1021,7 +1038,7 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
     if (m->message[0] != '\0')
         text(ui, m->message, 12, 195, 10, m->message_is_error ? C_ERR : C_TEXT, ALIGN_LEFT, false, 296);
     /* while a check runs the hint takes the place of the Log label */
-    draw_bottom_bar(ui, m->lang, busy && m->progress_hint[0] != '\0' ? m->progress_hint : fs_ui_text(m->lang, FS_STR_BAR_LOG),
+    draw_bottom_bar(ui, m->lang, m->sound_on, busy && m->progress_hint[0] != '\0' ? m->progress_hint : fs_ui_text(m->lang, FS_STR_BAR_LOG),
                     busy && m->progress_hint[0] != '\0' ? 9 : 10, fs_ui_text(m->lang, FS_STR_BAR_EXIT));
 }
 
@@ -1180,7 +1197,7 @@ static void draw_bottom_log(fs_ui *ui, int lang, int n, int first)
         float ty = 44.0f + (104.0f - th) * (float)first / (float)(n - LOG_VISIBLE);
         rrect(ui, 296, ty, 6, th, 3, C_OK);
     }
-    draw_bottom_bar(ui, lang, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), 10, NULL);
+    draw_bottom_bar(ui, lang, false, fs_ui_text(lang, FS_STR_LOG_BAR_BACK), 10, NULL);
 }
 
 /* ---- frames --------------------------------------------------------------------------------- */
@@ -1223,6 +1240,9 @@ fs_ui_action fs_ui_poll(const fs_ui_model *m, uint32_t keys_down, bool touched, 
         if (self != FS_UI_ACT_NONE)
             return self;
     }
+    fs_ui_action sound = fs_ui_pick_sound(m->progress_permille >= 0, touched, touch_x, touch_y);
+    if (sound != FS_UI_ACT_NONE)
+        return sound;
     return fs_ui_pick_action(m->action_enabled, m->progress_permille >= 0, keys_down, touched, touch_x,
                              touch_y);
 }
@@ -1270,6 +1290,7 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
         fs_ui_confirm_result r = fs_ui_confirm_step(&st, hidKeysDown(), held, touched, tp.px, tp.py);
         if (r != FS_UI_CONFIRM_NONE) {
             answer = (r == FS_UI_CONFIRM_YES);
+            fs_sound_play(fs_cue_confirm(r));
             break;
         }
         frame_begin(ui);
@@ -1310,6 +1331,7 @@ fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *
         fs_ui_choice_result r = fs_ui_choice_step(&st, hidKeysDown(), held, touched, tp.px, tp.py);
         if (r != FS_UI_CHOICE_NONE) {
             answer = r;
+            fs_sound_play(fs_cue_choice(r));
             break;
         }
         frame_begin(ui);
@@ -1369,8 +1391,10 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
-        if (down & KEY_B)
+        if (down & KEY_B) {
+            fs_sound_play(FS_CUE_BACK);
             break;
+        }
         if (down & (KEY_DUP | KEY_DDOWN)) {
             pos += (down & KEY_DDOWN) ? 1.0f : -1.0f;
         } else if (held & (KEY_DUP | KEY_DDOWN)) {
@@ -1430,10 +1454,15 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown(), rep = hidKeysDownRepeat();
-        if (down & KEY_B)
+        if (down & KEY_B) {
+            fs_sound_play(FS_CUE_BACK);
             return -1;
-        if (n > 0 && (down & KEY_A))
+        }
+        if (n > 0 && (down & KEY_A)) {
+            fs_sound_play(FS_CUE_ACCEPT);
             return sel;
+        }
+        const int was = sel;
         if (rep & KEY_DUP)
             sel = fs_ui_select_move(sel, n, -1);
         if (rep & KEY_DDOWN)
@@ -1442,6 +1471,7 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
             sel = fs_ui_select_move(sel, n, -FS_UI_APPS_VISIBLE);
         if (down & KEY_DRIGHT)
             sel = fs_ui_select_move(sel, n, FS_UI_APPS_VISIBLE);
+        fs_sound_play(sel != was ? FS_CUE_MOVE : FS_CUE_NONE);
         scroll = fs_ui_apps_scroll(sel, scroll, n);
 
         frame_begin(ui);
@@ -1458,7 +1488,7 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
         entrance_begin(e);
         draw_bottom_list(ui, m->lang, title, footer, sel, n);
         entrance_end(e, 0, 0, FS_UI_BOTTOM_W, 208);
-        draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_LOG_BAR_BACK), 10, NULL);
+        draw_bottom_bar(ui, m->lang, false, fs_ui_text(m->lang, FS_STR_LOG_BAR_BACK), 10, NULL);
         C3D_FrameEnd(0);
     }
     return -1;
@@ -1482,13 +1512,21 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
         touchPosition tp = {0, 0};
         if (held & KEY_TOUCH)
             hidTouchRead(&tp);
+        const int was = st->cursor, marked = fs_pick_marked(st);
         fs_pick_event ev = fs_pick_step(st, hidKeysDown(), hidKeysDownRepeat(), begun, tp.px, tp.py);
-        if (ev == FS_PICK_EV_CANCEL)
+        if (ev == FS_PICK_EV_CANCEL) {
+            fs_sound_play(FS_CUE_BACK);
             break;
+        }
         if (ev == FS_PICK_EV_CONFIRM) {
+            fs_sound_play(FS_CUE_ACCEPT);
             confirmed = true;
             break;
         }
+        if (fs_pick_marked(st) != marked)
+            fs_sound_play(FS_CUE_ACCEPT); /* a file marked or unmarked */
+        else if (st->cursor != was)
+            fs_sound_play(FS_CUE_MOVE);
         frame_begin(ui);
         float e = entrance_p(open_ms);
         scene(ui->top);
@@ -1521,7 +1559,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
         draw_pick_button(ui, fs_pick_down_rect(), "v", st->cursor < st->n - 1);
         draw_pick_button(ui, fs_pick_ok_rect(), fs_ui_text(m->lang, FS_STR_PICK_OK), fs_pick_marked(st) > 0);
         entrance_end(e, 0, 0, FS_UI_BOTTOM_W, 208);
-        draw_bottom_bar(ui, m->lang, fs_ui_text(m->lang, FS_STR_PICK_BAR), 10, NULL);
+        draw_bottom_bar(ui, m->lang, false, fs_ui_text(m->lang, FS_STR_PICK_BAR), 10, NULL);
         C3D_FrameEnd(0);
     }
     return confirmed;

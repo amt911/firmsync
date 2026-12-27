@@ -122,6 +122,9 @@ def sprites():
                                                       segment(c - 1, c + 3, c + 4, c - 3, 1.8)), WHITE)]))
     out["mark_warn"] = (12, 12, raster(12, 12, [(union(rect(c - 0.8, c - 3.5, c + 0.8, c + 1.0),
                                                         rect(c - 0.8, c + 2.0, c + 0.8, c + 3.6)), WHITE)]))
+    # the sound chip: an eighth note
+    out["note"] = (12, 12, raster(12, 12, [(union(disc(4.2, 9.0, 2.3), segment(5.8, 9.0, 5.8, 1.8, 1.4),
+                                                   segment(5.8, 1.8, 9.2, 4.6, 1.6)), WHITE)]))
     out["logo"] = (22, 22, raster(22, 22, logo_layers()))
     return out
 

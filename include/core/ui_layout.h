@@ -72,6 +72,10 @@ int fs_ui_apps_scroll(int selected, int scroll, int napps);
 /* Language chip ("EN | ES") in the bottom bar: touch it (or press R) to switch language. */
 fs_ui_rect fs_ui_lang_chip_rect(void);
 
+/* Menu sounds chip (a note) right of the language chip. Not while `busy`: the switch writes config.ini. */
+fs_ui_rect fs_ui_sound_chip_rect(void);
+fs_ui_action fs_ui_pick_sound(bool busy, bool touched, int touch_x, int touch_y); /* TOGGLE_SOUND or NONE */
+
 bool fs_ui_rect_contains(fs_ui_rect r, int x, int y);
 
 /* Index (0..FS_UI_ACT_COUNT-1) of the action button under (x, y), or -1. */

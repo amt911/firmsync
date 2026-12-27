@@ -934,6 +934,11 @@ static void test_browser_buttons(void)
     CHECK(m.action_enabled[FS_UI_ACT_SYNC_CTRNAND]);
     CHECK(m.action_enabled[FS_UI_ACT_UPDATE_GM9]);
     CHECK(m.browser_on);
+    CHECK(!m.sound_on);
+    v.sound_on = true;
+    CHECK(build(&v).sound_on);
+    v.sound_on = false;
+    CHECK(!build(&v).sound_on);
     CHECK_EQ_INT(m.nmissing, 2);
     v.busy = true;
     m = build(&v);

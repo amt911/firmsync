@@ -113,6 +113,19 @@ fs_ui_rect fs_ui_lang_chip_rect(void)
     return r;
 }
 
+fs_ui_rect fs_ui_sound_chip_rect(void)
+{
+    fs_ui_rect r = {206, 211, 26, 26};
+    return r;
+}
+
+fs_ui_action fs_ui_pick_sound(bool busy, bool touched, int touch_x, int touch_y)
+{
+    if (!busy && touched && fs_ui_rect_contains(fs_ui_sound_chip_rect(), touch_x, touch_y))
+        return FS_UI_ACT_TOGGLE_SOUND;
+    return FS_UI_ACT_NONE;
+}
+
 bool fs_ui_rect_contains(fs_ui_rect r, int x, int y)
 {
     return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
