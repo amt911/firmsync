@@ -2878,43 +2878,51 @@ void fs_app_set_language(fs_app *app, fs_lang lang)
 
 /* ---- Universal-DB browser -------------------------------------------------------------------- */
 
-bool fs_app_set_browser(fs_app *app, bool on)
+/* Saves one switch of config.ini: read, `set` its key, parse the result, then the safe write. False: `err` says why, nothing changed. */
+typedef size_t (*config_set_fn)(const char *text, size_t len, bool on, char *out, size_t n);
+static bool save_switch(fs_lang lang, config_set_fn set, size_t field, bool on, char *err, size_t errlen)
 {
-    const fs_lang lang = app->lang;
     uint8_t *text = NULL;
     size_t len = 0;
     char *out = NULL;
-    char err[FS_MSG_MAX] = "";
     fs_io_fail why;
     bool saved = false;
     fs_config_t *check = malloc(sizeof(*check)); /* the parse-before-write copy: 64 apps do not fit on the stack */
     if (check == NULL) {
-        snprintf(err, sizeof(err), "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
     } else if (!fs_read_file_ex(FS_CONFIG_PATH, 64 * 1024, &text, &len, &why)) {
         char wbuf[48];
         fs_io_fail_text(&why, lang, wbuf, sizeof(wbuf));
-        snprintf(err, sizeof(err), FS_TR(lang, "Could not read %s (%s).", "No se pudo leer %s (%s)."), FS_CONFIG_PATH, wbuf);
+        snprintf(err, errlen, FS_TR(lang, "Could not read %s (%s).", "No se pudo leer %s (%s)."), FS_CONFIG_PATH, wbuf);
     } else {
-        size_t need = fs_config_set_browser((const char *)text, len, on, NULL, 0);
+        size_t need = set((const char *)text, len, on, NULL, 0);
         out = malloc(need + 1);
         if (out == NULL) {
-            snprintf(err, sizeof(err), "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
+            snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory.", "Sin memoria."));
         } else {
-            fs_config_set_browser((const char *)text, len, on, out, need + 1);
+            set((const char *)text, len, on, out, need + 1);
             fs_config_error_t cerr = {0, ""};
             /* Never save a file that does not load: parse what would be written first. */
-            if (fs_config_parse(out, need, lang, check, &cerr) && check->universal_db_browser == on) {
+            if (fs_config_parse(out, need, lang, check, &cerr) && *(const bool *)((const char *)check + field) == on) {
                 /* an explicit user action: written even under dry_run */
                 fs_write_req req = {FS_CONFIG_PATH, (const uint8_t *)out, need, FS_KIND_FILE, NULL, false, lang};
-                saved = fs_safe_write(&req, err, sizeof(err));
+                saved = fs_safe_write(&req, err, errlen);
             } else {
-                snprintf(err, sizeof(err), FS_TR(lang, "config.ini, line %d: %s", "config.ini, línea %d: %s"), cerr.line, cerr.message);
+                snprintf(err, errlen, FS_TR(lang, "config.ini, line %d: %s", "config.ini, línea %d: %s"), cerr.line, cerr.message);
             }
         }
     }
     free(check);
     free(out);
     free(text);
+    return saved;
+}
+
+bool fs_app_set_browser(fs_app *app, bool on)
+{
+    const fs_lang lang = app->lang;
+    char err[FS_MSG_MAX] = "";
+    bool saved = save_switch(lang, fs_config_set_browser, offsetof(fs_config_t, universal_db_browser), on, err, sizeof(err));
     if (saved) {
         app->cfg.universal_db_browser = on;
         if (!on) {
@@ -2922,6 +2930,21 @@ bool fs_app_set_browser(fs_app *app, bool on)
         }
         say(app, false, "%s", on ? FS_TR(lang, "Universal-DB search is on: Y on the Apps page.", "Búsqueda en Universal-DB activada: Y en la página Apps.")
                                  : FS_TR(lang, "Universal-DB search is off.", "Búsqueda en Universal-DB desactivada."));
+    } else {
+        say(app, true, FS_TR(lang, "Could not save config.ini. %s", "No se pudo guardar config.ini. %s"), err);
+    }
+    return saved;
+}
+
+bool fs_app_set_sound(fs_app *app, bool on)
+{
+    const fs_lang lang = app->lang;
+    char err[FS_MSG_MAX] = "";
+    bool saved = save_switch(lang, fs_config_set_sound, offsetof(fs_config_t, sound), on, err, sizeof(err));
+    if (saved) {
+        app->cfg.sound = on;
+        say(app, false, "%s", on ? FS_TR(lang, "Menu sounds are on.", "Sonidos del menú activados.")
+                                 : FS_TR(lang, "Menu sounds are off.", "Sonidos del menú desactivados."));
     } else {
         say(app, true, FS_TR(lang, "Could not save config.ini. %s", "No se pudo guardar config.ini. %s"), err);
     }

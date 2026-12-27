@@ -45,6 +45,7 @@ static const key_def KEYS[] = {
     {SEC_GENERAL, "include_prereleases", T_BOOL, F(include_prereleases), 0},
     {SEC_GENERAL, "min_battery_percent", T_PERCENT, F(min_battery_percent), 0},
     {SEC_GENERAL, "dry_run", T_BOOL, F(dry_run), 0},
+    {SEC_GENERAL, "sound", T_BOOL, F(sound), 0},
     {SEC_LUMA, "enabled", T_BOOL, F(luma.enabled), 0},
     {SEC_LUMA, "sd_path", T_SD_FILE, F(luma.sd_path), R_FIRM},
     {SEC_LUMA, "ctrnand_sync", T_BOOL, F(luma.ctrnand_sync), 0},
@@ -81,6 +82,7 @@ void fs_config_defaults(fs_config_t *cfg)
     cfg->include_prereleases = false;
     cfg->min_battery_percent = 20;
     cfg->dry_run = false;
+    cfg->sound = true;
     cfg->universal_db_browser = false;
     cfg->luma.enabled = true;
     strcpy(cfg->luma.sd_path, "sdmc:/boot.firm");
@@ -993,6 +995,11 @@ size_t fs_config_set_browser(const char *text, size_t len, bool on, char *out, s
     return set_key(text, len, "apps", "universal_db_browser", on ? "true" : "false", false, out, n);
 }
 
+size_t fs_config_set_sound(const char *text, size_t len, bool on, char *out, size_t n)
+{
+    return set_key(text, len, "general", "sound", on ? "true" : "false", true, out, n);
+}
+
 size_t fs_config_default_text(char *buf, size_t n)
 {
     static const char TEXT[] =
@@ -1005,6 +1012,7 @@ size_t fs_config_default_text(char *buf, size_t n)
         "include_prereleases = false\n"
         "min_battery_percent = 20      ; no NAND writes below this unless charging\n"
         "dry_run = false               ; true: do everything except the final rename\n"
+        "sound = true                  ; menu sounds (they need sdmc:/3ds/dspfirm.cdc)\n"
         "\n"
         "[luma]\n"
         "enabled = true\n"
