@@ -58,8 +58,8 @@ static void note(fs_zipapp_list *out, const char *name)
 
 static fs_zipapp_result refuse(fs_zipapp_list *out, fs_zipapp_result r, const char *name)
 {
-    out->cia_index = -1;
-    out->nfiles = 0;
+    out->cia_index = out->payload = -1;
+    out->nfiles = out->nleft_out = 0;
     out->detail[0] = '\0';
     if (name != NULL) {
         note(out, name);
@@ -67,10 +67,11 @@ static fs_zipapp_result refuse(fs_zipapp_list *out, fs_zipapp_result r, const ch
     return r;
 }
 
-fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n, fs_zipapp_list *out)
+fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n, const char *payload, fs_zipapp_list *out)
 {
-    out->cia_index = -1;
-    out->nfiles = 0;
+    const bool want = payload != NULL && payload[0] != '\0';
+    out->cia_index = out->payload = -1;
+    out->nfiles = out->nleft_out = 0;
     out->detail[0] = '\0';
     if (n > FS_ARCHIVE_MAX_ENTRIES) {
         return refuse(out, FS_ZIPAPP_TOO_MANY, NULL);
@@ -134,6 +135,12 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
         if (entries[i].is_dir || (int)i == cia) {
             continue;
         }
+        plain_name(&entries[i], ni, sizeof(ni));
+        const bool is_payload = want && same_name(ni, payload);
+        if (want && !is_payload && strchr(ni, '/') == NULL) {
+            out->nleft_out++;
+            continue;
+        }
         if (nfiles == FS_EXTRAS_MAX_FILES) {
             return refuse(out, FS_ZIPAPP_TOO_MANY, entries[i].name);
         }
@@ -142,9 +149,15 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
             return refuse(out, FS_ZIPAPP_TOO_BIG, entries[i].name);
         }
         out->file_index[nfiles] = i;
-        plain_name(&entries[i], ni, sizeof(ni));
+        if (is_payload) {
+            out->payload = (int)nfiles;
+            snprintf(ni, sizeof(ni), "luma/payloads/%s", payload);
+        }
         memcpy(out->rel[nfiles], ni, strlen(ni) + 1); /* fits: plain_name bounded it by FS_PATH_MAX == FS_EXTRAS_REL_MAX */
         nfiles++;
+    }
+    if (want && out->payload < 0) {
+        return refuse(out, FS_ZIPAPP_NO_PAYLOAD, payload);
     }
     if (cia < 0 && nfiles == 0) {
         return refuse(out, FS_ZIPAPP_NOTHING, NULL);
@@ -180,6 +193,9 @@ const char *fs_zipapp_result_message(fs_zipapp_result r, fs_lang lang)
     case FS_ZIPAPP_TOO_BIG:
         return FS_TR(lang, "The zip has a file over 4 MiB, or its files together are over 16 MiB.",
                      "El zip trae un archivo de más de 4 MiB, o sus archivos juntos pasan de 16 MiB.");
+    case FS_ZIPAPP_NO_PAYLOAD:
+        return FS_TR(lang, "The file named by payload in apps.ini is not at the top of the archive; nothing was written.",
+                     "El archivo que nombra payload en apps.ini no está en la raíz del archivo descargado; no se escribió nada.");
     case FS_ZIPAPP_NOTHING:
         return FS_TR(lang, "The zip has nothing to install.", "El zip no trae nada que instalar.");
     }

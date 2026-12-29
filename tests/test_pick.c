@@ -49,6 +49,7 @@ static void test_set(void)
     CHECK(fs_pick_kind_of_pattern("*.cia", &k) && k == FS_CHOICE_CIA);
     CHECK(fs_pick_kind_of_pattern("a.3DSX", &k) && k == FS_CHOICE_3DSX);
     CHECK(fs_pick_kind_of_pattern("cia.*.zip", &k) && k == FS_CHOICE_ZIP);
+    CHECK(fs_pick_kind_of_pattern("agb_*.7z", &k) && k == FS_CHOICE_ZIP);
     CHECK(!fs_pick_kind_of_pattern("*.nro", &k));
     CHECK(!fs_pick_kind_of_pattern(NULL, &k));
 }

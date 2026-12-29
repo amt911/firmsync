@@ -83,6 +83,9 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - Nimbus v2.2.0 has `cia.2.2.0.zip` (entries `cias/nimbus.cia` and files under `3ds/nimbus/update/`) and `3dsx.*.zip`; ftpd v3.2.1 has `ftpd.cia` and `ftpd-classic.cia`, both title `000400000BEEF500`. *(source: the orchestrator's check of the real release assets, 2026-12-10; not re-downloaded by the implementer, and no real zip is in the repo: the tests build synthetic ones)*
 - The host tests cover the zip list rules (`tests/test_zipapp.c`), the plan policy (`tests/test_zip_plan_policy.c`), the state records (`tests/test_state_zip.c`), the picker's state machine and its apps.ini rewrite (`tests/test_pick.c`, `tests/test_appslist_picks.c`). *(verified: `make test`, 2026-12-10)*
 - Limits on the SD: CIA inside a zip 16 MiB (`FS_ZIPAPP_MAX_CIA`), the zip itself 16 MiB (`FS_ASSET_MAX_SIZE`), files 64 / 4 MiB / 16 MiB, `zip_files` in state.json 256. *(read `include/core/zipapp.h`, `include/core/state.h`)*
+- open_agb_firm `beta_2024-12-24` (`open_agb_firm_beta_20241224.7z`, 142 457 bytes, SHA-256 `d8105ed0ac877bac99618b2664a656f19ab7ce67a55a696e5598ceeae6fa0cd9`, no digest in GitHub's API): `open_agb_firm.firm` (LZMA + ARM filter, SHA-256 `640c00a7...edcf5`, passes `firmcheck`), `3ds/open_agb_firm/gba_db.bin` (`08c92403...3856b`), texts in PPMd. *(downloaded and unpacked with 7-Zip, 2026-12-29)*
+- Azahar, real download, 2026-12-29: both files installed with those SHA-256, a different `.firm` already there kept as `.bak`, no loose file in the SD's root. *(`log.txt` and `sha256sum` of the emulated SD; not a console result)*
+- LZMA SDK: `lib/lzma-sdk/` = the 7z decoder files of 7-Zip 26.06's `C/`, unchanged (`VERSION` has the tarball's SHA-256). Reads whole words only where the CPU allows it; off for 32-bit ARM (`CpuArch.h`).
 
 ## GodMode9 on the SD
 

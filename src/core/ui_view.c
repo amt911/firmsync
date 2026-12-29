@@ -262,6 +262,11 @@ int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *titl
     fs_ui_sanitize(tmp, title, tcap);
     snprintf(tmp, sizeof(tmp), "%s %s", nm, tg);
     fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    const bool payload = c->payload != NULL && c->payload[0] != '\0';
+    if (payload) {
+        snprintf(tmp, sizeof(tmp), FS_TR(lang, "FIRM (valid): SD luma/payloads/%s", "FIRM (válido): SD luma/payloads/%s"), c->payload);
+        fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    }
     if (c->has_cia) {
         fs_cia_version_text(c->title_version, ver, sizeof(ver));
         fs_cia_title_hex(c->title_id, hex);
@@ -305,8 +310,9 @@ int fs_ui_build_zip_confirm(fs_lang lang, const fs_ui_zip_confirm *c, char *titl
         snprintf(tmp, sizeof(tmp), FS_TR(lang, "Settings kept: %s", "Ajustes guardados: %s"), c->kept);
         fs_ui_sanitize(tmp, lines[n++], FS_UI_CONFIRM_LINE_MAX);
     }
-    if (c->note != NULL && c->note[0] != '\0' && n < FS_UI_CONFIRM_MAX_LINES) {
-        fs_ui_sanitize(c->note, lines[n++], FS_UI_CONFIRM_LINE_MAX);
+    const char *note = payload ? FS_TR(lang, "Hold START at boot to choose a payload", "Mantén START al arrancar para elegir payload") : c->note;
+    if (note != NULL && note[0] != '\0' && n < FS_UI_CONFIRM_MAX_LINES) {
+        fs_ui_sanitize(note, lines[n++], FS_UI_CONFIRM_LINE_MAX);
     }
     return n;
 }

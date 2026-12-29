@@ -25,6 +25,7 @@ typedef struct {
     char rel[FS_EXTRAS_REL_MAX]; /* path below the app's folder = path below the SD root, "3ds/App/config.json" */
     uint64_t size;
     uint8_t sha256[FS_SHA256_SIZE];
+    bool payload; /* the `payload` of a zip app, a FIRM already validated: fs_extras_payload_check is its rule */
 } fs_extra_file;
 
 /* What the listing found. It holds one more file than the limit so that "too many" can be told from "exactly the
@@ -68,6 +69,9 @@ typedef enum {
  * Case-insensitive. Anything on the SD is allowed (3ds/, gm9/, luma/plugins/...) except what is listed above; `st`
  * (may be NULL) is state.json, for the files of GodMode9's release it tracks. */
 fs_extras_dest_result fs_extras_dest_check(const fs_config_t *cfg, const fs_state_t *st, const char *dest);
+/* The rule for a zip app's `payload` instead: exactly FS_PAYLOADS_DIR/<payload> of a format = zip section of `cfg`, and never a
+ * file Luma or GodMode9 own or track. The only way an app writes into luma/payloads/. */
+fs_extras_dest_result fs_extras_payload_check(const fs_config_t *cfg, const fs_state_t *st, const char *dest);
 const char *fs_extras_dest_message(fs_extras_dest_result r, fs_lang lang);
 
 typedef enum {
@@ -79,6 +83,7 @@ typedef enum {
 
 typedef struct {
     fs_extra_action action;
+    bool payload;             /* as in fs_extra_file; written only as a valid FIRM */
     char dest[FS_PATH_MAX];   /* sdmc:/<rel> */
     char target[FS_PATH_MAX]; /* where it is written: dest, or dest.new for FS_EXTRA_NEW; "" for a skip */
     uint64_t size;
@@ -121,7 +126,7 @@ typedef const uint8_t *(*fs_extras_prev_fn)(const char *dest, void *ctx);
 /* The same, for a zip app's files: with `prev` set, what happens to a file that is on the SD and differs is decided by
  * fs_gm9_decide against the recorded hash instead of by `fresh` (unchanged since FirmSync wrote it -> FS_EXTRA_REPLACE,
  * the safe write keeps the .bak; changed by the user, or there before FirmSync -> FS_EXTRA_NEW). `prev` NULL = the rules
- * of fs_extras_plan_build. */
+ * of fs_extras_plan_build. A payload is program code, not settings: a different file there is always FS_EXTRA_REPLACE. */
 fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_t *st, bool fresh, const fs_extras_scan *scan,
                                          fs_extras_disk_fn disk, void *ctx, fs_extras_prev_fn prev, void *prev_ctx, fs_lang lang,
                                          fs_extras_plan *plan);

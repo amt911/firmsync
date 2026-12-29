@@ -27,7 +27,7 @@ static const fs_archive_entry NIMBUS[] = {
 
 static void test_nimbus_cia_zip(void)
 {
-    CHECK_EQ_INT(fs_zipapp_list_build(NIMBUS, NNIMBUS, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(NIMBUS, NNIMBUS, NULL, &list), FS_ZIPAPP_OK);
     CHECK_EQ_INT(list.cia_index, 9);
     CHECK_EQ_INT(list.nfiles, 5); /* directories and the CIA are not mirrored */
     CHECK_EQ_INT(list.file_index[0], 3);
@@ -40,7 +40,7 @@ static void test_nimbus_cia_zip(void)
 static void test_3dsx_zip_has_no_cia(void)
 {
     const fs_archive_entry z[] = {F("3ds/nimbus.3dsx", 900000), F("3ds/nimbus/update/nimbus.3gx", 752542)};
-    CHECK_EQ_INT(fs_zipapp_list_build(z, 2, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(z, 2, NULL, &list), FS_ZIPAPP_OK);
     CHECK_EQ_INT(list.cia_index, -1);
     CHECK_EQ_INT(list.nfiles, 2);
     CHECK_EQ_STR(list.rel[0], "3ds/nimbus.3dsx"); /* a .3dsx is a mirrored file like any other */
@@ -49,7 +49,7 @@ static void test_3dsx_zip_has_no_cia(void)
 static void test_cia_only_zip(void)
 {
     const fs_archive_entry z[] = {F("Some.App.CIA", 100)}; /* any case */
-    CHECK_EQ_INT(fs_zipapp_list_build(z, 1, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(z, 1, NULL, &list), FS_ZIPAPP_OK);
     CHECK_EQ_INT(list.cia_index, 0);
     CHECK_EQ_INT(list.nfiles, 0);
 }
@@ -57,14 +57,14 @@ static void test_cia_only_zip(void)
 static void test_two_cias_are_an_error_that_names_them(void)
 {
     const fs_archive_entry z[] = {F("a/ftpd.cia", 10), F("readme.txt", 3), F("a/ftpd-classic.CIA", 10)};
-    CHECK_EQ_INT(fs_zipapp_list_build(z, 3, &list), FS_ZIPAPP_MANY_CIAS);
+    CHECK_EQ_INT(fs_zipapp_list_build(z, 3, NULL, &list), FS_ZIPAPP_MANY_CIAS);
     CHECK(strstr(list.detail, "a/ftpd.cia") != NULL);
     CHECK(strstr(list.detail, "a/ftpd-classic.CIA") != NULL);
     CHECK_EQ_INT(list.cia_index, -1);
     CHECK_EQ_INT(list.nfiles, 0); /* nothing is planned from a refused zip */
     /* a folder named like a CIA is not one */
     const fs_archive_entry ok[] = {D("old.cia/"), F("old.cia/readme.txt", 3), F("new.cia", 10)};
-    CHECK_EQ_INT(fs_zipapp_list_build(ok, 3, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(ok, 3, NULL, &list), FS_ZIPAPP_OK);
     CHECK_EQ_INT(list.cia_index, 2);
     CHECK_EQ_INT(list.nfiles, 1);
 }
@@ -72,10 +72,10 @@ static void test_two_cias_are_an_error_that_names_them(void)
 static void test_cia_size_cap(void)
 {
     const fs_archive_entry big[] = {F("a.cia", FS_ZIPAPP_MAX_CIA + 1)};
-    CHECK_EQ_INT(fs_zipapp_list_build(big, 1, &list), FS_ZIPAPP_CIA_TOO_BIG);
+    CHECK_EQ_INT(fs_zipapp_list_build(big, 1, NULL, &list), FS_ZIPAPP_CIA_TOO_BIG);
     CHECK(strstr(list.detail, "a.cia") != NULL);
     const fs_archive_entry edge[] = {F("a.cia", FS_ZIPAPP_MAX_CIA)};
-    CHECK_EQ_INT(fs_zipapp_list_build(edge, 1, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(edge, 1, NULL, &list), FS_ZIPAPP_OK);
 }
 
 static void test_unsafe_entries_are_refused_never_cleaned(void)
@@ -84,7 +84,7 @@ static void test_unsafe_entries_are_refused_never_cleaned(void)
                          "a/b.txt.", "a/b ", "a/b*.txt", "a/b?.txt", ""};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         const fs_archive_entry z[] = {F("fine.txt", 1), F(bad[i], 1)};
-        fs_zipapp_result r = fs_zipapp_list_build(z, 2, &list);
+        fs_zipapp_result r = fs_zipapp_list_build(z, 2, NULL, &list);
         if (r != FS_ZIPAPP_UNSAFE_ENTRY) {
             fprintf(stderr, "not refused: \"%s\"\n", bad[i]);
         }
@@ -95,27 +95,27 @@ static void test_unsafe_entries_are_refused_never_cleaned(void)
     }
     /* a directory entry is checked too, and so is the CIA's own name */
     const fs_archive_entry d[] = {D("../x/")};
-    CHECK_EQ_INT(fs_zipapp_list_build(d, 1, &list), FS_ZIPAPP_UNSAFE_ENTRY);
+    CHECK_EQ_INT(fs_zipapp_list_build(d, 1, NULL, &list), FS_ZIPAPP_UNSAFE_ENTRY);
     const fs_archive_entry c[] = {F("../x.cia", 5)};
-    CHECK_EQ_INT(fs_zipapp_list_build(c, 1, &list), FS_ZIPAPP_UNSAFE_ENTRY);
+    CHECK_EQ_INT(fs_zipapp_list_build(c, 1, NULL, &list), FS_ZIPAPP_UNSAFE_ENTRY);
     /* a file entry with a trailing slash is not a file */
     const fs_archive_entry s[] = {F("a/b/", 5)};
-    CHECK_EQ_INT(fs_zipapp_list_build(s, 1, &list), FS_ZIPAPP_UNSAFE_ENTRY);
+    CHECK_EQ_INT(fs_zipapp_list_build(s, 1, NULL, &list), FS_ZIPAPP_UNSAFE_ENTRY);
 }
 
 static void test_duplicates_and_clashes(void)
 {
     const fs_archive_entry dup[] = {F("a/x.txt", 1), F("A/X.TXT", 1)}; /* FAT: one name */
-    CHECK_EQ_INT(fs_zipapp_list_build(dup, 2, &list), FS_ZIPAPP_DUPLICATE);
+    CHECK_EQ_INT(fs_zipapp_list_build(dup, 2, NULL, &list), FS_ZIPAPP_DUPLICATE);
     CHECK(strstr(list.detail, "A/X.TXT") != NULL);
     const fs_archive_entry clash[] = {F("a/x", 1), F("a/x/y.txt", 1)}; /* a file where a folder is needed */
-    CHECK_EQ_INT(fs_zipapp_list_build(clash, 2, &list), FS_ZIPAPP_CLASH);
+    CHECK_EQ_INT(fs_zipapp_list_build(clash, 2, NULL, &list), FS_ZIPAPP_CLASH);
     const fs_archive_entry clash2[] = {F("A/x/y.txt", 1), F("a/X", 1)};
-    CHECK_EQ_INT(fs_zipapp_list_build(clash2, 2, &list), FS_ZIPAPP_CLASH);
+    CHECK_EQ_INT(fs_zipapp_list_build(clash2, 2, NULL, &list), FS_ZIPAPP_CLASH);
     const fs_archive_entry fine[] = {D("a/x/"), F("a/x/y.txt", 1), F("a/xy", 1)}; /* a longer name is not a folder */
-    CHECK_EQ_INT(fs_zipapp_list_build(fine, 3, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(fine, 3, NULL, &list), FS_ZIPAPP_OK);
     const fs_archive_entry dirfile[] = {D("a/x/"), F("a/x", 1)}; /* a folder entry and a file of one name */
-    CHECK_EQ_INT(fs_zipapp_list_build(dirfile, 2, &list), FS_ZIPAPP_DUPLICATE);
+    CHECK_EQ_INT(fs_zipapp_list_build(dirfile, 2, NULL, &list), FS_ZIPAPP_DUPLICATE);
 }
 
 static void test_limits(void)
@@ -127,37 +127,37 @@ static void test_limits(void)
         snprintf(names[i], sizeof(names[i]), "d/f%02zu", i);
         many[i] = (fs_archive_entry){names[i], 10, false};
     }
-    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES, NULL, &list), FS_ZIPAPP_OK);
     CHECK_EQ_INT(list.nfiles, FS_EXTRAS_MAX_FILES);
-    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES + 1, &list), FS_ZIPAPP_TOO_MANY);
+    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES + 1, NULL, &list), FS_ZIPAPP_TOO_MANY);
     /* the CIA is not one of the 64 */
     many[0] = (fs_archive_entry){"x.cia", 10, false};
-    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES + 1, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES + 1, NULL, &list), FS_ZIPAPP_OK);
     /* 4 MiB per file, 16 MiB per app */
     const fs_archive_entry one[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES)};
-    CHECK_EQ_INT(fs_zipapp_list_build(one, 1, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(one, 1, NULL, &list), FS_ZIPAPP_OK);
     const fs_archive_entry over[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES + 1)};
-    CHECK_EQ_INT(fs_zipapp_list_build(over, 1, &list), FS_ZIPAPP_TOO_BIG);
+    CHECK_EQ_INT(fs_zipapp_list_build(over, 1, NULL, &list), FS_ZIPAPP_TOO_BIG);
     CHECK(strstr(list.detail, "a") != NULL);
     const fs_archive_entry four[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES), F("b", FS_EXTRAS_MAX_FILE_BYTES), F("c", FS_EXTRAS_MAX_FILE_BYTES),
                                      F("d", FS_EXTRAS_MAX_FILE_BYTES)};
-    CHECK_EQ_INT(fs_zipapp_list_build(four, 4, &list), FS_ZIPAPP_OK); /* exactly 16 MiB */
+    CHECK_EQ_INT(fs_zipapp_list_build(four, 4, NULL, &list), FS_ZIPAPP_OK); /* exactly 16 MiB */
     const fs_archive_entry five[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES), F("b", FS_EXTRAS_MAX_FILE_BYTES), F("c", FS_EXTRAS_MAX_FILE_BYTES),
                                      F("d", FS_EXTRAS_MAX_FILE_BYTES), F("e", 1)};
-    CHECK_EQ_INT(fs_zipapp_list_build(five, 5, &list), FS_ZIPAPP_TOO_BIG);
+    CHECK_EQ_INT(fs_zipapp_list_build(five, 5, NULL, &list), FS_ZIPAPP_TOO_BIG);
     /* the CIA does not count towards the 16 MiB of files */
     const fs_archive_entry withcia[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES), F("b", FS_EXTRAS_MAX_FILE_BYTES), F("c", FS_EXTRAS_MAX_FILE_BYTES),
                                         F("d", FS_EXTRAS_MAX_FILE_BYTES), F("x.cia", FS_ZIPAPP_MAX_CIA)};
-    CHECK_EQ_INT(fs_zipapp_list_build(withcia, 5, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_list_build(withcia, 5, NULL, &list), FS_ZIPAPP_OK);
     /* more entries than a zip may list is the lister's refusal; here too */
-    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_ARCHIVE_MAX_ENTRIES + 1, &list), FS_ZIPAPP_TOO_MANY);
+    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_ARCHIVE_MAX_ENTRIES + 1, NULL, &list), FS_ZIPAPP_TOO_MANY);
 }
 
 static void test_empty_and_dirs_only(void)
 {
-    CHECK_EQ_INT(fs_zipapp_list_build(NIMBUS, 0, &list), FS_ZIPAPP_NOTHING);
+    CHECK_EQ_INT(fs_zipapp_list_build(NIMBUS, 0, NULL, &list), FS_ZIPAPP_NOTHING);
     const fs_archive_entry d[] = {D("a/"), D("a/b/")};
-    CHECK_EQ_INT(fs_zipapp_list_build(d, 2, &list), FS_ZIPAPP_NOTHING);
+    CHECK_EQ_INT(fs_zipapp_list_build(d, 2, NULL, &list), FS_ZIPAPP_NOTHING);
 }
 
 static void test_messages(void)

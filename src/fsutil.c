@@ -1075,7 +1075,7 @@ bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const
             log_not_copied(app_name, plan, i, lang);
             return false;
         }
-        fs_write_req req = {it->target, data, len, FS_KIND_FILE, it->sha256, false, lang}; /* the bytes must be the planned ones */
+        fs_write_req req = {it->target, data, len, it->payload ? FS_KIND_FIRM : FS_KIND_FILE, it->sha256, false, lang}; /* the bytes must be the planned ones */
         char werr[220] = "";
         bool ok = fs_safe_write(&req, werr, sizeof(werr));
         free(data);

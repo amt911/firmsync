@@ -36,7 +36,7 @@ bool fs_pick_kind_of_pattern(const char *name, fs_choice_kind *kind)
         *kind = FS_CHOICE_3DSX;
     } else if (fs_path_has_suffix(name, ".cia")) {
         *kind = FS_CHOICE_CIA;
-    } else if (fs_path_has_suffix(name, ".zip")) {
+    } else if (fs_path_has_suffix(name, ".zip") || fs_path_has_suffix(name, ".7z")) {
         *kind = FS_CHOICE_ZIP;
     } else {
         return false;

@@ -158,12 +158,14 @@ These rules come from the spec and from what a bad write costs: a console that n
   and byte count checked, `AM_CancelCIAInstall` on failure. Same/older version: a second confirmation, then
   `AM_DeleteTitle`. Never NAND media, `AM_InstallFirm` or ticket deletion. `check-writers` lists the AM write calls.
 - **Self-update is the one exception to "never write over the running binary"**: `src/self.c` only, for `FirmSync.3dsx` (safe write at argv[0]) or `FirmSync.cia` (AM, own title ID only, never delete-first) from the build's `SELF_REPO`, published, non-prerelease, newer, with GitHub's SHA-256. Dev builds never update.
-- **Per-app extras are plain SD files from `3ds/firmsync/extras/<app>/`**, planned by `core/extras.c` (limits, entry-style
-  path rules, `fs_extras_dest_check` twice: at plan time and right before each write) and written only through
-  `fs_safe_write`; never `boot.firm`, `boot.3dsx`, `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`,
+- **Per-app extras are plain SD files from `3ds/firmsync/extras/<app>/`**, planned by `core/extras.c` (limits, path rules,
+  `fs_extras_dest_check` at plan time and right before each write) and written only through `fs_safe_write`;
+  never `boot.firm`, `boot.3dsx`, `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`,
   a Luma/GodMode9 file (nor one GodMode9's release tracks in `state.json`) or an app path. Update never overwrites a different
   file: it writes `<file>.new`; under `gm9/` neither does install. Names ASCII only, no `~digit`, no leading space; apply re-checks the SD.
   Kept settings (`keep` in `apps.ini`) sync both ways through the same rules plus `fs_keep_extras_target_ok`.
+- **One way into `luma/payloads/` for an app**: `payload = <exact name>.firm` of a zip app, SD only, never CTRNAND; a valid FIRM,
+  never GodMode9's, one section per name (`fs_extras_payload_check`, twice).
 - **A `.firm` is validated before it is written anywhere**: magic, every section's offset and size
   inside the file, every section's SHA-256 against the header. Not valid → abort, nothing written.
 - **Luma goes to CTRNAND only after it has booted**: a plain offer needs the running Luma to equal the SD
@@ -203,9 +205,8 @@ systemd-run --user --scope --quiet -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwa
 **The container build is the exception that proves the rule: a `systemd-run` scope around `podman run`
 does not cap the container** — rootless podman starts it under its own conmon scope, outside yours.
 `tools/dkp.sh` therefore passes `--memory` to podman itself. Check that a ceiling reaches the process
-doing the work (`cat /proc/<pid>/cgroup`), never that the wrapper said it applied one. Why this is a
-rule: an uncapped mutation run once took this 31 GB box down hard enough to need a power cycle, and
-its starved results were inflated garbage (see the claude-md template, § *Heavy jobs*).
+doing the work (`cat /proc/<pid>/cgroup`), never that the wrapper said it applied one. Why: an
+uncapped mutation run once took this 31 GB box down, and its starved results were garbage.
 
 ## Licensing & provenance
 
@@ -233,6 +234,7 @@ firmsync/
 ├── resources/              # icon, banner, banner audio, RSF for the CIA
 ├── romfs/                  # cacert.pem
 ├── lib/cJSON/              # vendored, MIT (v1.7.19)
+├── lib/lzma-sdk/           # vendored, public domain: 7z decoder
 ├── lib/noto-sans/          # vendored, OFL 1.1 (v2.015): the Makefile builds romfs/fonts/*.bcfnt (gitignored)
 ├── include/                # headers shared by src/ and tests/
 ├── src/
@@ -352,7 +354,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
 - **2026-12-09, after `docs/RESEARCH.md`** —
   - **Luma SD → CTRNAND sync is a mismatch check that writes**: FirmSync always compares the CTRNAND
     `boot.firm` with the SD one (read-only); when they differ it syncs them through the safe-write
-    function, with every check in *Console safety*, whatever the reason for the mismatch. Agent's reading, part of the proposal the user approved: if the user
+    function, with every check in *Console safety*, whatever the reason for the mismatch. If the user
     created `sdmc:/luma/.i_am_fine_with_outdated_luma_on_nand` (Luma's own opt-out), FirmSync shows
     the mismatch and does not write unless the user forces it.
   - **Updating Luma also updates `boot.3dsx` and `config/ssl/cacert.pem`** from the same release zip
@@ -364,8 +366,7 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **A graphical UI comes now, not at milestone 9** (user, after seeing the text console: "me
     gustaría que tuviera interfaz chulo, no solo texto"). The user chose style **"A · Noche"** among
     three mockups (dark navy cards, status pills, 2×2 touch buttons A/X/Y/L, citro2d with the
-    console's system font). Built on `feat/ui-citro2d` against `include/ui/model.h`, then wired to the
-    milestone 4 data.
+    console's system font).
   - **English by default, Spanish from the UI** (user, 2026-12-09: "el idioma por defecto es el
     inglés, con la posibilidad de cambiarlo al español por interfaz"). Overrides the spec's "Mensajes
     al usuario en español": every on-screen string (UI labels, app and core messages) comes in both,
@@ -376,7 +377,6 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     `nand:/rw/luma/payloads/GodMode9.firm` with the SD payload (read-only); a mismatch or a missing
     file offers the copy, with the on-screen confirmation and the safe-write function. Default
     `ctrnand_payload_sync = true` (the spec had false). Payload only — GM9 runs without `gm9/`.
-    Ships in milestone 6 with Luma's.
   - **"Venga, dale a todo"** (2026-12-09): plan and run milestone 4 and the UI without a plan-approval round.
   - **The research and milestone 3 PRs were pushed, opened and merged by the agent** ("mergealo tú
     directamente"), per PR: the *never push / never merge* defaults below stand for anything else.
@@ -396,10 +396,11 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     push to `main`, no release.
   - **Agent releases, user-asked** (2026-12-10): `v0.1.0`, `v0.2.0`, then "en cada paso genera versión": one per fix/feature.
   - **Zip apps** (2026-12-10, "me parece bien"): `docs/superpowers/specs/2026-12-10-zip-apps-design.md`; then a non-blocking check.
+    open_agb_firm (2026-12-29: "SOLO vayan a ctrnand luma y gm9"): `…/2026-12-29-payload-apps-design.md`.
   - **Explicit go for the CTRNAND milestones** (user, 2026-12-10: "Te doy el visto bueno"; "Y quiero que esté en la nand"):
     covers 6 and 7; only 6 writes Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
-    todo hecho": report when all is done. Hardware results and releases stay the user's. Two agents at once on 5–8 ("2 a la vez").
+    todo hecho": report when all is done. Hardware results and releases stay the user's.
   - **Crisp text** (2026-12-10): `docs/superpowers/specs/2026-12-10-crisp-text-design.md`.
   - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels (no threads until 2026-12-23).
   - 2026-12-11: kept settings (`keep`, both ways, asks per app), UI polish, busy navigation, self-check:

@@ -392,6 +392,21 @@ Escribe la NAND (ticket) y la SD. **Antes: copia de seguridad de la NAND con God
 5. **Rechazos**: un zip con dos `.cia`, o una ruta con `..`, no se instala (mensaje en la fila y motivo completo en `log.txt`); nada se escribe.
 - Me mandas: foto de cada pregunta y del mensaje final, `state.json`, `log.txt`, el SHA-256 de los archivos de la SD y del zip.
 
+### Apps — open_agb_firm (consola real)
+
+No escribe la NAND: solo la SD. Aun así, primero `dry_run = true`.
+
+1. Copia la sección `[open_agb_firm]` de `docs/apps.ini` a tu `sdmc:/3ds/firmsync/apps.ini`.
+2. **Simulacro**: página Apps, **A**, luego **X** sobre `open_agb_firm`. La pregunta dice `FIRM (válido): SD luma/payloads/open_agb_firm.firm`,
+   `Archivos: 2 (…)`, `zip: GitHub: solo tamaño, sin suma de comprobación` y `Mantén START al arrancar para elegir payload`. PASS: tras **Sí**, nada cambia en la SD.
+3. **Real**: lo mismo. PASS: existen `luma/payloads/open_agb_firm.firm` y `3ds/open_agb_firm/gba_db.bin`; en la raíz de la SD no aparece ningún
+   `LICENSE*.txt` ni `README.md`; la fila pasa a `Al día`. Con la versión `beta_2024-12-24`, los SHA-256 son `640c00a7…edcf5` y `08c92403…3856b`.
+4. Apaga, enciende manteniendo **START**: PASS si Luma enseña un menú con GodMode9 y open_agb_firm, y los dos arrancan.
+5. Enciende sin tocar nada: PASS si la consola arranca como siempre.
+6. Vuelve a FirmSync: PASS si Luma y GodMode9 siguen «Al día» y sus copias en CTRNAND no piden nada nuevo.
+- Volver atrás: borra `luma/payloads/open_agb_firm.firm` (o renombra su `.bak`) y la carpeta `3ds/open_agb_firm/`.
+- Me mandas: foto de la pregunta y del menú de Luma, y `log.txt`.
+
 ### Apps — varios archivos que coinciden: preguntar (consola real)
 
 Copia `apps.ini` antes de empezar. El selector **guarda `apps.ini` aunque `dry_run = true`**: es una edición tuya explícita (igual que el navegador de Universal-DB); el simulacro cubre las instalaciones, no esa edición.

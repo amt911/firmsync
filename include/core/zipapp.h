@@ -25,6 +25,7 @@ typedef enum {
     FS_ZIPAPP_CIA_TOO_BIG,  /* the .cia is over FS_ZIPAPP_MAX_CIA */
     FS_ZIPAPP_TOO_MANY,     /* more entries than FS_ARCHIVE_MAX_ENTRIES, or more files than the extras' limit */
     FS_ZIPAPP_TOO_BIG,      /* a file over FS_EXTRAS_MAX_FILE_BYTES, or the files together over FS_EXTRAS_MAX_BYTES */
+    FS_ZIPAPP_NO_PAYLOAD,   /* the `payload` of apps.ini is not a file at the top of the archive */
     FS_ZIPAPP_NOTHING,      /* no .cia and no file: nothing to install */
 } fs_zipapp_result;
 
@@ -33,13 +34,16 @@ typedef struct {
     size_t nfiles;                 /* the other files, in entry order; directories are skipped */
     size_t file_index[FS_EXTRAS_MAX_FILES];                /* their entries */
     char rel[FS_EXTRAS_MAX_FILES][FS_EXTRAS_REL_MAX];      /* their path below the SD root */
+    int payload;                   /* which of the files is the payload (rel = luma/payloads/<name>), -1 for none */
+    size_t nleft_out;              /* with a payload: the other files at the top of the archive (readme, licences), not installed */
     char detail[320];              /* on a refusal: the entry (or the entries) at fault; "" otherwise */
 } fs_zipapp_list;
 
 /* Checks EVERY entry (the CIA's and the directories' too) and sorts them. On a refusal `out` has no CIA and no file, and
  * `detail` names the entry. The limits are those of the extras (64 files, 4 MiB each, 16 MiB together; the CIA is not
- * counted) because the files go through the same plan. */
-fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n, fs_zipapp_list *out);
+ * counted) because the files go through the same plan. `payload` (NULL or "" = none): the file of that name at the top of the
+ * archive goes to luma/payloads/, and of the rest only what is inside a folder is mirrored, as such releases tell the user to copy. */
+fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n, const char *payload, fs_zipapp_list *out);
 
 /* The bytes of one entry as they are inflated: the header's size is only a claim. `expected` is that claim, `cap` the most the
  * caller accepts for it (FS_ZIPAPP_MAX_CIA, FS_EXTRAS_MAX_FILE_BYTES); take() every block as it comes out, and stop and fail
