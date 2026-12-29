@@ -498,3 +498,19 @@ first and creates the database only when AM says it is not available; never with
 - Reproduced and checked in Azahar with the real Nimbus 2.2.0: installed, `state.json` removed, `v0.8.0` says "No instalada", this one "Al día".
 - Downloading a release asset does not count against GitHub's API limit (measured: 20 used before and after).
 - Not changed: files on the SD that FirmSync did not write are never replaced, so an update of such an app leaves its files as `<file>.new`.
+
+## Downloads were slow: the drawing went first, and the SD got 1 KiB writes (2026-12-29)
+
+- The user saw FirmSync download much slower than Universal-Updater. Differences found by reading its `source/utils/download.cpp` and
+  `queueSystem.cpp` (5ae9a32): its download thread has a **higher** priority than the drawing (ours had a lower one), and it writes the SD
+  in 384 KiB blocks from a second thread.
+- libctru's devoptab gives no `st_blksize`, so stdio's buffer is 1 KiB: a 16 KiB piece from curl became a write of up to 1 KiB plus one of about
+  15 KiB. `fs_chunk_open` now sets a 256 KiB buffer. A full card can therefore show up at `fs_chunk_close`: its callers check it.
+- `fs_work_ahead`: the worker goes before the main thread once a body passes 64 KiB, until the job ends. Not from the start: the TLS
+  handshake only computes and would stop the screen.
+- Azahar (2.4 MiB CIA, real network): 2348 and 2283 KiB/s before, 2399 and 2413 after; frames drawn meanwhile 91-101 -> 44-62. Small,
+  because **the emulator's SD and Wi-Fi are nearly free**: how much a console gains is only known from its log.
+- `log.txt` now has a line per body of 256 KiB or more: `perf download: ... KiB in ... ms (... KiB/s), ... ms storing it`. SHA-256 is about
+  200 ms per MiB of the "storing" (measured in Azahar); the rest is the SD.
+- Tried and dropped: an unrolled SHA-256, 5 % faster in Azahar (200 -> 189 ms per MiB), not worth new code in a checked function. Raising
+  `CURLOPT_BUFFERSIZE` was not tried: a TLS record is 16 KiB at most.

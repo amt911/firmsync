@@ -32,6 +32,7 @@ void fs_net_stats_take(fs_net_stats *out); /* returns the totals and zeroes them
 void fs_net_set_github_token(const char *token);
 bool fs_net_github_token_refused(void); /* GitHub said 401 to it */
 
+/* A body of 256 KiB or more leaves a "perf download" line in the log (core/perf.h). */
 bool fs_net_init(fs_lang lang, char *err, size_t errlen);
 void fs_net_exit(void);
 

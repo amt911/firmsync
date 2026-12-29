@@ -45,3 +45,10 @@ void fs_perf_line(fs_perf *p, uint64_t now_ms, const char *what, uint32_t reques
              (unsigned long)requests, (unsigned long)connections, (unsigned long)connect_ms, (unsigned long)p->frames,
              (unsigned long)p->max_gap_ms, p->at);
 }
+
+void fs_perf_transfer_line(uint64_t bytes, uint32_t ms, uint32_t store_ms, uint32_t frames, int rcvbuf, char *out, size_t n)
+{
+    unsigned long long rate = ms > 0 ? (unsigned long long)(bytes * 1000 / 1024 / ms) : 0;
+    snprintf(out, n, "perf download: %llu KiB in %lu ms (%llu KiB/s), %lu ms storing it, %lu frames, socket buffer %d",
+             (unsigned long long)(bytes / 1024), (unsigned long)ms, rate, (unsigned long)store_ms, (unsigned long)frames, rcvbuf);
+}

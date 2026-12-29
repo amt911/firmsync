@@ -207,6 +207,9 @@ know** — `read <file>:<line>`, `ran <command>`, `sha256sum`. A line without it
 - SD reads were not the problem: hashing takes 33 `FSFILE_Read` calls per MiB (largest 64512 bytes). *(measured in Azahar)*
 - `src/core/textcache.c` keeps up to 160 laid-out strings; when it is full the UI clears it and its text buffer at the next frame's start.
 
+- Since 2026-12-29 a download's body raises the worker above the main thread until the job ends (`fs_work_ahead`), and the chunk writer has a
+  256 KiB buffer; see `docs/FINDINGS.md`.
+
 ## Menu sounds (2026-12-27)
 
 - `src/core/ui_sound.c` says which cue an event gives; `src/sound.c` plays it through NDSP on two channels in turn. A move less than 80 ms

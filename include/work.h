@@ -12,6 +12,9 @@ typedef void (*fs_work_fn)(void *arg);
  * the caller is the worker itself. */
 void fs_work_run(fs_work_fn job, void *arg, fs_work_fn tick, void *tick_ctx);
 bool fs_work_on_worker(void); /* is this code running on the worker? The functions that write refuse to */
+/* From a job: until it ends it goes before the main thread, for work that mostly waits (a download) and loses speed each time a frame
+ * is drawn first. Never for work that only computes: the screen would stop. Does nothing outside the worker. */
+void fs_work_ahead(void);
 void fs_work_exit(void);      /* ends the thread and waits for it */
 
 #endif
