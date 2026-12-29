@@ -534,6 +534,7 @@ static void test_installed_title(void)
     setup();
     cfg.apps[0].format = FS_APP_FMT_ZIP;
     strcpy(cfg.apps[0].zip_asset, "*");
+    strcpy(cfg.apps[0].cia_asset, "*.cia");
     CHECK(fs_state_set_cia_head(&st, repo, "Anemone3DS.cia", "v3.0.1", "", ID, 3073));
     CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
 }
