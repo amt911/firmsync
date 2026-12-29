@@ -633,7 +633,9 @@ No escribe en la NAND. Usa la misma consola, la misma Wi-Fi y la misma app en la
 1. Con la v0.9.0, instala una app grande (por ejemplo Red-Viper) y cronometra solo la barra de descarga.
 2. Con la versión nueva, repítelo. PASS: tarda claramente menos.
 3. Mientras descarga, mueve la selección y cambia de página. PASS: la pantalla responde, aunque vaya algo menos fluida que antes.
-4. En `sdmc:/3ds/firmsync/log.txt` busca `perf download:`. Manda esas líneas y di si es una Old o una New 3DS: dicen los KiB/s y
+4. Durante una descarga grande pulsa HOME, vuelve a la app y deja que termine. Aparte, pulsa **B** un momento durante una comprobación.
+   PASS: HOME responde, la descarga acaba o da un error claro, y B cancela la comprobación. Importa sobre todo en una Old 3DS.
+5. En `sdmc:/3ds/firmsync/log.txt` busca `perf download:`. Manda esas líneas y di si es una Old o una New 3DS: dicen los KiB/s y
    cuánto tiempo se fue en guardar.
 
 ## Sonidos del menú

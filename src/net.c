@@ -46,7 +46,7 @@ typedef struct {
     long status, connections;
     curl_off_t connect_us;
     int rcvbuf;
-    uint32_t frames; /* the main thread's */
+    uint32_t ticks; /* calls of show_progress; the main thread's */
 } transfer;
 
 /* One handle for every request: curl keeps its open connections and TLS sessions in it. Every option is dropped after each request. */
@@ -193,7 +193,7 @@ static void show_progress(void *ud)
     LightLock_Lock(&t->lock);
     uint64_t done = (uint64_t)t->done, total = (uint64_t)t->total;
     LightLock_Unlock(&t->lock);
-    t->frames++;
+    t->ticks++;
     if (!t->fn(t->ctx, done, total)) {
         LightLock_Lock(&t->lock);
         t->cancel = true;
@@ -307,7 +307,7 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
     stats_add(t.connections, t.connect_us);
     if (body.len >= BIG_BODY) {
         char line[200];
-        fs_perf_transfer_line(body.len, ticks_ms(body.last - body.first), ticks_ms(body.storing), t.frames, t.rcvbuf, line, sizeof(line));
+        fs_perf_transfer_line(body.len, ticks_ms(body.last - body.first), ticks_ms(body.storing), t.ticks, t.rcvbuf, line, sizeof(line));
         fs_log("%s", line);
     }
     curl_easy_reset(c); /* no option outlives its request (they point into this stack frame); the connections stay */

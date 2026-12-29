@@ -6,7 +6,7 @@
 
 #define WORK_STACK (64 * 1024) /* a TLS handshake runs on it (the main thread has 32 KiB by default) */
 #define FRAME_NS 16600000LL
-#define MIN_WAIT_NS 2000000LL /* the worker's share when a tick takes longer than a frame: it only runs while the main thread sleeps */
+#define MIN_WAIT_NS 2000000LL /* the worker's share when a tick takes longer than a frame: unless it is ahead (fs_work_ahead), it only runs while the main thread sleeps */
 
 static struct {
     Thread thread;
@@ -49,7 +49,7 @@ static bool ensure_thread(void)
     s32 prio = 0x30;
     svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
     w.prio = prio + 1;
-    w.thread = threadCreate(worker, NULL, WORK_STACK, w.prio, -2, false); /* a lower priority: drawing always goes first */
+    w.thread = threadCreate(worker, NULL, WORK_STACK, w.prio, -2, false); /* a lower priority: drawing goes first, except after fs_work_ahead */
     if (w.thread == NULL) {
         w.failed = true;
         fs_log("WARNING no worker thread: the screen will stop while waiting");

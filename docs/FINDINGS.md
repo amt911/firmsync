@@ -508,7 +508,7 @@ first and creates the database only when AM says it is not available; never with
   15 KiB. `fs_chunk_open` now sets a 256 KiB buffer. A full card can therefore show up at `fs_chunk_close`: its callers check it.
 - `fs_work_ahead`: the worker goes before the main thread once a body passes 64 KiB, until the job ends. Not from the start: the TLS
   handshake only computes and would stop the screen.
-- Azahar (2.4 MiB CIA, real network): 2348 and 2283 KiB/s before, 2399 and 2413 after; frames drawn meanwhile 91-101 -> 44-62. Small,
+- Azahar (2.4 MiB CIA, real network): 2348 and 2283 KiB/s before, 2399 and 2413 after; turns of the main thread meanwhile 91-101 -> 44-62. Small,
   because **the emulator's SD and Wi-Fi are nearly free**: how much a console gains is only known from its log.
 - `log.txt` now has a line per body of 256 KiB or more: `perf download: ... KiB in ... ms (... KiB/s), ... ms storing it`. SHA-256 is about
   200 ms per MiB of the "storing" (measured in Azahar); the rest is the SD.
