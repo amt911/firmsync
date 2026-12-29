@@ -27,7 +27,7 @@ test: $(TEST_BINS)
 	@echo "== tools/gen-font-chars.py --selftest"; python3 -I -B tools/gen-font-chars.py --selftest
 	@echo "== tools/check-fonts.py --selftest"; python3 -I -B tools/check-fonts.py --selftest
 	@echo "== tools/check-cia-version.py --selftest"; python3 -I -B tools/check-cia-version.py --selftest
-	@echo "== tools/sharpen-fonts.py --selftest"; python3 -I -B tools/sharpen-fonts.py --selftest
+	@echo "== tools/crop-fonts.py --selftest"; python3 -I -B tools/crop-fonts.py --selftest
 	@echo "== tools/gen-ui-sprites.py --selftest"; python3 -I -B tools/gen-ui-sprites.py --selftest
 	@echo "== tools/gen-ui-sprites.py --check"; python3 -I -B tools/gen-ui-sprites.py --check
 	@echo "== tools/gen-sounds.py --selftest"; python3 -I -B tools/gen-sounds.py --selftest

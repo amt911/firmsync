@@ -251,8 +251,7 @@ firmsync/
 ```
 
 `src/core/` is the mechanical form of the spec's "pure logic doesn't depend on libctru": the host
-build has no libctru headers, so a `#include <3ds.h>` there fails `make test`. Directories are created
-in the milestone that needs them.
+build has no libctru headers, so a `#include <3ds.h>` there fails `make test`.
 
 ## Commands
 
@@ -262,7 +261,7 @@ tools/dkp.sh make cia         # .cia — the container gets makerom/bannertool f
 tools/dkp.sh make clean
 tools/dkp.sh make CFLAGS_EXTRA="-DFIRMSYNC_UI_DEMO -DFIRMSYNC_UI_DEMO_SCREEN=n"   # UI demo (sample data) on
                               # screen n: 0 main, 1 confirm, 2 log, 3 progress, 4 Universal-DB icons (sheets seeded); add -DFIRMSYNC_UI_DEMO_LANG=1
-                              # for Spanish. make clean first when switching flags: objects are not rebuilt
+                              # for Spanish; -DFIRMSYNC_NO_WIDE for Azahar. make clean first when switching flags: objects are not rebuilt
 tools/dkp.sh make CFLAGS_EXTRA=-DFIRMSYNC_AUTORUN   # emulator smoke build: checks, downloads and INSTALLS an app once, no input and NO confirmation dialog
                               # (never ship it; CI builds without it). -DFIRMSYNC_AUTORUN_CONFIRM stops at the install dialog; -DFIRMSYNC_START_PAGE=1 opens the Apps page
 make test                     # host tests of src/core/ (system gcc, ASan + UBSan); make test-<name> for one
@@ -277,7 +276,7 @@ tools/dkp.sh bash -c 'NM=$DEVKITARM/bin/arm-none-eabi-nm tools/check-writers.sh 
 Host goals (`test`, `coverage`, `mutation`, `firmcheck`, `venv`, `host-clean`, `check-writers`) need no devkitPro and
 cannot be mixed with 3DS goals in one `make` call.
 A *(planned)* command moves to the runnable list in the same change that makes it exist.
-Native devkitPro (`dkp-pacman`) is in the README; agents use the container, so nothing system-wide is installed.
+Native devkitPro is in the README; agents use the container.
 
 ## Tests — the rules that bind every branch
 
@@ -404,7 +403,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels (no threads until 2026-12-23).
   - 2026-12-11: kept settings (`keep`, both ways, asks per app), UI polish, busy navigation, self-check:
     docs/superpowers/specs/2026-12-11-{keep-settings,ui-polish,busy-nav-self-launch}-design.md
-  - 2026-12-23: one worker thread (`src/work.c`) for waits, never writes; menu sounds.
+  - 2026-12-29: 800 px top screen (specs/2026-12-29-wide-text-design.md).
+  - 2026-12-23: one worker thread (`src/work.c`), never writes; menu sounds.
 
 ## Git & GitHub
 

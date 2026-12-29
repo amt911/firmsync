@@ -464,3 +464,16 @@ first and creates the database only when AM says it is not available; never with
 - Fix: `fs_apps_installed_title` (record, else the ID the last check used, else the head cached in `state.json`: one per
   repo, so not enough for ftpd and ftpd-classic). A skipped app now has a log line.
 - Same gap in zip apps: one whose zip holds only a CIA has no file records. Its CIA record counts now.
+
+## Text still pixelated: the 800 px mode, and what Azahar shows of it (feat/wide-text, 2026-12-29)
+
+- Cutting the anti-aliasing fringe (fix/text-blur above) traded blur for visible steps. `tools/sharpen-fonts.py` is gone; the top
+  screen uses `gfxSetWide(true)` with fonts baked at twice the size. Call it before `C2D_CreateScreenTarget`; citro2d keeps
+  400x240 coordinates, but `C3D_SetScissor` takes framebuffer ones: the long side is 800.
+- **Azahar (2127.1) shows only the left half of the 800 px mode, stretched to the whole screen** (its settings.h lists the mode as
+  future work). Not a bug of the app. Build with `-DFIRMSYNC_NO_WIDE` for emulator work; that is also what an Old 2DS shows.
+- A doubled font's baseline can be an odd row (it is not at the baked sizes today): `fs_ui_font_top` puts the baseline, not the line's top, on a whole pixel.
+- A BCFNT's CWDH and CMAP blocks come **after** the sheets, and FINF and the block chains hold absolute file offsets: shrinking a
+  sheet must lower them (`tools/crop-fonts.py`).
+- Several `tools/azahar/run.sh` started in the same instant can get the same Xvfb display (`xvfb-run -a` races) and then
+  photograph each other's window. Start them about 5 s apart.

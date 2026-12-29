@@ -1,26 +1,51 @@
 #include "core/ui_font.h"
 
+#include "core/shape.h"
+
 #include <string.h>
 
-/* Em sizes of the baked fonts, from the smallest. */
-static const int SLOT_PX[FS_UI_FONT_SLOTS] = { 8, 9, 10, 11, 12, 14 };
+/* Em sizes the text is drawn at, from the smallest: one texel per pixel, and the 800 px mode's (baked at twice the size). */
+static const int NORMAL_PX[FS_UI_FONT_SLOTS] = { 8, 9, 10, 11, 12, 13, 14, 16 };
+static const int WIDE_PX[] = { 8, 9, 10, 11, 12, 14 };
 
-int fs_ui_font_slot_px(int slot)
+int fs_ui_font_nslots(bool wide)
 {
-    return (slot >= 0 && slot < FS_UI_FONT_SLOTS) ? SLOT_PX[slot] : 0;
+    return wide ? (int)(sizeof(WIDE_PX) / sizeof(WIDE_PX[0])) : FS_UI_FONT_SLOTS;
 }
 
-int fs_ui_font_slot(int px)
+int fs_ui_font_slot_px(bool wide, int slot)
+{
+    if (slot < 0 || slot >= fs_ui_font_nslots(wide))
+        return 0;
+    return wide ? WIDE_PX[slot] : NORMAL_PX[slot];
+}
+
+int fs_ui_font_file_px(bool wide, int slot)
+{
+    return fs_ui_font_slot_px(wide, slot) * (wide ? 2 : 1);
+}
+
+int fs_ui_font_slot(bool wide, int px)
 {
     int best = 0, bestd = 1 << 30;
-    for (int i = 0; i < FS_UI_FONT_SLOTS; i++) {
-        int d = px > SLOT_PX[i] ? px - SLOT_PX[i] : SLOT_PX[i] - px;
+    for (int i = 0; i < fs_ui_font_nslots(wide); i++) {
+        int have = fs_ui_font_slot_px(wide, i), d = px > have ? px - have : have - px;
         if (d < bestd) { /* strict: a tie keeps the smaller slot */
             bestd = d;
             best = i;
         }
     }
     return best;
+}
+
+bool fs_ui_wide_ok(bool known, int model)
+{
+    return known && model >= 0 && model <= 5 && model != 3;
+}
+
+float fs_ui_font_top(float y, float h, float lift, float base)
+{
+    return fs_shape_snap(y - h / 2.0f - lift + base) - base;
 }
 
 int fs_ui_font_fit(const float *widths, int n, float maxw)

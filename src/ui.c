@@ -70,6 +70,8 @@ typedef char key_y_matches_[(FS_UI_KEY_Y == KEY_Y) ? 1 : -1];
 typedef struct {
     C2D_Font font; /* NULL = system font */
     float scale;   /* native_scale() for a bundled font; PX() of the size for the system font */
+    float base;    /* pixels from the top of the line to its baseline (bundled fonts); 0 for the system font */
+    bool half;     /* 800 px mode: x may fall on a half pixel */
     float lift;    /* pixels the line is moved up so the letters, not the line box, are centred on y */
 } face;
 
@@ -88,8 +90,10 @@ struct fs_ui {
     laid laid[FS_TC_SLOTS];
     C2D_TextBuf buf;     /* glyphs of the strings drawn this frame that could not be kept */
     C2D_TextBuf measure; /* scratch for width measurements */
-    C2D_Font fonts[2][FS_UI_FONT_SLOTS]; /* [bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size; NULL until first used */
-    bool font_failed[2][FS_UI_FONT_SLOTS]; /* that one could not be loaded (logged once): strings of that size use the system font */
+    bool wide;           /* the top screen is in its 800x240 mode (every console but the Old 2DS) */
+    bool on_top;         /* the screen being drawn, or measured for */
+    C2D_Font fonts[2][2][FS_UI_FONT_SLOTS]; /* [wide set][bold][slot]: the bundled Noto Sans (romfs:/fonts), baked per pixel size; NULL until first used */
+    bool font_failed[2][2][FS_UI_FONT_SLOTS]; /* that one could not be loaded (logged once): strings of that size use the system font */
     bool fonts_ok;                       /* romfs was mounted at start: the bundled fonts may be used */
     C2D_SpriteSheet atlas; /* gfx/ui.t3s: white anti-aliased discs, marks, ring, dot and the logo, tinted at draw time; NULL = plain shapes */
     C2D_SpriteSheet udb_sheets[FS_UDB_SHEETS_MAX]; /* Universal-DB's icon sheets, loaded while its browser is open */
@@ -153,6 +157,25 @@ static float native_scale(C2D_Font font)
     return (float)C2D_FontGetInfo(font)->tglp->cellHeight / 30.0f;
 }
 
+/* The font set of the screen being drawn. */
+static bool wide_now(const fs_ui *ui)
+{
+    return ui->wide && ui->on_top;
+}
+
+/* Scale a font of the current set is drawn at: a wide one is baked at twice its size (include/core/ui_font.h). */
+static float set_scale(const fs_ui *ui, C2D_Font font)
+{
+    return native_scale(font) * (wide_now(ui) ? 0.5f : 1.0f);
+}
+
+/* The touch screen has no 800 px mode: its text is drawn this much larger than the mockup's sizes instead, where it fits
+ * (layout() steps down to the size that does). */
+#define BOTTOM_PX_UP 2.0f
+
+/* `f` = `font`, slot `slot` of the current set. */
+static void set_face(const fs_ui *ui, face *f, C2D_Font font, int slot);
+
 /* Noto Sans: the middle of lower-case and capital letters sits about 0.08 em below the middle of the line box (ascent 1.069,
  * descent 0.293, x-height 0.536, caps 0.714); a little more is lifted so a pill's text looks centred (checked in Azahar). */
 #define LIFT 0.1f
@@ -177,18 +200,27 @@ static bool glyph_cb(void *font, uint32_t cp)
 
 static C2D_Font font_at(fs_ui *ui, int bold, int slot);
 
+static void set_face(const fs_ui *ui, face *f, C2D_Font font, int slot)
+{
+    f->font = font;
+    f->scale = set_scale(ui, font);
+    f->lift = LIFT * (float)fs_ui_font_slot_px(wide_now(ui), slot);
+    f->half = wide_now(ui);
+    f->base = (float)C2D_FontGetInfo(font)->tglp->baselinePos * (f->half ? 0.5f : 1.0f);
+}
+
 /* Decides how the sanitized string `b` is drawn at "mockup size" px, and returns its width in that face.
- * - Bundled fonts (one texel per pixel, never a fractional scale of a bitmap): the baked size for px; when `maxw` > 0 and it is too wide,
+ * - Bundled fonts (one texel per pixel, or exactly two rows per pixel on the 800 px top screen; never another scale of a bitmap): the baked size for px; when `maxw` > 0 and it is too wide,
  *   the next smaller baked size that fits, else the string is cut with "…" at the size asked for.
  * - A string with a character the bundled font lacks (Japanese in a Universal-DB name) or bundled fonts that did not load:
  *   the system font as before: shrunk to at most 60 % when too wide, then cut with "…".
  * *shown is `b` or the cut copy in `e` (TEXT_MAX + 4 bytes). */
 static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, face *f, char *e, const char **shown)
 {
-    width_ctx wc = { ui, { NULL, 1.0f, 0.0f } }; /* filled in below */
+    width_ctx wc = { ui, { NULL, 1.0f, 0.0f, 0.0f, false } }; /* filled in below */
     float w;
     *shown = b;
-    int slot = fs_ui_font_slot((int)(px + 0.5f));
+    int slot = fs_ui_font_slot(wide_now(ui), (int)(px + 0.5f));
     C2D_Font reg = font_at(ui, 0, slot), main_font = font_at(ui, bold, slot);
     if (reg != NULL && main_font != NULL) {
         if (fs_ui_font_has_all(b, glyph_cb, reg)) {
@@ -196,7 +228,7 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
             float widths[FS_UI_FONT_SLOTS];
             C2D_Font sizes[FS_UI_FONT_SLOTS];
             sizes[0] = main_font;
-            widths[0] = measure(ui, main_font, b, native_scale(main_font));
+            widths[0] = measure(ui, main_font, b, set_scale(ui, main_font));
             if (maxw > 0.0f && widths[0] > maxw) {
                 n = slot + 1; /* every smaller baked size, the smallest is 8 px */
                 for (int i = 1; i < n; i++) {
@@ -205,7 +237,7 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
                         n = i;
                         break;
                     }
-                    widths[i] = measure(ui, sizes[i], b, native_scale(sizes[i]));
+                    widths[i] = measure(ui, sizes[i], b, set_scale(ui, sizes[i]));
                     if (widths[i] <= maxw) { /* the largest size that fits: smaller ones are never loaded for it */
                         n = i + 1;
                         break;
@@ -214,14 +246,11 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
             }
             fit = fs_ui_font_fit(widths, n, maxw);
             if (fit >= 0) {
-                f->font = sizes[fit];
-                f->scale = native_scale(f->font);
-                f->lift = LIFT * (float)fs_ui_font_slot_px(slot - fit);
+                set_face(ui, f, sizes[fit], slot - fit);
                 return widths[fit];
             }
-            wc.f.font = f->font = main_font;
-            wc.f.scale = f->scale = native_scale(f->font);
-            f->lift = LIFT * (float)fs_ui_font_slot_px(slot);
+            set_face(ui, f, main_font, slot);
+            wc.f = *f;
             fs_ui_font_ellipsize(b, e, TEXT_MAX + 4, maxw, width_cb, &wc);
             *shown = e;
             return measure(ui, f->font, e, f->scale);
@@ -229,6 +258,8 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
     }
     f->font = NULL;
     f->lift = 0.0f;
+    f->base = 0.0f;
+    f->half = false;
     f->scale = PX(px);
     w = measure(ui, NULL, b, f->scale);
     if (maxw > 0.0f && w > maxw) {
@@ -249,7 +280,10 @@ static float layout(fs_ui *ui, const char *b, float px, bool bold, float maxw, f
  * nothing to draw. */
 static bool lay_out(fs_ui *ui, const char *str, float px, bool bold, float maxw, laid *out)
 {
-    int slot = fs_tc_find(&ui->tc, str, px, bold, maxw);
+    bool wide = wide_now(ui);
+    if (!ui->on_top)
+        px += BOTTOM_PX_UP;
+    int slot = fs_tc_find(&ui->tc, str, px, bold, wide, maxw);
     if (slot >= 0) {
         *out = ui->laid[slot];
         return true;
@@ -260,7 +294,7 @@ static bool lay_out(fs_ui *ui, const char *str, float px, bool bold, float maxw,
     if (b[0] == '\0')
         return false;
     layout(ui, b, px, bold, maxw, &out->f, e, &shown);
-    slot = fs_tc_add(&ui->tc, str, px, bold, maxw, (int)strlen(shown), TEXT_GLYPHS); /* bytes >= glyphs */
+    slot = fs_tc_add(&ui->tc, str, px, bold, wide, maxw, (int)strlen(shown), TEXT_GLYPHS); /* bytes >= glyphs */
     /* Never drop text silently: when this frame's glyph buffer could overflow, submit what is queued
      * (drawing copies the glyphs into the GPU command queue) and start the buffer again. */
     if (slot < 0 && C2D_TextBufGetNumGlyphs(ui->buf) + TEXT_MAX > TEXT_GLYPHS) {
@@ -275,7 +309,7 @@ static bool lay_out(fs_ui *ui, const char *str, float px, bool bold, float maxw,
     return true;
 }
 
-/* Draws `str` with its vertical centre at y, on whole pixels. Control characters are drawn as spaces. `maxw` > 0: the text
+/* Draws `str` with its vertical centre at y, on whole pixels (half ones across in the 800 px mode). Control characters are drawn as spaces. `maxw` > 0: the text
  * never exceeds it (see layout()), except a lone "…" when maxw is narrower than that. Returns the drawn width. `bold` picks the Bold font; with the system font, the fallback,
  * it is faked by a second pass half a pixel right. */
 static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 color, int align,
@@ -284,8 +318,9 @@ static float text(fs_ui *ui, const char *str, float x, float y, float px, u32 co
     laid l;
     if (!lay_out(ui, str, px, bold, maxw, &l))
         return 0.0f;
-    float left = floorf((align == ALIGN_RIGHT ? x - l.w : align == ALIGN_CENTER ? x - l.w / 2.0f : x) + 0.5f);
-    float top = floorf(y - l.h / 2.0f - l.f.lift + 0.5f);
+    float left = align == ALIGN_RIGHT ? x - l.w : align == ALIGN_CENTER ? x - l.w / 2.0f : x;
+    left = l.f.half ? floorf(left * 2.0f + 0.5f) / 2.0f : floorf(left + 0.5f);
+    float top = fs_ui_font_top(y, l.h, l.f.lift, l.f.base);
     C2D_DrawText(&l.t, C2D_WithColor, left, top, 0.0f, l.f.scale, l.f.scale, color);
     if (bold && l.f.font == NULL)
         C2D_DrawText(&l.t, C2D_WithColor, left + 0.6f, top, 0.0f, l.f.scale, l.f.scale, color);
@@ -844,7 +879,7 @@ static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y)
 
 /* Rows of an Apps-style list, `scroll_px` px scrolled, the 2 px frame at `sel_px` (both are tween values, 38 px per row). The rows are
  * clipped to the list area (y 36 to 222) with the scissor: the top screen is rotated, so the framebuffer is 240 wide (x = 239 - y of the
- * screen) and 400 high (y = x of the screen), and the rectangle given is left 240 - 222, right 240 - 36 (docs/FINDINGS.md). */
+ * screen) and 400 high, 800 in the wide mode (y = x of the screen), and the rectangle given is left 240 - 222, right 240 - 36 (docs/FINDINGS.md). */
 static void draw_app_list(fs_ui *ui, const fs_ui_app_row *rows, int n, float sel_px, float scroll_px)
 {
     const int top = 36, bottom = top + LIST_ROW_PITCH * FS_UI_APPS_VISIBLE - 4;
@@ -852,7 +887,7 @@ static void draw_app_list(fs_ui *ui, const fs_ui_app_row *rows, int n, float sel
     if (first < 0)
         first = 0;
     C2D_Flush();
-    C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), 400);
+    C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), ui->wide ? 800 : 400);
     for (int i = first; i <= first + FS_UI_APPS_VISIBLE && i < n; i++)
         draw_app_row(ui, &rows[i], fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px));
     if (n > 0) /* an empty list has no row to frame */
@@ -1212,8 +1247,9 @@ static void frame_begin(fs_ui *ui)
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 }
 
-static void scene(C3D_RenderTarget *t)
+static void scene(fs_ui *ui, C3D_RenderTarget *t)
 {
+    ui->on_top = t == ui->top;
     C2D_TargetClear(t, C_BG);
     C2D_SceneBegin(t);
 }
@@ -1222,9 +1258,9 @@ void fs_ui_draw(fs_ui *ui, const fs_ui_model *m)
 {
     motion_update(ui, m);
     frame_begin(ui);
-    scene(ui->top);
+    scene(ui, ui->top);
     draw_top(ui, m);
-    scene(ui->bottom);
+    scene(ui, ui->bottom);
     draw_bottom_main(ui, m);
     C3D_FrameEnd(0);
 }
@@ -1294,9 +1330,9 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
             break;
         }
         frame_begin(ui);
-        scene(ui->top);
+        scene(ui, ui->top);
         draw_top(ui, m);
-        scene(ui->bottom);
+        scene(ui, ui->bottom);
         float e = entrance_p(open_ms);
         entrance_begin(e);
         draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st), icon);
@@ -1335,9 +1371,9 @@ fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *
             break;
         }
         frame_begin(ui);
-        scene(ui->top);
+        scene(ui, ui->top);
         draw_top(ui, m);
-        scene(ui->bottom);
+        scene(ui, ui->bottom);
         float e = entrance_p(open_ms);
         entrance_begin(e);
         draw_bottom_choice(ui, m->lang, title, lines, nlines, fs_ui_confirm_armed(&st));
@@ -1380,6 +1416,7 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
             src = clean;
         }
         log_measure_ctx mc = {ui};
+        ui->on_top = true; /* the rows are measured for the screen that shows them */
         fs_wrap_cfg cfg = {LOG_ROW_W, LOG_INDENT, log_measure, &mc};
         v.lines = src;
         v.nrows = fs_wrap_lines(src, nlines, &cfg, v.rows);
@@ -1420,9 +1457,9 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
         int first = (int)floorf(pos + 0.5f);
 
         frame_begin(ui);
-        scene(ui->top);
+        scene(ui, ui->top);
         draw_top_log(ui, m, &v, first);
-        scene(ui->bottom);
+        scene(ui, ui->bottom);
         draw_bottom_log(ui, m->lang, v.nrows, first);
         C3D_FrameEnd(0);
     }
@@ -1475,7 +1512,7 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
         scroll = fs_ui_apps_scroll(sel, scroll, n);
 
         frame_begin(ui);
-        scene(ui->top);
+        scene(ui, ui->top);
         draw_header(ui, m);
         uint64_t now = (uint64_t)osGetTime();
         float e = entrance_p(open_ms);
@@ -1484,7 +1521,7 @@ int fs_ui_pick_list(fs_ui *ui, const fs_ui_model *m, const char *title, const fs
         entrance_begin(e);
         draw_app_list(ui, rows, n, fs_tween_value(&sel_y, now), fs_tween_value(&scroll_y, now));
         entrance_end(e, 0, 28, 400, 212);
-        scene(ui->bottom);
+        scene(ui, ui->bottom);
         entrance_begin(e);
         draw_bottom_list(ui, m->lang, title, footer, sel, n);
         entrance_end(e, 0, 0, FS_UI_BOTTOM_W, 208);
@@ -1529,7 +1566,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
             fs_sound_play(FS_CUE_MOVE);
         frame_begin(ui);
         float e = entrance_p(open_ms);
-        scene(ui->top);
+        scene(ui, ui->top);
         draw_header(ui, m);
         entrance_begin(e);
         rrect_outline(ui, 8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
@@ -1543,7 +1580,7 @@ bool fs_ui_pick_files(fs_ui *ui, const fs_ui_model *m, const char *app_name, con
             text(ui, buf, 200, 168, 10, C_WARN, ALIGN_CENTER, false, 380);
         }
         entrance_end(e, 0, 28, 400, 212);
-        scene(ui->bottom);
+        scene(ui, ui->bottom);
         entrance_begin(e);
         text(ui, app_name, 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 296);
         for (int k = 0; k < FS_PICK_VISIBLE && st->scroll + k < st->n; k++) {
@@ -1594,19 +1631,20 @@ bool fs_ui_text_input(fs_ui *ui, const char *hint, char *out, size_t cap)
 
 /* The bundled fonts (romfs:/fonts, made by the Makefile from lib/noto-sans), enabled once romfs is mounted (the caller's
  * romfsInit comes after fs_ui_init) and each loaded the first time a string needs it: only the sizes the screens use take
- * linear memory (each is a 1024x1024 sheet, about 0.5 MB; the 12 of them were about 6 MB loaded at start). One that cannot
+ * linear memory (64 to 512 KB each, tools/crop-fonts.py). One that cannot
  * be loaded (romfs closed by the self-update, out of memory) is marked and logged once: strings of that size and weight are
  * drawn with the console's system font, as before; a font loaded once stays loaded until exit, so a string (and the log's
  * wrapped rows) keeps the face it was measured with. The app never fails to start over a font.
  * C2D_FontLoadSystem() would fail under Azahar without dumped system files; the NULL font is fine. */
 static void free_fonts(fs_ui *ui)
 {
-    for (int b = 0; b < 2; b++)
-        for (int i = 0; i < FS_UI_FONT_SLOTS; i++)
-            if (ui->fonts[b][i] != NULL) {
-                C2D_FontFree(ui->fonts[b][i]);
-                ui->fonts[b][i] = NULL;
-            }
+    for (int w = 0; w < 2; w++)
+        for (int b = 0; b < 2; b++)
+            for (int i = 0; i < FS_UI_FONT_SLOTS; i++)
+                if (ui->fonts[w][b][i] != NULL) {
+                    C2D_FontFree(ui->fonts[w][b][i]);
+                    ui->fonts[w][b][i] = NULL;
+                }
     ui->fonts_ok = false;
 }
 
@@ -1619,23 +1657,44 @@ void fs_ui_load_fonts(fs_ui *ui)
 
 static C2D_Font font_at(fs_ui *ui, int bold, int slot)
 {
-    if (!ui->fonts_ok || ui->font_failed[bold][slot]) {
+    int w = wide_now(ui);
+    if (!ui->fonts_ok || ui->font_failed[w][bold][slot]) {
         return NULL;
     }
-    if (ui->fonts[bold][slot] == NULL) {
+    if (ui->fonts[w][bold][slot] == NULL) {
         char path[48];
-        snprintf(path, sizeof(path), "romfs:/fonts/%s-%d.bcfnt", bold ? "bold" : "regular", fs_ui_font_slot_px(slot));
+        snprintf(path, sizeof(path), "romfs:/fonts/%s-%d.bcfnt", bold ? "bold" : "regular", fs_ui_font_file_px(w, slot));
         C2D_Font font = C2D_FontLoad(path);
         if (font == NULL) {
             fs_log("Font %s could not be loaded: using the system font for text of that size", path);
-            ui->font_failed[bold][slot] = true;
+            ui->font_failed[w][bold][slot] = true;
             return NULL;
         }
-        /* Baked at the exact size and drawn on whole pixels at scale 1.0: no filtering, or it would blur. */
-        C2D_FontSetFilter(font, GPU_NEAREST, GPU_NEAREST);
-        ui->fonts[bold][slot] = font;
+        /* Baked at the exact size and drawn on whole pixels at scale 1.0: no filtering, or it would blur. A wide font is halved
+         * in height: the linear filter falls midway between two rows and gives their mean, nearest would drop every other one. */
+        GPU_TEXTURE_FILTER_PARAM filter = w ? GPU_LINEAR : GPU_NEAREST;
+        C2D_FontSetFilter(font, filter, filter);
+        ui->fonts[w][bold][slot] = font;
     }
-    return ui->fonts[bold][slot];
+    return ui->fonts[w][bold][slot];
+}
+
+/* Whether this console's top screen has the 800 px mode. */
+static bool console_has_wide(void)
+{
+#ifdef FIRMSYNC_NO_WIDE /* for Azahar, which shows only the left half of the 800 px mode, and to see what an Old 2DS shows */
+    return false;
+#else
+    u8 model = 0xFF;
+    Result rc = cfguInit();
+    if (R_SUCCEEDED(rc)) {
+        rc = CFGU_GetSystemModel(&model);
+        cfguExit();
+    }
+    if (R_FAILED(rc))
+        fs_log("The console model could not be read (0x%08lX): the top screen stays at 400 px", (unsigned long)rc);
+    return fs_ui_wide_ok(R_SUCCEEDED(rc), model);
+#endif
 }
 
 fs_ui *fs_ui_init(const char **why)
@@ -1670,6 +1729,8 @@ fs_ui *fs_ui_init(const char **why)
     }
     C2D_Prepare();
 
+    ui->wide = console_has_wide();
+    gfxSetWide(ui->wide); /* before the target: it is made 800 or 400 px long. citro2d's coordinates stay 400x240 */
     ui->top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     ui->bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     ui->kept = C2D_TextBufNew(TEXT_GLYPHS);
@@ -1722,6 +1783,7 @@ void fs_ui_exit(fs_ui *ui)
         C3D_RenderTargetDelete(ui->bottom);
     C2D_Fini();
     C3D_Fini();
+    gfxSetWide(false); /* a text console may be opened after this (src/main.c) */
     gfxExit();
     free(ui);
 }

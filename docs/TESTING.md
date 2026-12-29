@@ -520,9 +520,13 @@ No escribe nada. Mira la consola con el 3D apagado y, si puedes, compara con la 
    apreciable, abrir por primera vez una pantalla (registro, Apps, confirmación) no se nota lento, y las descargas y la instalación
    de un CIA siguen funcionando (sin errores de memoria en `log.txt`).
 6. **Salir.** Pulsa START. PASS: vuelve al Homebrew Launcher (o al menú HOME si usas el `.cia`) sin cuelgue ni pantalla de error.
-7. **Bordes más duros (v0.5.1).** Compara con la v0.5.0, sobre todo los textos pequeños (`Running`/`En ejecución`, el pie, la barra
-   inferior). PASS: las letras se ven más definidas, sin la sombra gris al lado de los trazos verticales; las curvas y diagonales
-   siguen suaves (sin escalones marcados) y ninguna letra fina desaparece ni se corta.
+7. **Modo de 800 px (pantalla de arriba; todas menos la Old 2DS).** Compara con la v0.7.1. PASS: las letras de arriba se ven claramente
+   más finas y sin escalones, los márgenes son los de antes, y la lista de Apps se recorta bien arriba y abajo al desplazarla.
+   Prueba el 3D subido y bajado, HOME y volver, cerrar la tapa y abrirla, y el teclado de Universal-DB: la pantalla vuelve
+   entera. Al salir con START, el Homebrew Launcher (o el menú HOME) se ve normal.
+8. **Old 2DS.** PASS: la app se ve entera arriba (no media pantalla estirada ni rayas) y con las letras suaves, menos nítida que en las otras.
+9. **Pantalla táctil.** PASS: la letra es algo mayor que en la v0.7.1; nada se sale de su botón ni se corta donde antes cabía. Mira también
+   una confirmación larga (GodMode9, un CIA) y el progreso de una descarga.
 
 ## Iconos de Universal-DB
 

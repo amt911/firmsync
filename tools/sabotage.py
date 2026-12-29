@@ -453,6 +453,8 @@ ROWS = [
     # --- bundled UI font (src/core/ui_font.c) ---
     ("font-qmark", "'?' counts as a glyph the font has (mkbcfnt's alternate glyph is the '?' one)", "src/core/ui_font.c",
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || index != alter;", "test-ui_font"),
+    ("wide-old2ds", "the Old 2DS never gets the 800 px mode", "src/core/ui_font.c", " && model != 3;", ";", "test-ui_font"),
+    ("wide-unknown", "a model that could not be read keeps 400 px", "src/core/ui_font.c", "return known && model >= 0", "return (known || model < 9) && model >= 0", "test-ui_font"),
     ("font-missing", "a character the font lacks (the alternate glyph) still counts as missing", "src/core/ui_font.c",
      "return cp == ' ' || cp == '?' || index != alter;", "return cp == ' ' || cp == '?' || index != alter || index == alter;", "test-ui_font"),
     ("dialog-guard", "the dialog entrance ends inside the confirm guard", "include/core/anim.h",
