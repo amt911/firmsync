@@ -489,6 +489,39 @@ static void test_combine(void)
     CHECK(fs_app_part_offered(part(true, FS_APP_UPDATE), part(true, FS_APP_NOT_INSTALLED)));
 }
 
+/* The kept-settings sync asks this. cloudpoint, installed with FBI before FirmSync, has no CIA record: its settings were never
+ * saved although the Apps page said "Up to date" (user, 2026-12-29). */
+static void test_installed_title(void)
+{
+    const char *repo = "astronautlevel2/Anemone3DS";
+    setup();
+    cfg.apps[0].format = FS_APP_FMT_CIA;
+    strcpy(cfg.apps[0].cia_asset, "Anemone3DS*.cia");
+    /* never checked, never installed by FirmSync: not known */
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == 0);
+    /* installed by another tool: the cached head of the release's .cia names the title */
+    CHECK(fs_state_set_cia_head(&st, repo, "Anemone3DS.cia", "v3.0.1", "", ID, 3073));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == ID);
+    /* the head of another file of the release is another section's app */
+    strcpy(cfg.apps[0].cia_asset, "Other.cia");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == 0);
+    strcpy(cfg.apps[0].cia_asset, "Anemone3DS*.cia");
+    /* the head of another repository says nothing */
+    strcpy(cfg.apps[0].repo, "someone/else");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == 0);
+    /* Universal-DB's unique_ids, when the head could not be read */
+    fs_release_t udb = cia_release("v3.0.1", "2026-01-01T00:00:00Z");
+    udb.has_unique_id = true;
+    udb.unique_id = 0xBAFE0;
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, &udb) == ID);
+    strcpy(cfg.apps[0].repo, repo);
+    /* FirmSync's own record wins over the head */
+    CHECK(fs_state_set_cia(&st, ID + 0x100, 3073, repo, "v3.0.1", ""));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == ID + 0x100);
+    /* no such section */
+    CHECK(fs_apps_installed_title(&cfg, &st, 1, NULL) == 0);
+}
+
 static void test_missing(void)
 {
     const fs_app_status st[6] = {FS_APP_NOT_INSTALLED, FS_APP_UP_TO_DATE, FS_APP_NOT_INSTALLED, FS_APP_UPDATE, FS_APP_NOT_INSTALLED,
@@ -526,6 +559,7 @@ int main(void)
     test_cia_head_wanted();
     test_combine();
     test_updated();
+    test_installed_title();
     test_missing();
     return CHECK_DONE();
 }

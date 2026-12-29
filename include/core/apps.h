@@ -90,6 +90,12 @@ fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed
 /* How many sections of apps.ini on `repo` (without case) install a CIA: format cia, both or zip. */
 size_t fs_apps_cia_sections(const fs_config_t *cfg, const char *repo);
 
+/* The title ID of the CIA that section `app` (format cia or both) is, for asking AM whether it is installed without the network:
+ * its CIA record's; else, for an app another tool installed (it has no record), the one its release's .cia said, from the head
+ * cached in state.json, only if the head's file matches the section's `cia_asset`; else Universal-DB's `unique_ids` in `latest`
+ * (the last check's release, or NULL). 0 = not known. */
+uint64_t fs_apps_installed_title(const fs_config_t *cfg, const fs_state_t *st, size_t app, const fs_release_t *latest);
+
 int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id);
 
 /* "Several matching files" (FS_GH_MANY_ASSETS): ask the user when there is a screen to ask on, otherwise skip the app

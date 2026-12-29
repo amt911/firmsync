@@ -3280,8 +3280,8 @@ size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
 
 /* ===== kept settings (core/keep.h): the sync between the SD and extras/<section>/ ============================== */
 
-/* Installed according to local facts only: a .3dsx at its path, the CIA title AM lists (the one state.json recorded), or zip
- * files state.json recorded. Never what the release check found. */
+/* Installed according to local facts, so no network is needed: a .3dsx at its path, the CIA title AM lists (its ID from the record
+ * or, for an app another tool installed, from the release head cached in state.json), or zip files state.json recorded. */
 static bool keep_installed(const fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
@@ -3292,9 +3292,10 @@ static bool keep_installed(const fs_app *app, int i)
         return true;
     }
     if (e->format == FS_APP_FMT_CIA || e->format == FS_APP_FMT_BOTH) {
-        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->cia_asset, fs_apps_cia_sections(&app->cfg, e->repo) == 1);
-        if (rec != NULL) {
-            fs_am_title am = fs_am_query_title(rec->title_id);
+        /* an app another tool installed has no record: its title comes from what the check learned (latest_cia is zero before one) */
+        uint64_t id = fs_apps_installed_title(&app->cfg, &app->state, (size_t)i, &app->apps[i].latest_cia);
+        if (id != 0) {
+            fs_am_title am = fs_am_query_title(id);
             return am.queried && am.installed;
         }
     }
@@ -3449,7 +3450,11 @@ void fs_app_keep_sync(fs_app *app, int i)
         const fs_app_entry_t *e = &app->cfg.apps[k];
         fs_app_rt *rt = &app->apps[k];
         rt->keep_conflicts = 0;
-        if (!e->enabled || e->nkeep == 0 || !keep_installed(app, (int)k)) {
+        if (!e->enabled || e->nkeep == 0) {
+            continue;
+        }
+        if (!keep_installed(app, (int)k)) {
+            fs_log(FS_TR(app->lang, "keep %s: skipped, the app does not show as installed", "keep %s: se omite, la app no consta como instalada"), e->name);
             continue;
         }
         if (!app->state_ok) { /* no record could be kept: nothing is synced */
