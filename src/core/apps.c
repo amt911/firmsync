@@ -179,7 +179,11 @@ uint64_t fs_apps_installed_title(const fs_config_t *cfg, const fs_state_t *st, s
         return 0;
     }
     const fs_app_entry_t *e = &cfg->apps[app];
-    const fs_cia_record_t *rec = fs_state_find_cia_for(st, e->repo, e->cia_asset, fs_apps_cia_sections(cfg, e->repo) == 1);
+    const bool zip = e->format == FS_APP_FMT_ZIP;
+    const fs_cia_record_t *rec = fs_state_find_cia_for(st, e->repo, zip ? e->zip_asset : e->cia_asset, fs_apps_cia_sections(cfg, e->repo) == 1);
+    if (zip) { /* its CIA is inside the zip: only the record knows it */
+        return rec != NULL ? rec->title_id : 0;
+    }
     if (rec == NULL && checked != 0) {
         return checked;
     }

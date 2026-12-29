@@ -463,3 +463,4 @@ first and creates the database only when AM says it is not available; never with
   only knew the CIA record, which exists only for a CIA that FirmSync installed itself. No record: skipped, in silence.
 - Fix: `fs_apps_installed_title` (record, else the ID the last check used, else the head cached in `state.json`: one per
   repo, so not enough for ftpd and ftpd-classic). A skipped app now has a log line.
+- Same gap in zip apps: one whose zip holds only a CIA has no file records. Its CIA record counts now.

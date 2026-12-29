@@ -3286,13 +3286,13 @@ size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
 static bool keep_installed(const fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
-    if (e->format == FS_APP_FMT_ZIP) {
-        return fs_state_zip_count(&app->state, e->name) > 0;
+    if (e->format == FS_APP_FMT_ZIP && fs_state_zip_count(&app->state, e->name) > 0) {
+        return true;
     }
     if ((e->format == FS_APP_FMT_3DSX || e->format == FS_APP_FMT_BOTH) && e->path[0] != '\0' && fs_file_exists(e->path)) {
         return true;
     }
-    if (e->format == FS_APP_FMT_CIA || e->format == FS_APP_FMT_BOTH) {
+    if (e->format != FS_APP_FMT_3DSX) { /* a zip may hold nothing but its CIA: no files recorded */
         uint64_t id = fs_apps_installed_title(&app->cfg, &app->state, (size_t)i, app->apps[i].cia_title);
         if (id != 0) {
             fs_am_title am = fs_am_query_title(id);

@@ -77,6 +77,8 @@ ROWS = [
      "if (fs_github_repo_equal(c->repo, e->repo) && fs_glob_match(e->cia_asset, c->asset)) {", "if (fs_github_repo_equal(c->repo, e->repo)) {", "test-apps"),
     ("installed-title-repo", "a cached .cia head of another repo never names this section's title", "src/core/apps.c",
      "if (fs_github_repo_equal(c->repo, e->repo) && fs_glob_match(e->cia_asset, c->asset)) {", "if (fs_glob_match(e->cia_asset, c->asset)) {", "test-apps"),
+    ("installed-title-zip", "a cached .cia head never names a zip app's title", "src/core/apps.c",
+     "    if (zip) { /* its CIA", "    if (zip && rec != NULL) { /* its CIA", "test-apps"),
     ("title-owner", "a CIA whose title ID another section installed is refused", "src/core/apps.c",
      "            if (j != app) {\n                return (int)j;", "            if (j != app && false) {\n                return (int)j;", "test-zip_status"),
     ("pick-no-silent", "no screen to ask on: the app is skipped, never chosen for", "src/core/apps.c",

@@ -90,11 +90,11 @@ fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed
 /* How many sections of apps.ini on `repo` (without case) install a CIA: format cia, both or zip. */
 size_t fs_apps_cia_sections(const fs_config_t *cfg, const char *repo);
 
-/* The title ID of the CIA that section `app` (format cia or both) is, for asking AM whether it is installed without the network:
+/* The title ID of the CIA that section `app` (format cia, both or zip) is, for asking AM whether it is installed without the network:
  * its CIA record's; else, for an app another tool installed (it has no record), `checked`, the ID this run's check asked AM about
  * (0 = no check yet); else the one in the .cia head cached in state.json, whatever its release (one app keeps its title ID), only
  * if the head's file matches the section's `cia_asset`. state.json has one head per repo, so with two sections on one repo only
- * `checked` knows both. 0 = not known. */
+ * `checked` knows both. A zip app: only its record (the CIA FirmSync took out of the zip). 0 = not known. */
 uint64_t fs_apps_installed_title(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t checked);
 
 int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id);

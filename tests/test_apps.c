@@ -519,6 +519,23 @@ static void test_installed_title(void)
     CHECK(fs_apps_installed_title(&cfg, &st, 0, ID) == ID + 0x100);
     /* no such section */
     CHECK(fs_apps_installed_title(&cfg, &st, 1, ID) == 0);
+    /* a zip app: the record of the CIA FirmSync took out of the zip, found by zip_asset (a zip may hold nothing but that CIA) */
+    setup();
+    cfg.apps[0].format = FS_APP_FMT_ZIP;
+    strcpy(cfg.apps[0].zip_asset, "cia.*.zip");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    CHECK(fs_state_set_cia_for(&st, ID, 3073, repo, "v3.0.1", "", "cia.*.zip"));
+    CHECK(fs_state_set_cia_asset(&st, ID, "cia.3.0.1.zip"));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == ID);
+    /* the zip of another section */
+    strcpy(cfg.apps[0].zip_asset, "other.*.zip");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    /* a .cia head is never about a zip, whatever the pattern */
+    setup();
+    cfg.apps[0].format = FS_APP_FMT_ZIP;
+    strcpy(cfg.apps[0].zip_asset, "*");
+    CHECK(fs_state_set_cia_head(&st, repo, "Anemone3DS.cia", "v3.0.1", "", ID, 3073));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
 }
 
 static void test_missing(void)
