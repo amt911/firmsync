@@ -356,6 +356,11 @@ y justo después de instalar o actualizar esa app; solo con apps instaladas y ac
    que hay demasiados archivos, borra ahí los `.bak` viejos.
 7. **Borrar no se sincroniza.** Borra el archivo en la SD: la siguiente comprobación lo vuelve a poner desde `extras/`. Para dejar de
    guardarlo, quítalo de `keep` (y bórralo de los dos lados).
+8. **App instalada con otra herramienta** (FBI, Universal-Updater…; antes de v0.7.1 se omitía sin avisar). Con cloudpoint instalado así y
+   `keep = 3ds/Cloudpoint/user.key` en `[cloudpoint]`, pulsa **A**.
+   - PASS: `log.txt` dice `keep cloudpoint: saved 3ds/Cloudpoint/user.key` y existe
+     `sdmc:/3ds/firmsync/extras/cloudpoint/3ds/Cloudpoint/user.key`. No me mandes ese archivo: es tu clave.
+   - Una app con `keep` que no está instalada deja `keep <app>: skipped, the app is not known to be installed`.
 - Me mandas: foto de la pregunta y de la línea de estado, `log.txt`, `state.json` y el SHA-256 de los archivos de la SD y de `extras/`.
 
 ### Emulador: ajustes guardados

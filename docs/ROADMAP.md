@@ -70,3 +70,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 13. **Menu sounds** (user, 2026-12-23: "que tuviera algo de sonido al moverse por los menus"). Done on `feat/menu-sounds`: move, accept,
    back and error cues, a switch in the bottom bar, `[general] sound`. Same design, section 5; console steps `docs/TESTING.md`
    § Sonidos del menú (how it sounds on a console: the user's to say).
+14. **`v0.7.1`: kept settings for apps another tool installed** (user, 2026-12-29: cloudpoint's `user.key` was never saved). Done on
+   `fix/keep-adopted-cia` (`docs/FINDINGS.md`); console step `docs/TESTING.md` § Ajustes guardados (keep), step 8.

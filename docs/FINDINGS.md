@@ -455,3 +455,12 @@ first and creates the database only when AM says it is not available; never with
 
 - The clicks then land in another run's window and scenarios time out. Give each run its own number: `FS_AZ_INNER=1 xvfb-run -n N …
   tools/azahar/run.sh …`. Too many emulators at once also make a scenario time out: run 3 or 4.
+
+## `keep` did nothing for a CIA installed by another tool (fix/keep-adopted-cia, 2026-12-29)
+
+- Symptom (user's `log.txt`, v0.7.0): `cloudpoint: latest 0.9.2, Up to date (.cia)`, but no `keep` line, no error and no `extras/`.
+- Cause: two answers to "is it installed?". The Apps page asks AM about the title ID in the release's `.cia` head; the settings sync
+  only knew the CIA record, which exists only for a CIA that FirmSync installed itself. No record: skipped, in silence.
+- Fix: `fs_apps_installed_title` (record, else the ID the last check used, else the head cached in `state.json`: one per
+  repo, so not enough for ftpd and ftpd-classic). A skipped app now has a log line.
+- Same gap in zip apps: one whose zip holds only a CIA has no file records. Its CIA record counts now.

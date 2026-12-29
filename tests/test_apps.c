@@ -489,6 +489,56 @@ static void test_combine(void)
     CHECK(fs_app_part_offered(part(true, FS_APP_UPDATE), part(true, FS_APP_NOT_INSTALLED)));
 }
 
+/* The kept-settings sync asks this. cloudpoint, installed with FBI before FirmSync, has no CIA record: its settings were never
+ * saved although the Apps page said "Up to date" (user, 2026-12-29). */
+static void test_installed_title(void)
+{
+    const char *repo = "astronautlevel2/Anemone3DS";
+    setup();
+    cfg.apps[0].format = FS_APP_FMT_CIA;
+    strcpy(cfg.apps[0].cia_asset, "Anemone3DS*.cia");
+    /* never checked, never installed by FirmSync: not known */
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    /* installed by another tool: the cached head of the release's .cia names the title */
+    CHECK(fs_state_set_cia_head(&st, repo, "Anemone3DS.cia", "v3.0.1", "", ID, 3073));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == ID);
+    /* the head of another file of the release is another section's app */
+    strcpy(cfg.apps[0].cia_asset, "Other.cia");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    strcpy(cfg.apps[0].cia_asset, "Anemone3DS*.cia");
+    /* the head of another repository says nothing */
+    strcpy(cfg.apps[0].repo, "someone/else");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    strcpy(cfg.apps[0].repo, repo);
+    /* two sections on one repo: the second one's head replaced the first one's in state.json, the check still knows both */
+    CHECK(fs_state_set_cia_head(&st, repo, "Classic.cia", "v3.0.1", "", ID + 0x200, 3073));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, ID) == ID);
+    /* FirmSync's own record wins */
+    CHECK(fs_state_set_cia(&st, ID + 0x100, 3073, repo, "v3.0.1", ""));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, ID) == ID + 0x100);
+    /* no such section */
+    CHECK(fs_apps_installed_title(&cfg, &st, 1, ID) == 0);
+    /* a zip app: the record of the CIA FirmSync took out of the zip, found by zip_asset (a zip may hold nothing but that CIA) */
+    setup();
+    cfg.apps[0].format = FS_APP_FMT_ZIP;
+    strcpy(cfg.apps[0].zip_asset, "cia.*.zip");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    CHECK(fs_state_set_cia_for(&st, ID, 3073, repo, "v3.0.1", "", "cia.*.zip"));
+    CHECK(fs_state_set_cia_asset(&st, ID, "cia.3.0.1.zip"));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == ID);
+    /* the zip of another section */
+    strcpy(cfg.apps[0].zip_asset, "other.*.zip");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    /* a .cia head is never about a zip, whatever the pattern */
+    setup();
+    cfg.apps[0].format = FS_APP_FMT_ZIP;
+    strcpy(cfg.apps[0].zip_asset, "*");
+    strcpy(cfg.apps[0].cia_asset, "*.cia");
+    CHECK(fs_state_set_cia_head(&st, repo, "Anemone3DS.cia", "v3.0.1", "", ID, 3073));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+}
+
 static void test_missing(void)
 {
     const fs_app_status st[6] = {FS_APP_NOT_INSTALLED, FS_APP_UP_TO_DATE, FS_APP_NOT_INSTALLED, FS_APP_UPDATE, FS_APP_NOT_INSTALLED,
@@ -526,6 +576,7 @@ int main(void)
     test_cia_head_wanted();
     test_combine();
     test_updated();
+    test_installed_title();
     test_missing();
     return CHECK_DONE();
 }

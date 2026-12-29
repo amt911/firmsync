@@ -173,6 +173,30 @@ size_t fs_apps_cia_sections(const fs_config_t *cfg, const char *repo)
     return n;
 }
 
+uint64_t fs_apps_installed_title(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t checked)
+{
+    if (app >= cfg->napps) {
+        return 0;
+    }
+    const fs_app_entry_t *e = &cfg->apps[app];
+    const bool zip = e->format == FS_APP_FMT_ZIP;
+    const fs_cia_record_t *rec = fs_state_find_cia_for(st, e->repo, zip ? e->zip_asset : e->cia_asset, fs_apps_cia_sections(cfg, e->repo) == 1);
+    if (zip) { /* its CIA is inside the zip: only the record knows it */
+        return rec != NULL ? rec->title_id : 0;
+    }
+    if (rec == NULL && checked != 0) {
+        return checked;
+    }
+    fs_cia_head head = {false, 0, 0};
+    for (size_t i = 0; i < st->ncia_heads; i++) {
+        const fs_cia_head_record_t *c = &st->cia_heads[i];
+        if (fs_github_repo_equal(c->repo, e->repo) && fs_glob_match(e->cia_asset, c->asset)) {
+            head = (fs_cia_head){true, c->title_id, c->title_version};
+        }
+    }
+    return fs_cia_status_title(rec, NULL, &head);
+}
+
 int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id)
 {
     if (st == NULL || app >= cfg->napps) {
