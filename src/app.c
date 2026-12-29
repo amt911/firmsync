@@ -619,6 +619,32 @@ static bool cia_head_progress(void *ctx, uint64_t done, uint64_t total)
     return s->next == NULL || s->next(s->next_ctx, done, total);
 }
 
+/* Keeps what a release's CIA is (`lc->asset_name`: its .cia, or the zip it comes in) in state.json, saved by save_cia_heads. */
+static void remember_cia_head(fs_app *app, const fs_app_entry_t *e, const fs_release_t *lc, uint64_t title_id, uint16_t title_version)
+{
+    const fs_cia_head_record_t *c = fs_state_find_cia_head(&app->state, e->repo, lc->asset_name, lc->tag, lc->updated);
+    if (!app->state_ok || (c != NULL && c->title_id == title_id && c->title_version == title_version)) {
+        return;
+    }
+    fs_state_prune_cia_heads(&app->state, &app->cfg);
+    if (fs_state_set_cia_head(&app->state, e->repo, lc->asset_name, lc->tag, lc->updated, title_id, title_version)) {
+        app->cia_heads_dirty = true;
+    }
+}
+
+/* So that the next check does not fetch them again (a dry run keeps them in memory). */
+static void save_cia_heads(fs_app *app)
+{
+    char serr[FS_MSG_MAX];
+    if (!app->cia_heads_dirty || app->cfg.dry_run) {
+        return;
+    }
+    if (!save_state(app, serr, sizeof(serr))) {
+        fs_log(FS_TR(app->lang, "The .cia headers read were not saved to state.json: %s", "Las cabeceras de .cia leídas no se guardaron en state.json: %s"), serr);
+    }
+    app->cia_heads_dirty = false;
+}
+
 /* What the head of `lc`'s .cia says: from state.json when this release was read before, else fetched (64 KiB at most, never
  * written to the SD) and cached. Not known when it cannot be fetched or parsed: the status then stays "Version unknown". */
 static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_release_t *lc)
@@ -660,15 +686,123 @@ static fs_cia_head cia_head_of(fs_app *app, const fs_app_entry_t *e, const fs_re
         fs_cia_title_hex(h.title_id, hex);
         fs_log(FS_TR(app->lang, "%s: the .cia of %s is title %s, version %u", "%s: el .cia de %s es el título %s, versión %u"), e->name, lc->tag, hex,
                (unsigned)h.title_version);
-        if (app->state_ok) {
-            fs_state_prune_cia_heads(&app->state, &app->cfg);
-            if (fs_state_set_cia_head(&app->state, e->repo, lc->asset_name, lc->tag, lc->updated, h.title_id, h.title_version)) {
-                app->cia_heads_dirty = true;
-            }
-        }
+        remember_cia_head(app, e, lc, h.title_id, h.title_version);
     }
     free(s.buf);
     return h;
+}
+
+/* The head of the CIA inside the zip in memory. `*no_cia` when the zip is readable and has none. */
+static bool zip_cia_head(const uint8_t *zip, size_t len, fs_cia_head *h, bool *no_cia, fs_lang lang, char *err, size_t errlen)
+{
+    fs_zip_listing list;
+    if (!fs_zip_list(zip, len, &list, lang, err, errlen)) {
+        return false;
+    }
+    fs_zipapp_list *zl = calloc(1, sizeof(*zl));
+    cia_head_sink s = {.buf = malloc(CIA_HEAD_FETCH_MAX)};
+    fs_zip_cursor *cur = fs_zip_cursor_open(zip, len);
+    bool ok = false;
+    if (zl == NULL || s.buf == NULL || cur == NULL) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "out of memory.", "sin memoria."));
+    } else {
+        fs_zipapp_result zr = fs_zipapp_list_build(list.entries, list.n, "", zl); /* the install's own rules */
+        if (zr != FS_ZIPAPP_OK) {
+            snprintf(err, errlen, "%s", fs_zipapp_result_message(zr, lang));
+        } else if (zl->cia_index < 0) {
+            *no_cia = ok = true;
+        } else {
+            uint32_t size = list.entries[zl->cia_index].size;
+            /* the sink stops it after the head: only the bytes it holds count */
+            (void)fs_zip_cursor_stream(cur, (size_t)zl->cia_index, size, FS_ZIPAPP_MAX_CIA, cia_head_chunk, &s, lang, err, errlen);
+            ok = fs_cia_head_from_bytes(s.buf, s.len, size, h);
+            if (!ok) {
+                snprintf(err, errlen, "%s", FS_TR(lang, "its .cia has no valid header.", "su .cia no tiene una cabecera válida."));
+            }
+        }
+    }
+    fs_zip_cursor_close(cur);
+    free(s.buf);
+    free(zl);
+    fs_zip_free_listing(&list);
+    return ok;
+}
+
+/* cia_head_of for a zip app: the cached head, else (when `fetch`) the zip is downloaded to memory, checked and read; nothing is
+ * written to the SD. An asset download is not a request of the site's API. */
+static fs_cia_head zip_head_of(fs_app *app, int i, const fs_release_t *lz, bool fetch)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    fs_cia_head h = {false, 0, 0};
+    const fs_cia_head_record_t *c = fs_state_find_cia_head(&app->state, e->repo, lz->asset_name, lz->tag, lz->updated);
+    if (c != NULL) {
+        return (fs_cia_head){true, c->title_id, c->title_version};
+    }
+    if (!fetch || strcmp(rt->zip_no_cia_tag, lz->tag) == 0 || !fs_source_download_url_ok(&e->source, lz->asset_url)) {
+        return h;
+    }
+    char err[FS_MSG_MAX] = "";
+    fs_net_response resp;
+    if (!fs_net_get(lz->asset_url, NULL, false, FS_ZIP_HEAD_MAX, app->check_active ? app->check_net : NULL,
+                    app->check_active ? app->check_ctx : NULL, &resp, app->lang, err, sizeof(err))) {
+        if (!(app->check_active && app->check_cancelled)) {
+            fs_log(FS_TR(app->lang, "%s: could not read the .cia inside the zip: %s", "%s: no se pudo leer el .cia de dentro del zip: %s"), e->name, err);
+        }
+        return h;
+    }
+    uint8_t digest[FS_SHA256_SIZE];
+    fs_app_hash(app, resp.body, resp.len, digest);
+    bool no_cia = false, ok = false;
+    if (resp.status != 200) {
+        snprintf(err, sizeof(err), "HTTP %ld", resp.status);
+    } else if (resp.len != lz->asset_size || (lz->has_digest && memcmp(digest, lz->asset_sha256, FS_SHA256_SIZE) != 0)) {
+        snprintf(err, sizeof(err), "%s", FS_TR(app->lang, "the download does not match what the site states.", "la descarga no coincide con lo que indica el sitio."));
+    } else {
+        ok = zip_cia_head(resp.body, resp.len, &h, &no_cia, app->lang, err, sizeof(err));
+    }
+    fs_net_free(&resp);
+    if (!ok) {
+        fs_log(FS_TR(app->lang, "%s: could not read the .cia inside the zip: %s", "%s: no se pudo leer el .cia de dentro del zip: %s"), e->name, err);
+    } else if (no_cia) {
+        snprintf(rt->zip_no_cia_tag, sizeof(rt->zip_no_cia_tag), "%s", lz->tag);
+    } else {
+        char hex[17];
+        fs_cia_title_hex(h.title_id, hex);
+        fs_log(FS_TR(app->lang, "%s: the .cia in the zip of %s is title %s, version %u", "%s: el .cia del zip de %s es el título %s, versión %u"), e->name, lz->tag, hex,
+               (unsigned)h.title_version);
+        remember_cia_head(app, e, lz, h.title_id, h.title_version);
+    }
+    return h;
+}
+
+/* Sets the status of zip app `i` from its records, AM and the head of the CIA in the release's zip (`fetch`: download the zip
+ * when that head is needed and not cached). */
+static void zip_set_status(fs_app *app, int i, bool fetch)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    fs_app_rt *rt = &app->apps[i];
+    const fs_release_t *lz = &rt->latest;
+    const size_t sections = fs_apps_cia_sections(&app->cfg, e->repo);
+    const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset, sections == 1);
+    uint64_t id = fs_cia_status_title(rec, lz, NULL);
+    fs_am_title am = {false, false, 0};
+    if (id != 0) {
+        am = fs_am_query_title(id);
+    }
+    fs_zip_installed in = {rec, &am, 0, true, "", "", NULL};
+    zip_files_info(app, e, &in);
+    fs_cia_head head = zip_head_of(app, i, lz, fetch && fs_zip_head_wanted(e, rec, &am, in.nfiles, sections, lz));
+    in.head = &head;
+    uint64_t hid = fs_cia_status_title(rec, lz, &head);
+    if (hid != id && hid != 0) {
+        id = hid;
+        am = fs_am_query_title(id);
+    }
+    rt->cia_title = id;
+    const char *tag = "";
+    rt->status = fs_zip_status_of(e, &in, lz, &tag);
+    snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", tag);
 }
 
 static fetch_result check_app(fs_app *app, int i)
@@ -715,17 +849,11 @@ static fetch_result check_app(fs_app *app, int i)
         rt->has_zip = true;
         rt->latest = rt->latest_cia = lz; /* a zip's CIA is recorded as that release (install_cia reads latest_cia) */
         rt->present = false;
-        const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset, fs_apps_cia_sections(&app->cfg, e->repo) == 1);
-        uint64_t id = fs_cia_status_title(rec, &lz, NULL); /* a zip's CIA is not a release file: no head */
-        fs_am_title am = {false, false, 0};
-        if (id != 0) {
-            am = fs_am_query_title(id);
+        zip_set_status(app, i, true);
+        if (app->check_active && app->check_cancelled) { /* B during the zip's download: not checked */
+            snprintf(rt->error, sizeof(rt->error), "%s", FS_TR(app->lang, "Cancelled.", "Cancelado."));
+            return FETCH_FAIL;
         }
-        fs_zip_installed in = {rec, &am, 0, true, "", ""};
-        zip_files_info(app, e, &in);
-        const char *tagz = "";
-        rt->status = fs_zip_status_of(e, &in, &lz, &tagz);
-        snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", tagz);
         rt->checked = true;
         rt->failed = false;
         rt->error[0] = '\0';
@@ -912,14 +1040,7 @@ static void check_all(fs_app *app)
         done++;
     }
     free_udb(app);
-    if (app->cia_heads_dirty && !app->cfg.dry_run) {
-        /* the .cia headers read in this check, so the next one does not fetch them again (a dry run keeps them in memory) */
-        char serr[FS_MSG_MAX];
-        if (!save_state(app, serr, sizeof(serr))) {
-            fs_log(FS_TR(app->lang, "The .cia headers read were not saved to state.json: %s", "Las cabeceras de .cia leídas no se guardaron en state.json: %s"), serr);
-        }
-        app->cia_heads_dirty = false;
-    }
+    save_cia_heads(app);
     if (app->check_cancelled) {
         cancel_reset(app, done);
         char summary[200];
@@ -2418,6 +2539,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         rt->cia_title_id = info.title_id;
         rt->cia_title_version = info.title_version;
         rt->cia_size = cia_size;
+        remember_cia_head(app, e, zr, info.title_id, info.title_version); /* a zip too big for the check: known from now on */
     }
     if (job->zl.payload >= 0) {
         fs_log(FS_TR(app->lang, "%s: %s is a valid FIRM; %zu loose files of the archive are not installed", "%s: %s es un FIRM válido; %zu archivos sueltos del archivo descargado no se instalan"),
@@ -2618,7 +2740,10 @@ static bool install_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
     if (job->has_cia) {
         part_result r = install_cia(app, i, false, false, &recorded, note, sizeof(note));
         if (r == PART_FAILED && rt->cia_needs_reinstall) {
-            /* nothing is installed yet and the status stays as it was: fs_app_cia_reinstall finishes it, a decline leaves it pending */
+            /* Nothing is installed yet: fs_app_cia_reinstall finishes it. AM has that title, so the status says so already: a
+             * decline must not leave "Not installed" on screen. */
+            zip_set_status(app, i, false);
+            save_cia_heads(app);
             return true; /* main asks the second question; the zip stays for it */
         }
         if (r == PART_FAILED) {

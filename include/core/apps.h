@@ -72,15 +72,27 @@ fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t 
 /* What FirmSync knows about the installed copy of a zip app (format = zip), read from state.json, AM and the SD. */
 typedef struct {
     const fs_cia_record_t *cia; /* this section's CIA record (fs_state_find_cia_for), NULL for none */
-    const fs_am_title *am;      /* AM's answer for that record's title ID (ignored without a record) */
+    const fs_am_title *am;      /* AM's answer for fs_cia_status_title(cia, latest, head) (ignored when that is 0) */
     size_t nfiles;              /* how many files state.json records for this section */
     bool files_intact;          /* every one of them still has the hash FirmSync recorded */
     const char *files_tag;      /* the release those records came from ("" or NULL for none) */
     const char *files_updated;  /* Universal-DB: its `updated` ("" or NULL for none) */
+    const fs_cia_head *head;    /* the head of the CIA inside this release's zip; NULL or not known: unknown */
 } fs_zip_installed;
 
-/* Status of a zip app: its CIA record when it has one (AM's answer and the recorded tag, as fs_cia_status_of); else the
- * recorded files, while every one still has its hash (a changed file: version unknown); else not installed. */
+/* A zip is downloaded whole to read the head of the CIA in it, so only up to this size (once per release: it is cached). */
+#define FS_ZIP_HEAD_MAX (8u * 1024u * 1024u)
+
+/* Is this release's zip worth downloading in a check, to know which title its CIA is? As fs_cia_head_wanted, and only for a
+ * zip of a stated size within FS_ZIP_HEAD_MAX; never for a payload app, nor for one whose `nfiles` files FirmSync installed
+ * without a CIA (`rec` NULL), nor when several `sections` (fs_apps_cia_sections) share the repo: state.json keeps one head per
+ * repo, so each would push the other's out and every check would download both. */
+bool fs_zip_head_wanted(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_am_title *am, size_t nfiles,
+                        size_t sections, const fs_release_t *latest);
+
+/* Status of a zip app: its CIA when it has a record, or its head is known and no files are recorded (AM's answer, as fs_cia_status_of: also a copy
+ * another tool installed); else the recorded files, while every one still has its hash (a changed file: version unknown);
+ * else not installed. */
 fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed *in, const fs_release_t *latest,
                                const char **installed_tag);
 
@@ -94,7 +106,7 @@ size_t fs_apps_cia_sections(const fs_config_t *cfg, const char *repo);
  * its CIA record's; else, for an app another tool installed (it has no record), `checked`, the ID this run's check asked AM about
  * (0 = no check yet); else the one in the .cia head cached in state.json, whatever its release (one app keeps its title ID), only
  * if the head's file matches the section's `cia_asset`. state.json has one head per repo, so with two sections on one repo only
- * `checked` knows both. A zip app: only its record (the CIA FirmSync took out of the zip). 0 = not known. */
+ * `checked` knows both. A zip app: the same, with the head of the CIA inside its zip (cached under the zip's name). 0 = not known. */
 uint64_t fs_apps_installed_title(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t checked);
 
 int fs_apps_title_owner(const fs_config_t *cfg, const fs_state_t *st, size_t app, uint64_t title_id);

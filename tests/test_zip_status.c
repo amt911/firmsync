@@ -82,6 +82,80 @@ static void test_zip_status(void)
     CHECK_EQ_STR(tag, "");
 }
 
+/* Installed by another tool (or by FirmSync before it kept records): only AM and the head of the CIA in the zip know. */
+static void test_zip_status_no_record(void)
+{
+    fs_app_entry_t e = zip_app("PretendoNetwork/nimbus", "cia.*.zip");
+    fs_release_t latest = release("v2.2.0");
+    fs_cia_head head = {true, 0x000400000d40d200ull, 2080};
+    fs_am_title am = {true, true, 2080};
+    fs_zip_installed in;
+    memset(&in, 0, sizeof(in));
+    in.am = &am;
+    in.head = &head;
+    const char *tag = NULL;
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UP_TO_DATE);
+    CHECK_EQ_STR(tag, "v2.2.0");
+    am.version = 2065; /* an older one */
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UPDATE);
+    CHECK_EQ_STR(tag, "");
+    am.installed = false;
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_NOT_INSTALLED);
+    am.queried = false; /* AM could not be asked: never "not installed" */
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UNKNOWN_VERSION);
+    /* a head that is not known says nothing: the files decide, as before */
+    head.known = false;
+    am = (fs_am_title){true, true, 2080};
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_NOT_INSTALLED);
+    in.nfiles = 1;
+    in.files_intact = true;
+    in.files_tag = "v2.1.0";
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UPDATE);
+
+    head.known = true; /* files FirmSync installed without a CIA: a CIA the new release brings does not make them "not installed" */
+    am = (fs_am_title){true, false, 0};
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UPDATE);
+    am = (fs_am_title){true, true, 2080};
+
+    /* a record, and another tool updated the title since: the head tells which version that is */
+    fs_cia_record_t rec;
+    memset(&rec, 0, sizeof(rec));
+    rec.title_id = 0x000400000d40d200ull;
+    rec.title_version = 2065;
+    snprintf(rec.tag, sizeof(rec.tag), "v2.1.1");
+    in.cia = &rec;
+    head.known = true;
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UP_TO_DATE);
+}
+
+/* When is the whole zip worth downloading just to read the CIA inside? */
+static void test_zip_head_wanted(void)
+{
+    fs_app_entry_t e = zip_app("PretendoNetwork/nimbus", "cia.*.zip");
+    fs_release_t latest = release("v2.2.0");
+    latest.has_size = true;
+    latest.asset_size = FS_ZIP_HEAD_MAX;
+    CHECK(fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
+    latest.asset_size = FS_ZIP_HEAD_MAX + 1; /* too big for a check */
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
+    latest.asset_size = 1000;
+    latest.has_size = false; /* size not stated */
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
+    latest.has_size = true;
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 2, 1, &latest)); /* FirmSync wrote its files and no CIA: a zip without one */
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 2, &latest)); /* two sections share the repo's one cached head: they would download in turns, always */
+    snprintf(e.payload, sizeof(e.payload), "x.firm"); /* a payload app */
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
+    e.payload[0] = '\0';
+    fs_cia_record_t rec;
+    memset(&rec, 0, sizeof(rec));
+    rec.title_version = 5;
+    fs_am_title am = {true, true, 5};
+    CHECK(!fs_zip_head_wanted(&e, &rec, &am, 2, 1, &latest)); /* the record is enough */
+    am.version = 6; /* changed outside FirmSync */
+    CHECK(fs_zip_head_wanted(&e, &rec, &am, 2, 1, &latest));
+}
+
 static void test_zip_status_universal_db(void)
 {
     fs_app_entry_t e = zip_app("https://db.universal-team.net/3ds/nimbus", "cia.*.zip");
@@ -198,6 +272,8 @@ static void test_pick_decision(void)
 int main(void)
 {
     test_zip_status();
+    test_zip_status_no_record();
+    test_zip_head_wanted();
     test_zip_status_universal_db();
     test_title_owner();
     test_title_owner_other_repo_and_zip();

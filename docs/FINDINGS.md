@@ -486,3 +486,15 @@ first and creates the database only when AM says it is not available; never with
   sheet must lower them (`tools/crop-fonts.py`).
 - Several `tools/azahar/run.sh` started in the same instant can get the same Xvfb display (`xvfb-run -a` races) and then
   photograph each other's window. Start them about 5 s apart.
+
+## A zip app installed by another tool said "Not installed" (fix/zip-installed-elsewhere, 2026-12-29)
+
+- User report: Nimbus said "Not installed", installing it said "that version is already installed", and it stayed "Not installed".
+  A zip app's status came only from FirmSync's own records in `state.json`; with none, AM was never asked, because nothing said which
+  title the CIA inside the zip is. Declining the reinstall left no record either.
+- A check now reads the head of that CIA: the zip is downloaded to memory (only up to `FS_ZIP_HEAD_MAX`, 8 MiB, of a stated size),
+  checked against GitHub's digest and listed with the install's own rules, and the title goes to `cia_heads` under the zip's name, so
+  it happens once per release. A bigger zip, or one of two sections on one repo, is learnt when the user presses install.
+- Reproduced and checked in Azahar with the real Nimbus 2.2.0: installed, `state.json` removed, `v0.8.0` says "No instalada", this one "Al día".
+- Downloading a release asset does not count against GitHub's API limit (measured: 20 used before and after).
+- Not changed: files on the SD that FirmSync did not write are never replaced, so an update of such an app leaves its files as `<file>.new`.

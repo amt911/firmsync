@@ -407,6 +407,13 @@ No escribe la NAND: solo la SD. Aun así, primero `dry_run = true`.
 - Volver atrás: borra `luma/payloads/open_agb_firm.firm` (o renombra su `.bak`) y la carpeta `3ds/open_agb_firm/`.
 - Me mandas: foto de la pregunta y del menú de Luma, y `log.txt`.
 
+### Apps — zip instalado por otra herramienta (consola real)
+
+1. Con Nimbus ya instalado y su sección en `apps.ini`, abre FirmSync, ve a Apps y pulsa **A**.
+2. Debe decir **Al día** (o **Actualización disponible** si la tuya es más antigua), nunca «No instalada». La primera vez tarda un
+   poco más: descarga el zip en memoria para leer su título. En `log.txt`: `Nimbus: el .cia del zip de v… es el título 000400000d40d200, versión …`.
+3. Pulsa **A** otra vez: el estado es el mismo y esa línea ya no se repite.
+
 ### Apps — varios archivos que coinciden: preguntar (consola real)
 
 Copia `apps.ini` antes de empezar. El selector **guarda `apps.ini` aunque `dry_run = true`**: es una edición tuya explícita (igual que el navegador de Universal-DB); el simulacro cubre las instalaciones, no esa edición.
