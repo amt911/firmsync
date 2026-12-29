@@ -112,6 +112,52 @@ Notas:
   destino fuera de la lista permitida (`/boot.firm` y `.firm` dentro de `/rw/luma/`).
 - En la NAND, FirmSync **nunca** escribe fuera de esa lista, aunque `config.ini` diga otra cosa.
 
+## Consultas a GitHub y token (opcional)
+
+FirmSync pregunta a GitHub qué versiones hay. Sin cuenta, GitHub deja hacer **60 consultas por hora** a toda tu red, contando todas tus
+consolas. Con un token de una cuenta gratuita son **5.000 por hora**. Abajo, en la pantalla táctil, ves las que te quedan.
+
+| Qué haces | Consultas |
+|---|---|
+| Abrir FirmSync (busca su propia actualización) | 1 |
+| Comprobar con **A** | 1 por Luma3DS, 1 por GodMode9 y 1 por cada app de GitHub de `apps.ini` |
+| Añadir una app de GitHub desde el buscador, o elegir entre varios archivos | 1 |
+| Descargar e instalar | 0 |
+
+Si llegas al límite no se rompe nada: FirmSync dice a qué hora se renueva.
+
+### Crear el token
+
+1. Entra en GitHub con tu cuenta y abre <https://github.com/settings/personal-access-tokens/new> (o *Settings → Developer settings →
+   Personal access tokens → Fine-grained tokens → Generate new token*).
+2. **Token name**: el que quieras, por ejemplo `FirmSync`. **Expiration**: como mucho un año.
+3. **Repository access**: deja **Public repositories**. **No añadas ningún permiso**: FirmSync solo lee lo público.
+4. Pulsa **Generate token** y copia el texto (empieza por `github_pat_`). GitHub solo lo enseña esa vez.
+
+### Ponerlo en la consola
+
+1. En el PC, crea un archivo de texto llamado `github-token.txt` que contenga **solo el token**, en una línea, sin comillas ni nada más.
+   En Windows, comprueba que no se llame `github-token.txt.txt`.
+2. Cópialo a la SD, en `sdmc:/3ds/firmsync/github-token.txt`.
+3. Abre FirmSync (si estaba abierto, ciérralo antes) y pulsa **A**: abajo deben quedar cerca de 5.000 consultas.
+
+Puedes usar el mismo archivo en todas tus consolas; comparten las 5.000. Para dejar de usarlo, borra el archivo.
+
+### Si no funciona
+
+| `log.txt` dice | Qué hacer |
+|---|---|
+| `GitHub: se usa el token de …` | Se ha leído bien |
+| `… no contiene un token` | Hay algo más en el archivo, o está cortado: deja solo el token |
+| `GitHub no acepta el token …` | Está caducado, revocado o mal copiado: crea otro |
+| Nada sobre el token | El archivo no está en esa carpeta o tiene otro nombre |
+
+Con un token que no sirve, FirmSync avisa y sigue sin él, con las 60 de siempre.
+
+**Seguridad:** el archivo queda **sin cifrar** en la SD y quien tenga la tarjeta puede leerlo. Por eso no debe llevar permisos. Si pierdes la
+SD, bórralo en <https://github.com/settings/personal-access-tokens>. No lo compartas ni lo subas a ningún sitio. FirmSync lo envía solo
+a `api.github.com`, y nunca lo modifica ni lo escribe en `log.txt`.
+
 ## `apps.ini`: tus otras apps
 
 Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y deja las apps que quieras. Una sección `[Nombre]` por

@@ -30,6 +30,7 @@
 
 #define FS_CONFIG_PATH "sdmc:/3ds/firmsync/config.ini"
 #define FS_APPS_PATH "sdmc:/3ds/firmsync/apps.ini"
+#define FS_GITHUB_TOKEN_PATH "sdmc:/3ds/firmsync/github-token.txt" /* only read, never written */
 #define FS_STATE_PATH "sdmc:/3ds/firmsync/state.json"
 
 /* Called by fs_app_check before each item (done is 1-based). Returning false cancels the rest of the check. */
@@ -138,6 +139,7 @@ typedef struct {
     fs_version_t running;
     fs_comp comps[2]; /* [0] Luma3DS, [1] GodMode9 */
     int rate_remaining; /* -1 unknown */
+    bool token_bad;     /* github-token.txt cannot be used (said after each check) */
     time_t last_check;  /* when the last check got an answer, 0 = never */
     bool net_ready;
     /* Step hook of fs_app_check: called before each item with its 1-based number, the total and its name; false = cancel.
@@ -184,6 +186,8 @@ void fs_app_init(fs_app *app);
 void fs_app_exit(fs_app *app);
 
 /* One GitHub query per enabled component. */
+/* Logs once that GitHub refused the token, and marks it (token_bad). Called after every request round. */
+void fs_app_token_note(fs_app *app);
 void fs_app_check(fs_app *app);
 
 /* Downloads, verifies, unpacks and validates component `i` into sdmc:/3ds/firmsync/tmp/. */

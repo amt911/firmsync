@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/token.h"
 #include "version.h"
 #include "work.h"
 
@@ -45,6 +46,19 @@ static CURL *handle;
 /* The soc buffer must outlive socExit; it is owned by the net layer for the app's lifetime. */
 static u32 *soc_buffer;
 static fs_net_stats stats;
+static char github_token[FS_GITHUB_TOKEN_MAX]; /* a secret: never in a message or in the log */
+static bool github_token_refused;
+
+void fs_net_set_github_token(const char *token)
+{
+    snprintf(github_token, sizeof(github_token), "%s", token != NULL ? token : "");
+    github_token_refused = false;
+}
+
+bool fs_net_github_token_refused(void)
+{
+    return github_token_refused;
+}
 
 void fs_net_stats_take(fs_net_stats *out)
 {
@@ -195,7 +209,7 @@ static void transfer_job(void *ud)
     curl_easy_getinfo(t->c, CURLINFO_APPCONNECT_TIME_T, &t->connect_us);
 }
 
-static bool net_perform(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
+static bool net_perform(const char *url, const char *accept, bool with_token, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
                         fs_net_chunk chunk, void *chunk_ctx, fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
 {
     memset(resp, 0, sizeof(*resp));
@@ -215,6 +229,13 @@ static bool net_perform(const char *url, const char *accept, bool gzip, size_t m
     if (accept != NULL) {
         char line[96];
         snprintf(line, sizeof(line), "Accept: %s", accept);
+        hdrs = curl_slist_append(hdrs, line);
+    }
+    if (with_token) {
+        /* curl sends a custom Authorization header to the first host only: a redirect elsewhere goes without it
+         * (CURLOPT_UNRESTRICTED_AUTH stays 0) */
+        char line[FS_GITHUB_TOKEN_MAX + 32];
+        snprintf(line, sizeof(line), "Authorization: Bearer %s", github_token);
         hdrs = curl_slist_append(hdrs, line);
     }
 
@@ -294,14 +315,22 @@ static bool net_perform(const char *url, const char *accept, bool gzip, size_t m
 bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
                 fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
 {
-    return net_perform(url, accept, gzip, max_len, progress, ctx, NULL, NULL, resp, lang, err, errlen);
+    bool with_token = github_token[0] != '\0' && fs_github_token_url_ok(url);
+    bool ok = net_perform(url, accept, with_token, gzip, max_len, progress, ctx, NULL, NULL, resp, lang, err, errlen);
+    if (ok && with_token && resp->status == 401) { /* expired, revoked or mistyped: go on without it */
+        fs_net_free(resp);
+        fs_net_set_github_token(NULL);
+        github_token_refused = true;
+        ok = net_perform(url, accept, false, gzip, max_len, progress, ctx, NULL, NULL, resp, lang, err, errlen);
+    }
+    return ok;
 }
 
 bool fs_net_download(const char *url, size_t max_len, fs_net_progress progress, void *ctx, fs_net_chunk chunk, void *chunk_ctx,
                      size_t *received, fs_lang lang, char *err, size_t errlen)
 {
     fs_net_response resp;
-    bool ok = net_perform(url, NULL, false, max_len, progress, ctx, chunk, chunk_ctx, &resp, lang, err, errlen);
+    bool ok = net_perform(url, NULL, false, false, max_len, progress, ctx, chunk, chunk_ctx, &resp, lang, err, errlen);
     if (ok) {
         *received = resp.len; /* the bytes passed to the chunk writer */
     }
