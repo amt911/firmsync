@@ -184,8 +184,8 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **No silent "last one wins"**: a duplicate key or section in `config.ini`, or two components
   claiming the same destination path, is a load error — not the later value.
 - **Network is polite**: one GitHub API query per component per user action, never in a loop;
-  `403`/`429` shows the reset time from `X-RateLimit-Reset`. The user's optional GitHub token (`core/token.h`):
-  to `https://api.github.com/` only, never logged or written.
+  `403`/`429` shows the reset time from `X-RateLimit-Reset`. Optional token (`core/token.h`):
+  only to `https://api.github.com/`, never logged.
 - **Milestones 6 and 7 write to NAND: the user's explicit go is required before starting each one**,
   in every mode. Before the first NAND-writing test on hardware, `docs/TESTING.md` reminds the user to
   have a **GodMode9 NAND backup** and an SD with a Luma that boots; the `dry_run` option comes first.

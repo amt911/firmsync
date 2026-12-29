@@ -74,8 +74,8 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    § Sonidos del menú (how it sounds on a console: the user's to say).
 14. **`v0.7.1`: kept settings for apps another tool installed** (user, 2026-12-29: cloudpoint's `user.key` was never saved). Done on
    `fix/keep-adopted-cia` (`docs/FINDINGS.md`); console step `docs/TESTING.md` § Ajustes guardados (keep), step 8.
+17. **Optional GitHub token** (user, 2026-12-29: "lo del token de github me parece bien"). Done on `feat/github-token`: 5000 requests an hour
+   instead of 60. Design `docs/superpowers/specs/2026-12-29-github-token-design.md`; console steps `docs/TESTING.md` § Token de GitHub.
 15. **Sharper text** (user, 2026-12-29: "mucho más nítido… se sigue viendo tan pixelado"). Done on `feat/wide-text`: 800 px top screen
    (not on the Old 2DS), larger text on the touch screen, full anti-aliasing. Design
    `docs/superpowers/specs/2026-12-29-wide-text-design.md`; console steps `docs/TESTING.md` § Texto nítido, 7-9 (the user's to do).
-17. **Optional GitHub token** (user, 2026-12-29: "lo del token de github me parece bien"). Done on `feat/github-token`: 5000 requests an hour
-   instead of 60. Design `docs/superpowers/specs/2026-12-29-github-token-design.md`; console steps `docs/TESTING.md` § Token de GitHub.
