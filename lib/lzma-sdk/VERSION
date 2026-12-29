@@ -1,0 +1,4 @@
+26.06
+source: https://github.com/ip7z/7zip/archive/refs/tags/26.06.tar.gz (commit d3296e39e1f1f92c7b41c0c3848e65640428d42d)
+sha256 (tarball): 63bbf0ede83e4286ec8a2905ed732a12acc36dd4771984d870b054240ce761fa
+files: only the 7z decoder of its C/ folder (LZMA SDK), unchanged

@@ -67,7 +67,7 @@ if [[ -n "${MUTATION_BASE:-}" ]]; then
     files=("${kept[@]}")
 fi
 
-compile_flags="-std=c99 -Wall -Wextra -Werror -Iinclude -Ilib/cJSON"
+compile_flags="-std=c99 -Wall -Wextra -Werror -Iinclude -Ilib/cJSON -Ilib/lzma-sdk -DZ7_PPMD_SUPPORT -DZ7_EXTRACT_ONLY"
 
 # One snapshot of the tracked files, taken now: every chunk copies it, so editing the working tree
 # while a run is going (it takes minutes) cannot leak into later chunks (docs/FINDINGS.md).

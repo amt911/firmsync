@@ -55,9 +55,9 @@ include $(DEVKITARM)/3ds_rules
 TARGET		:=	FirmSync
 BUILD		:=	build
 # Basenames must be unique across these directories (the template flattens objects into build/).
-SOURCES		:=	src src/core lib/cJSON
+SOURCES		:=	src src/core lib/cJSON lib/lzma-sdk
 DATA		:=	data
-INCLUDES	:=	include lib/cJSON
+INCLUDES	:=	include lib/cJSON lib/lzma-sdk
 GRAPHICS	:=	gfx
 GFXBUILD	:=	$(BUILD)
 ifneq ($(wildcard $(CURDIR)/romfs),)
@@ -136,7 +136,7 @@ CFLAGS	:=	-g -std=c99 -Wall -Wextra -Werror -O2 -mword-relocations \
 ifeq ($(origin CFLAGS_EXTRA),environment)
 $(error CFLAGS_EXTRA comes from the environment; pass it on the make command line instead)
 endif
-CFLAGS	+=	$(INCLUDE) -D__3DS__ -DCJSON_NESTING_LIMIT=64 -DFS_SELF_UNIQUE_ID=$(APP_UNIQUE_ID) $(CFLAGS_EXTRA)
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -DZ7_PPMD_SUPPORT -DZ7_EXTRACT_ONLY -DCJSON_NESTING_LIMIT=64 -DFS_SELF_UNIQUE_ID=$(APP_UNIQUE_ID) $(CFLAGS_EXTRA)
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 

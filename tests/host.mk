@@ -7,10 +7,10 @@ HOST_STD	:=	-std=c99
 HOST_WARN	:=	-Wall -Wextra -Werror
 HOST_SAN	?=	-fsanitize=address,undefined -fno-sanitize-recover=all
 HOST_OPT	?=	-O1
-HOST_FLAGS	:=	-g $(HOST_OPT) -fno-omit-frame-pointer $(HOST_SAN) -Iinclude -Ilib/cJSON -DCJSON_NESTING_LIMIT=64 $(HOST_EXTRA_FLAGS)
+HOST_FLAGS	:=	-g $(HOST_OPT) -fno-omit-frame-pointer $(HOST_SAN) -Iinclude -Ilib/cJSON -Ilib/lzma-sdk -DZ7_PPMD_SUPPORT -DZ7_EXTRACT_ONLY -DCJSON_NESTING_LIMIT=64 $(HOST_EXTRA_FLAGS)
 
 CORE_SRCS	:=	$(wildcard src/core/*.c)
-VENDOR_SRCS	:=	$(wildcard lib/cJSON/cJSON.c)
+VENDOR_SRCS	:=	$(wildcard lib/cJSON/cJSON.c lib/lzma-sdk/*.c)
 TEST_SRCS	:=	$(wildcard tests/test_*.c)
 TEST_SUPPORT	:=	$(filter-out $(TEST_SRCS),$(wildcard tests/*.c))
 TEST_BINS	:=	$(patsubst tests/%.c,$(HOST_BUILD)/%,$(TEST_SRCS))
@@ -52,6 +52,9 @@ $(HOST_BUILD)/obj/tests/%.o: tests/%.c
 $(HOST_BUILD)/obj/lib/%.o: lib/%.c
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_STD) $(HOST_FLAGS) -MMD -MP -c $< -o $@
+
+# The LZMA SDK reads unaligned words on purpose on x86 (CpuArch.h turns that off for 32-bit ARM).
+$(HOST_BUILD)/obj/lib/lzma-sdk/%.o: HOST_FLAGS += -fno-sanitize=alignment
 
 firmcheck: $(HOST_BUILD)/firmcheck
 
