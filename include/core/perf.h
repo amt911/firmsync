@@ -20,5 +20,8 @@ void fs_perf_frame(fs_perf *p, uint64_t now_ms);
 /* "perf <what>: 400 ms, 14 requests, ..., longest gap 334 ms at <step>". The end counts as the last gap. */
 void fs_perf_line(fs_perf *p, uint64_t now_ms, const char *what, uint32_t requests, uint32_t connections, uint32_t connect_ms,
                   char *out, size_t n);
+/* "perf download: 3072 KiB in 2000 ms (1536 KiB/s), ...": one large body. `store_ms` is the time spent keeping it (SD, hash),
+ * part of `ms`; `ticks` is how often the main thread had its turn; `rcvbuf` is the socket's receive buffer (-1 = not known). */
+void fs_perf_transfer_line(uint64_t bytes, uint32_t ms, uint32_t store_ms, uint32_t ticks, int rcvbuf, char *out, size_t n);
 
 #endif

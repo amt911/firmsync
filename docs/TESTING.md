@@ -626,6 +626,18 @@ mismo `apps.ini` para las dos. Todavía no se ha medido en ninguna consola: el n
 6. **Mantener abajo en Apps**, quieto y mientras comprueba. PASS: la selección avanza sola, fila a fila, sin tirones.
 7. **New 3DS con el CIA.** Instala `FirmSync.cia` y repite el paso 1: usa la velocidad completa de la consola.
 
+## Velocidad de descarga
+
+No escribe en la NAND. Usa la misma consola, la misma Wi-Fi y la misma app en las dos versiones.
+
+1. Con la v0.9.0, instala una app grande (por ejemplo Red-Viper) y cronometra solo la barra de descarga.
+2. Con la versión nueva, repítelo. PASS: tarda claramente menos.
+3. Mientras descarga, mueve la selección y cambia de página. PASS: la pantalla responde, aunque vaya algo menos fluida que antes.
+4. Durante una descarga grande pulsa HOME, vuelve a la app y deja que termine. Aparte, pulsa **B** un momento durante una comprobación.
+   PASS: HOME responde, la descarga acaba o da un error claro, y B cancela la comprobación. Importa sobre todo en una Old 3DS.
+5. En `sdmc:/3ds/firmsync/log.txt` busca `perf download:`. Manda esas líneas y di si es una Old o una New 3DS: dicen los KiB/s y
+   cuánto tiempo se fue en guardar.
+
 ## Sonidos del menú
 
 No escribe en la NAND; el interruptor escribe `config.ini` en la SD. Necesita `sdmc:/3ds/dspfirm.cdc` (README, «Sonidos del menú») y el

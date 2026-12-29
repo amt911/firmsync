@@ -4,6 +4,7 @@
 
 #include <3ds.h>
 #include <errno.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dirent.h>
@@ -404,8 +405,12 @@ out:
 
 /* ===== big downloads ===================================================================================== */
 
+/* The SD card is slow per write, not per byte, and stdio's own buffer is 1 KiB here: each 16 KiB piece of a download made two writes. */
+#define CHUNK_BUFFER (256u * 1024u)
+
 struct fs_chunk_writer {
     FILE *f;
+    char *buf; /* the file's stdio buffer: freed after fclose; NULL = stdio's own, only slower */
     char path[FS_PATH_MAX];
     bool failed;
 };
@@ -433,6 +438,11 @@ fs_chunk_writer *fs_chunk_open(const char *path, fs_lang lang, char *err, size_t
         free(w);
         return NULL;
     }
+    w->buf = memalign(0x1000, CHUNK_BUFFER);
+    if (w->buf != NULL && setvbuf(w->f, w->buf, _IOFBF, CHUNK_BUFFER) != 0) {
+        free(w->buf);
+        w->buf = NULL;
+    }
     snprintf(w->path, sizeof(w->path), "%s", path);
     return w;
 }
@@ -453,6 +463,7 @@ bool fs_chunk_close(fs_chunk_writer *w, bool keep)
     if (!keep || !ok) {
         remove(w->path);
     }
+    free(w->buf);
     free(w);
     return ok;
 }

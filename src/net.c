@@ -8,8 +8,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 
+#include "core/perf.h"
 #include "core/token.h"
+#include "log.h"
 #include "version.h"
 #include "work.h"
 
@@ -18,6 +21,8 @@
 #define CA_BUNDLE "romfs:/cacert.pem"
 #define MAX_HEADERS (16 * 1024)
 #define MAX_KEPT_CONNECTIONS 3L
+#define BIG_BODY (256 * 1024) /* from here on a body is a download: its speed goes to the log */
+#define AHEAD_BODY (64 * 1024) /* from here on it goes before the drawing; not sooner, the TLS handshake would stop the screen */
 #define KEPT_SECONDS 20L /* an idle connection older than this is not used again: sleep or a Wi-Fi change may have killed it */
 
 typedef struct {
@@ -26,6 +31,7 @@ typedef struct {
     bool too_big;
     fs_net_chunk chunk; /* when set, the body goes here piece by piece and nothing is kept in memory */
     void *chunk_ctx;
+    u64 first, last, storing; /* system ticks: first and last piece, and the time spent keeping them */
 } sink;
 
 /* One curl_easy_perform. The worker runs it; the main thread looks at it once per frame. */
@@ -39,6 +45,8 @@ typedef struct {
     CURLcode cc;            /* the rest is the worker's until the job ends */
     long status, connections;
     curl_off_t connect_us;
+    int rcvbuf;
+    uint32_t ticks; /* calls of show_progress; the main thread's */
 } transfer;
 
 /* One handle for every request: curl keeps its open connections and TLS sessions in it. Every option is dropped after each request. */
@@ -151,7 +159,18 @@ static bool sink_add(sink *s, const void *p, size_t n)
 
 static size_t on_body(char *p, size_t size, size_t n, void *ud)
 {
-    return sink_add(ud, p, size * n) ? size * n : 0;
+    sink *s = ud;
+    u64 before = svcGetSystemTick();
+    if (s->first == 0) {
+        s->first = before;
+    }
+    bool ok = sink_add(s, p, size * n);
+    s->last = svcGetSystemTick();
+    s->storing += s->last - before;
+    if (s->len >= AHEAD_BODY) {
+        fs_work_ahead();
+    }
+    return ok ? size * n : 0;
 }
 
 static size_t on_header(char *p, size_t size, size_t n, void *ud)
@@ -174,6 +193,7 @@ static void show_progress(void *ud)
     LightLock_Lock(&t->lock);
     uint64_t done = (uint64_t)t->done, total = (uint64_t)t->total;
     LightLock_Unlock(&t->lock);
+    t->ticks++;
     if (!t->fn(t->ctx, done, total)) {
         LightLock_Lock(&t->lock);
         t->cancel = true;
@@ -207,6 +227,17 @@ static void transfer_job(void *ud)
     curl_easy_getinfo(t->c, CURLINFO_RESPONSE_CODE, &t->status);
     curl_easy_getinfo(t->c, CURLINFO_NUM_CONNECTS, &t->connections);
     curl_easy_getinfo(t->c, CURLINFO_APPCONNECT_TIME_T, &t->connect_us);
+    curl_socket_t fd = CURL_SOCKET_BAD;
+    socklen_t len = sizeof(t->rcvbuf);
+    if (curl_easy_getinfo(t->c, CURLINFO_ACTIVESOCKET, &fd) != CURLE_OK || fd == CURL_SOCKET_BAD ||
+        getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &t->rcvbuf, &len) != 0) {
+        t->rcvbuf = -1;
+    }
+}
+
+static uint32_t ticks_ms(u64 ticks)
+{
+    return (uint32_t)((double)ticks / CPU_TICKS_PER_MSEC);
 }
 
 static bool net_perform(const char *url, const char *accept, bool with_token, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
@@ -221,8 +252,8 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
         snprintf(err, errlen, "%s", FS_TR(lang, "Could not set up the connection (out of memory). Close other apps and try again.", "No se pudo preparar la conexión (sin memoria). Cierra otras apps e inténtalo de nuevo."));
         return false;
     }
-    sink body = {NULL, 0, 0, max_len, false, chunk, chunk_ctx};
-    sink head = {NULL, 0, 0, MAX_HEADERS, false, NULL, NULL};
+    sink body = {.max = max_len, .chunk = chunk, .chunk_ctx = chunk_ctx};
+    sink head = {.max = MAX_HEADERS};
     transfer t = {.c = c, .fn = progress, .ctx = ctx};
     LightLock_Init(&t.lock);
     struct curl_slist *hdrs = NULL;
@@ -274,6 +305,11 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
     CURLcode cc = t.cc;
     resp->status = t.status;
     stats_add(t.connections, t.connect_us);
+    if (body.len >= BIG_BODY) {
+        char line[200];
+        fs_perf_transfer_line(body.len, ticks_ms(body.last - body.first), ticks_ms(body.storing), t.ticks, t.rcvbuf, line, sizeof(line));
+        fs_log("%s", line);
+    }
     curl_easy_reset(c); /* no option outlives its request (they point into this stack frame); the connections stay */
     curl_slist_free_all(hdrs);
 

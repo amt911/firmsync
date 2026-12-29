@@ -67,8 +67,20 @@ static void test_long_names_and_small_buffers(void)
     CHECK_EQ_STR(b, "perf chec");
 }
 
+static void test_transfer_line(void)
+{
+    char b[200];
+    fs_perf_transfer_line(3 * 1024 * 1024, 2000, 400, 21, 32768, b, sizeof b);
+    CHECK_EQ_STR(b, "perf download: 3072 KiB in 2000 ms (1536 KiB/s), 400 ms storing it, 21 screen ticks, socket buffer 32768");
+    fs_perf_transfer_line(1024, 0, 0, 0, -1, b, sizeof b); /* no time measured: no division by zero */
+    CHECK_EQ_STR(b, "perf download: 1 KiB in 0 ms (0 KiB/s), 0 ms storing it, 0 screen ticks, socket buffer -1");
+    fs_perf_transfer_line(5000000000ULL, 1000000, 1, 2, 3, b, sizeof b); /* over 4 GiB */
+    CHECK_EQ_STR(b, "perf download: 4882812 KiB in 1000000 ms (4882 KiB/s), 1 ms storing it, 2 screen ticks, socket buffer 3");
+}
+
 int main(void)
 {
+    test_transfer_line();
     test_line_names_the_longest_gap();
     test_the_end_is_the_last_gap();
     test_a_later_smaller_gap_does_not_replace_the_longest();

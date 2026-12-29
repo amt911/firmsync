@@ -81,3 +81,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    `docs/superpowers/specs/2026-12-29-wide-text-design.md`; console steps `docs/TESTING.md` § Texto nítido, 7-9 (the user's to do).
 16. **A zip app another tool installed is recognised** (user, 2026-12-29: Nimbus "me dice que no está instalado… ya está a la última
    versión"). Done on `fix/zip-installed-elsewhere` (`docs/FINDINGS.md`); console step `docs/TESTING.md` § Apps — zip instalado por otra herramienta.
+18. **Faster downloads** (user, 2026-12-29: "la velocidad de descarga es insufrible"). On `fix/download-speed` (`docs/FINDINGS.md`); how
+   much it gains is only known on a console: `docs/TESTING.md` § Velocidad de descarga.
