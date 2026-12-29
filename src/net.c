@@ -220,6 +220,25 @@ static int on_progress(void *ud, curl_off_t total, curl_off_t done, curl_off_t u
     return cancel ? 1 : 0;
 }
 
+/* Before the connection opens. The console's own buffer is 8 KiB: the server sends no more than that per round trip, about 330 KiB/s
+ * at 25 ms. Only ever raised; a size that is refused leaves it as it was, only slower. */
+static int on_socket(void *ud, curl_socket_t fd, curlsocktype purpose)
+{
+    (void)ud;
+    static const int sizes[] = {64 * 1024, 32 * 1024};
+    int now = 0;
+    socklen_t len = sizeof(now);
+    if (purpose != CURLSOCKTYPE_IPCXN || getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &now, &len) != 0) {
+        return CURL_SOCKOPT_OK;
+    }
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]) && now < sizes[i]; i++) {
+        if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &sizes[i], sizeof(sizes[i])) == 0) {
+            break;
+        }
+    }
+    return CURL_SOCKOPT_OK;
+}
+
 static void transfer_job(void *ud)
 {
     transfer *t = ud;
@@ -297,6 +316,7 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
     curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, on_progress);
     curl_easy_setopt(c, CURLOPT_XFERINFODATA, &t);
+    curl_easy_setopt(c, CURLOPT_SOCKOPTFUNCTION, on_socket);
     curl_easy_setopt(c, CURLOPT_MAXCONNECTS, MAX_KEPT_CONNECTIONS);
     curl_easy_setopt(c, CURLOPT_MAXAGE_CONN, KEPT_SECONDS);
 
