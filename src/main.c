@@ -235,6 +235,7 @@ typedef struct {
     unsigned shown_seq; /* app->message_seq of the last long error already shown in full */
     char source_label[FS_UI_MAX_APPS][24]; /* "GitHub 3DSX+CIA" per app row */
     char label[64];
+    bool counting; /* the label is on_busy_tick's count of files */
     const char *busy_msg; /* shown instead of app->message while an operation runs */
     bool busy;
     int page;     /* 0 = Firmware, 1 = Apps */
@@ -570,6 +571,10 @@ static void on_busy_tick(void *ctx)
         if (s->app->work_total > 0) {
             s->permille = (int)(s->app->work_done * 1000ull / s->app->work_total);
             snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Files: %u of %u…", "Archivos: %u de %u…"), s->app->work_done, s->app->work_total);
+            s->counting = true;
+        } else if (s->counting) { /* the count is over and the work is not */
+            snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Checking the SD card…", "Comprobando la SD…"));
+            s->counting = false;
         }
         (void)busy_nav(s);
         (void)aptMainLoop();

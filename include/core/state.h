@@ -167,6 +167,12 @@ bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, co
                            const char *updated);
 /* How many records `app` (compared without case) has. */
 size_t fs_state_zip_count(const fs_state_t *st, const char *app);
+
+/* An install that stopped half-way records what it wrote with the tag "" (FirmSync cannot say which release is installed).
+ * fs_state_zip_partial: has `app` such a record? fs_state_zip_complete: after a whole install, gives them `tag`: also those of
+ * files the new release no longer has, which no later install would write again. */
+bool fs_state_zip_partial(const fs_state_t *st, const char *app);
+void fs_state_zip_complete(fs_state_t *st, const char *app, const char *tag, const char *updated);
 /* Would recording these `n` paths fit? A path that has a record already needs no room. */
 bool fs_state_zip_fits(const fs_state_t *st, const char *const *paths, size_t n);
 /* Drops the records of apps that are not a section with format = zip in `cfg` any more (order kept, freed slots zeroed). */

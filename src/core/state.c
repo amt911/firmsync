@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "cJSON.h"
 
@@ -904,6 +905,27 @@ const fs_zip_file_record_t *fs_state_find_zip_file(const fs_state_t *st, const c
         }
     }
     return NULL;
+}
+
+bool fs_state_zip_partial(const fs_state_t *st, const char *app)
+{
+    for (size_t i = 0; i < st->nzip; i++) {
+        if (strcasecmp(st->zip[i].app, app) == 0 && st->zip[i].tag[0] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+void fs_state_zip_complete(fs_state_t *st, const char *app, const char *tag, const char *updated)
+{
+    for (size_t i = 0; i < st->nzip; i++) {
+        fs_zip_file_record_t *r = &st->zip[i];
+        if (strcasecmp(r->app, app) == 0 && r->tag[0] == '\0' && strlen(tag) < sizeof(r->tag) && strlen(updated) < sizeof(r->updated)) {
+            strcpy(r->tag, tag);
+            strcpy(r->updated, updated);
+        }
+    }
 }
 
 bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag,

@@ -181,6 +181,29 @@ static void test_a_full_state_can_be_read(void)
     free(json);
 }
 
+/* A half-done install is known as such, also after a reload, until a whole one ends. */
+static void test_partial(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    CHECK(fs_state_set_zip_file(&st, "Other", "sdmc:/o", H1, "", ""));
+    CHECK(fs_state_set_zip_file(&st, "Vape", "sdmc:/a", H1, "v1", ""));
+    CHECK(!fs_state_zip_partial(&st, "Vape"));
+    CHECK(fs_state_set_zip_file(&st, "Vape", "sdmc:/b", H1, "", ""));
+    CHECK(fs_state_zip_partial(&st, "vape"));
+    char *json = fs_state_serialize(&st);
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    free(json);
+    CHECK(fs_state_zip_partial(&back, "Vape"));
+    fs_state_zip_complete(&back, "Vape", "v2", "2026-12-29");
+    CHECK(!fs_state_zip_partial(&back, "Vape"));
+    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/b")->tag, "v2");
+    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/b")->updated, "2026-12-29");
+    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/a")->tag, "v1");
+    CHECK(fs_state_zip_partial(&back, "Other"));
+}
+
 static void test_prune(void)
 {
     static fs_state_t st;
@@ -285,6 +308,7 @@ int main(void)
     test_json_round_trip_and_old_files();
     test_json_rejections();
     test_a_full_state_can_be_read();
+    test_partial();
     test_prune();
     test_cia_asset();
     test_set_cia_for_keeps_other_files_records();

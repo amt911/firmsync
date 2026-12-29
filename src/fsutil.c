@@ -1026,8 +1026,9 @@ void fs_files_in_folder(const char *const *paths, size_t n, bool *found)
         return;
     }
     const size_t skip = (size_t)(slash - paths[0]) + 1;
-    memcpy(dir, paths[0], skip); /* with its '/': "sdmc:/" is the root */
-    dir[skip] = '\0';
+    const size_t dirlen = paths[0][skip - 2] == ':' ? skip : skip - 1; /* the '/' only for the root, "sdmc:/" */
+    memcpy(dir, paths[0], dirlen);
+    dir[dirlen] = '\0';
     DIR *d = opendir(dir);
     if (d == NULL) {
         return;

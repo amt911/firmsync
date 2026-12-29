@@ -531,3 +531,5 @@ first and creates the database only when AM says it is not available; never with
   once (`fs_files_in_folder`) takes 0.2 s for the 364 files.
 - The fake SDs of the tests had files whose folders did not "exist", which no card has: they now report the folders too.
 - A UTF-8 name (`Pavé`) reaches the SD intact through libarchive and newlib in Azahar.
+- An install that stops half-way (closing the app does it now, between two files) used to leave records with the new tag: the next check
+  said "Up to date". Those records have an empty tag now, and the app shows as an unknown version until an install ends.

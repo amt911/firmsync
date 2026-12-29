@@ -632,6 +632,7 @@ static void zip_files_info(fs_app *app, const fs_app_entry_t *e, fs_zip_installe
     in->files_intact = true;
     in->files_tag = "";
     in->files_updated = "";
+    in->files_partial = fs_state_zip_partial(&app->state, e->name);
     /* Many files: only that they are there. Reading megabytes at each check would stop the screen for seconds, and an install reads
      * every one before it writes. */
     const bool hash = fs_state_zip_count(&app->state, e->name) <= FS_EXTRAS_MAX_FILES;
@@ -868,7 +869,7 @@ static void zip_set_status(fs_app *app, int i, bool fetch)
     if (id != 0) {
         am = fs_am_query_title(id);
     }
-    fs_zip_installed in = {rec, &am, 0, true, "", "", NULL};
+    fs_zip_installed in = {rec, &am, 0, true, "", "", false, NULL};
     zip_files_info(app, e, &in);
     fs_cia_head head = zip_head_of(app, i, lz, fetch && fs_zip_head_wanted(e, rec, &am, in.nfiles, sections, lz));
     in.head = &head;
@@ -2723,8 +2724,8 @@ static bool zip_load(const fs_extra_item *it, uint8_t **data, size_t *len, fs_la
 }
 
 /* What FirmSync can vouch for after the writes: every file that is on the SD with the planned hash is recorded (also the
- * identical ones and, after a failure, the ones written before it), so a later update can replace it with a .bak. */
-static bool zip_record(fs_app *app, int i, const struct fs_zip_job *job, char *err, size_t errlen)
+ * identical ones and, after a failure, the ones written before it: then without a tag, `complete` false), so a later update can replace it with a .bak. */
+static bool zip_record(fs_app *app, int i, const struct fs_zip_job *job, bool complete, char *err, size_t errlen)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     const fs_app_rt *rt = &app->apps[i];
@@ -2740,10 +2741,13 @@ static bool zip_record(fs_app *app, int i, const struct fs_zip_job *job, char *e
             memcmp(d.sha256, it->sha256, FS_SHA256_SIZE) != 0) {
             continue;
         }
-        if (!fs_state_set_zip_file(&app->state, e->name, it->dest, it->sha256, rt->latest.tag, rt->latest.updated)) {
+        if (!fs_state_set_zip_file(&app->state, e->name, it->dest, it->sha256, complete ? rt->latest.tag : "", complete ? rt->latest.updated : "")) {
             snprintf(err, errlen, "%s", FS_TR(app->lang, "no room for the records in state.json.", "no hay sitio para los registros en state.json."));
             return false;
         }
+    }
+    if (complete) {
+        fs_state_zip_complete(&app->state, e->name, rt->latest.tag, rt->latest.updated);
     }
     fs_state_prune_zip(&app->state, &app->cfg);
     return save_state(app, err, errlen);
@@ -2766,7 +2770,7 @@ static bool zip_apply_files(fs_app *app, int i, bool *recorded, char *notes, siz
     bool ok = fs_extras_apply_from(&app->cfg, &app->state, e->name, &job->plan, app->cfg.dry_run, app->lang, zip_load, (void *)job, work_step, app, &r, err, sizeof(err));
     if (!app->cfg.dry_run) {
         char rerr[FS_MSG_MAX] = "";
-        *recorded = zip_record(app, i, job, rerr, sizeof(rerr));
+        *recorded = zip_record(app, i, job, ok, rerr, sizeof(rerr));
         if (!*recorded && ok) {
             snprintf(err, sizeof(err), "%s", rerr);
         }
