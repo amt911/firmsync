@@ -84,6 +84,7 @@ typedef struct {
     uint16_t cia_title_version;
     uint64_t cia_size;
     bool needs_pick;                  /* the release has several files for a pattern: the user chooses (fs_app_pick_prepare) */
+    char zip_no_cia_tag[FS_TAG_MAX];  /* the release whose zip a check read and found no CIA in: not downloaded again in this run */
     bool has_zip;                     /* format = zip and the release has its zip (latest and latest_cia are that zip) */
     unsigned keep_conflicts;          /* kept files waiting for the user's answer (settings sync; 0 = none). Never set under dry_run */
     char keep_first[4][96];           /* the first of them (names cut at 95 bytes: for the question only, not a path to use) */

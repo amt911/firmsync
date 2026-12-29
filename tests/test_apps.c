@@ -530,6 +530,15 @@ static void test_installed_title(void)
     /* the zip of another section */
     strcpy(cfg.apps[0].zip_asset, "other.*.zip");
     CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    /* installed by another tool: what the check asked about, else the cached head of the CIA inside that zip */
+    setup();
+    cfg.apps[0].format = FS_APP_FMT_ZIP;
+    strcpy(cfg.apps[0].zip_asset, "cia.*.zip");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, ID) == ID);
+    CHECK(fs_state_set_cia_head(&st, repo, "cia.3.0.1.zip", "v3.0.1", "", ID, 3073));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == ID);
+    strcpy(cfg.apps[0].zip_asset, "other.*.zip");
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
     /* a .cia head is never about a zip, whatever the pattern */
     setup();
     cfg.apps[0].format = FS_APP_FMT_ZIP;

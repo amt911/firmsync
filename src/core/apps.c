@@ -143,13 +143,31 @@ fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t 
     return s;
 }
 
+bool fs_zip_head_wanted(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_am_title *am, size_t nfiles,
+                        const fs_release_t *latest)
+{
+    if (app->payload[0] != '\0' || !latest->has_size || latest->asset_size > FS_ZIP_HEAD_MAX || (rec == NULL && nfiles > 0)) {
+        return false;
+    }
+    return fs_cia_head_wanted(rec, am);
+}
+
+/* Is the cached head's file the one this section installs? A plain .cia is never a zip app's, whatever the pattern. */
+static bool head_is_of(const fs_app_entry_t *e, const char *asset)
+{
+    if (e->format != FS_APP_FMT_ZIP) {
+        return fs_glob_match(e->cia_asset, asset);
+    }
+    return !fs_glob_match("*.cia", asset) && fs_glob_match(e->zip_asset, asset);
+}
+
 fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed *in, const fs_release_t *latest,
                                const char **installed_tag)
 {
     const char *tag = "";
     fs_app_status s;
-    if (in->cia != NULL) {
-        s = fs_cia_status_of(app, in->cia, latest, NULL, in->am, &tag); /* the CIA is inside the zip: no release head to read */
+    if (in->cia != NULL || (in->head != NULL && in->head->known)) {
+        s = fs_cia_status_of(app, in->cia, latest, in->head, in->am, &tag);
     } else if (in->nfiles == 0) {
         s = FS_APP_NOT_INSTALLED;
     } else if (!in->files_intact) {
@@ -181,16 +199,13 @@ uint64_t fs_apps_installed_title(const fs_config_t *cfg, const fs_state_t *st, s
     const fs_app_entry_t *e = &cfg->apps[app];
     const bool zip = e->format == FS_APP_FMT_ZIP;
     const fs_cia_record_t *rec = fs_state_find_cia_for(st, e->repo, zip ? e->zip_asset : e->cia_asset, fs_apps_cia_sections(cfg, e->repo) == 1);
-    if (zip) { /* its CIA is inside the zip: only the record knows it */
-        return rec != NULL ? rec->title_id : 0;
-    }
     if (rec == NULL && checked != 0) {
         return checked;
     }
     fs_cia_head head = {false, 0, 0};
     for (size_t i = 0; i < st->ncia_heads; i++) {
         const fs_cia_head_record_t *c = &st->cia_heads[i];
-        if (fs_github_repo_equal(c->repo, e->repo) && fs_glob_match(e->cia_asset, c->asset)) {
+        if (fs_github_repo_equal(c->repo, e->repo) && head_is_of(e, c->asset)) {
             head = (fs_cia_head){true, c->title_id, c->title_version};
         }
     }
