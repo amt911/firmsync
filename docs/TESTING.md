@@ -360,7 +360,7 @@ y justo después de instalar o actualizar esa app; solo con apps instaladas y ac
    `keep = 3ds/Cloudpoint/user.key` en `[cloudpoint]`, pulsa **A**.
    - PASS: `log.txt` dice `keep cloudpoint: saved 3ds/Cloudpoint/user.key` y existe
      `sdmc:/3ds/firmsync/extras/cloudpoint/3ds/Cloudpoint/user.key`. No me mandes ese archivo: es tu clave.
-   - Una app con `keep` que no está instalada deja `keep <app>: skipped, the app does not show as installed`.
+   - Una app con `keep` que no está instalada deja `keep <app>: skipped, the app is not known to be installed`.
 - Me mandas: foto de la pregunta y de la línea de estado, `log.txt`, `state.json` y el SHA-256 de los archivos de la SD y de `extras/`.
 
 ### Emulador: ajustes guardados

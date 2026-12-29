@@ -785,6 +785,7 @@ static fetch_result check_app(fs_app *app, int i)
             }
         }
         pc.status = fs_cia_status_of(e, rec, &lc, &head, &am, &tagc);
+        rt->cia_title = id;
     }
     rt->part3 = p3;
     rt->part_cia = pc;
@@ -3281,7 +3282,7 @@ size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
 /* ===== kept settings (core/keep.h): the sync between the SD and extras/<section>/ ============================== */
 
 /* Installed according to local facts, so no network is needed: a .3dsx at its path, the CIA title AM lists (its ID from the record
- * or, for an app another tool installed, from the release head cached in state.json), or zip files state.json recorded. */
+ * or, for an app another tool installed, from the last check or the release head cached in state.json), or zip files state.json recorded. */
 static bool keep_installed(const fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
@@ -3292,8 +3293,7 @@ static bool keep_installed(const fs_app *app, int i)
         return true;
     }
     if (e->format == FS_APP_FMT_CIA || e->format == FS_APP_FMT_BOTH) {
-        /* an app another tool installed has no record: its title comes from what the check learned (latest_cia is zero before one) */
-        uint64_t id = fs_apps_installed_title(&app->cfg, &app->state, (size_t)i, &app->apps[i].latest_cia);
+        uint64_t id = fs_apps_installed_title(&app->cfg, &app->state, (size_t)i, app->apps[i].cia_title);
         if (id != 0) {
             fs_am_title am = fs_am_query_title(id);
             return am.queried && am.installed;
@@ -3453,12 +3453,12 @@ void fs_app_keep_sync(fs_app *app, int i)
         if (!e->enabled || e->nkeep == 0) {
             continue;
         }
-        if (!keep_installed(app, (int)k)) {
-            fs_log(FS_TR(app->lang, "keep %s: skipped, the app does not show as installed", "keep %s: se omite, la app no consta como instalada"), e->name);
-            continue;
-        }
         if (!app->state_ok) { /* no record could be kept: nothing is synced */
             keep_problem(app, e, FS_TR(app->lang, "state.json is unreadable; settings sync skipped", "state.json no se puede leer; se omite la sincronización de ajustes"), FS_TR(app->lang, "state.json is unreadable: settings were not synced.", "state.json no se puede leer: no se sincronizaron los ajustes."));
+            continue;
+        }
+        if (!keep_installed(app, (int)k)) {
+            fs_log(FS_TR(app->lang, "keep %s: skipped, the app is not known to be installed", "keep %s: se omite, la app no consta como instalada"), e->name);
             continue;
         }
         keep_run(app, (int)k, FS_KEEP_CHOICE_NONE, &dirty);

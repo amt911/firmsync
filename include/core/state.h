@@ -60,7 +60,8 @@ typedef struct {
     char updated[FS_UPDATED_MAX]; /* Universal-DB apps: the entry's `updated` when written, "" for the rest */
 } fs_zip_file_record_t;
 /* What the head of an app's release .cia said (title ID and version, `fs_cia_head_from_bytes`), kept so the head is fetched
- * once per release, not on every check. Valid only while the release has the same asset, tag and `updated`. One per repo. */
+ * once per release, not on every check. Its version is valid only while the release has the same asset,
+ * tag and `updated`; its title ID outlives them (fs_apps_installed_title). One per repo. */
 typedef struct {
     char repo[FS_REPO_MAX];
     char asset[FS_ASSET_NAME_MAX];

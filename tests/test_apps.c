@@ -498,28 +498,27 @@ static void test_installed_title(void)
     cfg.apps[0].format = FS_APP_FMT_CIA;
     strcpy(cfg.apps[0].cia_asset, "Anemone3DS*.cia");
     /* never checked, never installed by FirmSync: not known */
-    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == 0);
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
     /* installed by another tool: the cached head of the release's .cia names the title */
     CHECK(fs_state_set_cia_head(&st, repo, "Anemone3DS.cia", "v3.0.1", "", ID, 3073));
-    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == ID);
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == ID);
     /* the head of another file of the release is another section's app */
     strcpy(cfg.apps[0].cia_asset, "Other.cia");
-    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == 0);
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
     strcpy(cfg.apps[0].cia_asset, "Anemone3DS*.cia");
     /* the head of another repository says nothing */
     strcpy(cfg.apps[0].repo, "someone/else");
-    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == 0);
-    /* Universal-DB's unique_ids, when the head could not be read */
-    fs_release_t udb = cia_release("v3.0.1", "2026-01-01T00:00:00Z");
-    udb.has_unique_id = true;
-    udb.unique_id = 0xBAFE0;
-    CHECK(fs_apps_installed_title(&cfg, &st, 0, &udb) == ID);
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
     strcpy(cfg.apps[0].repo, repo);
-    /* FirmSync's own record wins over the head */
+    /* two sections on one repo: the second one's head replaced the first one's in state.json, the check still knows both */
+    CHECK(fs_state_set_cia_head(&st, repo, "Classic.cia", "v3.0.1", "", ID + 0x200, 3073));
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, ID) == ID);
+    /* FirmSync's own record wins */
     CHECK(fs_state_set_cia(&st, ID + 0x100, 3073, repo, "v3.0.1", ""));
-    CHECK(fs_apps_installed_title(&cfg, &st, 0, NULL) == ID + 0x100);
+    CHECK(fs_apps_installed_title(&cfg, &st, 0, ID) == ID + 0x100);
     /* no such section */
-    CHECK(fs_apps_installed_title(&cfg, &st, 1, NULL) == 0);
+    CHECK(fs_apps_installed_title(&cfg, &st, 1, ID) == 0);
 }
 
 static void test_missing(void)

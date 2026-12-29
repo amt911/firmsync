@@ -69,6 +69,7 @@ typedef struct {
     bool failed;                      /* the last check of it failed: `error` says why */
     fs_release_t latest;              /* the release (its .3dsx when it has one, else its .cia) */
     fs_release_t latest_cia;          /* its .cia, valid when has_cia */
+    uint64_t cia_title;               /* the title ID the last check asked AM about; 0 = none (kept when a later check fails) */
     bool has_3dsx, has_cia;           /* the app's format wants it and the release has it */
     fs_part_status part3, part_cia;   /* status of each format */
     fs_app_status status;             /* valid when checked: the two combined */
@@ -315,7 +316,8 @@ bool fs_app_self_update(fs_app *app, fs_net_progress progress, void *ctx);
 /* ---- kept settings (apps.ini `keep`, core/keep.h): synced after each check and each install ---- */
 
 /* Syncs the kept files of app `i` (-1 = every app) between the SD and extras/<section>/: only enabled apps installed according to
- * local facts (.3dsx at its path, CIA title in AM or recorded, zip files recorded; never the release check), never the network.
+ * local facts (.3dsx at its path, CIA title in AM, zip files recorded), never the network. The CIA's title ID comes from its
+ * record, the last check or the cached release head (fs_apps_installed_title). An app that is not is logged as skipped.
  * Writes what the decision table says and records it in state.json (once, at the end); a file both sides changed is NOT
  * written: it becomes a pending question (fs_app_keep_conflicts). A refusal or failure goes to the log and app->message and
  * the other apps go on. Under dry_run: plans and logs only, no record, no question. Sets keep_saved / keep_applied. */
