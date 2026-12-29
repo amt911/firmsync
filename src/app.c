@@ -612,9 +612,21 @@ static void refresh_app_file(fs_app *app, int i)
     }
 }
 
+static bool files_there(fs_app *app, const char *const *paths, size_t n, bool *found)
+{
+    work_tick(app); /* the screen, once per folder */
+    fs_files_in_folder(paths, n, found);
+    for (size_t i = 0; i < n; i++) {
+        if (!found[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* A zip app's files as state.json knows them: how many, whether every one still has the hash FirmSync recorded, and the
  * release they came from (strings into app->state). */
-static void zip_files_info(const fs_app *app, const fs_app_entry_t *e, fs_zip_installed *in)
+static void zip_files_info(fs_app *app, const fs_app_entry_t *e, fs_zip_installed *in)
 {
     in->nfiles = 0;
     in->files_intact = true;
@@ -623,6 +635,9 @@ static void zip_files_info(const fs_app *app, const fs_app_entry_t *e, fs_zip_in
     /* Many files: only that they are there. Reading megabytes at each check would stop the screen for seconds, and an install reads
      * every one before it writes. */
     const bool hash = fs_state_zip_count(&app->state, e->name) <= FS_EXTRAS_MAX_FILES;
+    static const char *run[FS_STATE_MAX_ZIPFILES]; /* files in a row of one folder; off the stack */
+    static bool found[FS_STATE_MAX_ZIPFILES];
+    size_t nrun = 0;
     for (size_t k = 0; k < app->state.nzip; k++) {
         const fs_zip_file_record_t *r = &app->state.zip[k];
         if (strcasecmp(r->app, e->name) != 0) {
@@ -633,10 +648,22 @@ static void zip_files_info(const fs_app *app, const fs_app_entry_t *e, fs_zip_in
             in->files_updated = r->updated;
         }
         in->nfiles++;
+        if (!hash) {
+            const size_t dirlen = (size_t)(strrchr(r->path, '/') - r->path) + 1; /* a recorded path is a checked "sdmc:/..." */
+            if (nrun > 0 && (strncmp(run[0], r->path, dirlen) != 0 || strchr(run[0] + dirlen, '/') != NULL)) {
+                in->files_intact = files_there(app, run, nrun, found) && in->files_intact;
+                nrun = 0;
+            }
+            run[nrun++] = r->path;
+            continue;
+        }
         fs_extras_disk_info d;
-        if (!fs_extras_disk_state(r->path, hash, &d, NULL) || !d.exists || d.is_dir || (hash && memcmp(d.sha256, r->sha256, FS_SHA256_SIZE) != 0)) {
+        if (!fs_extras_disk_state(r->path, true, &d, NULL) || !d.exists || d.is_dir || memcmp(d.sha256, r->sha256, FS_SHA256_SIZE) != 0) {
             in->files_intact = false;
         }
+    }
+    if (nrun > 0) {
+        in->files_intact = files_there(app, run, nrun, found) && in->files_intact;
     }
 }
 

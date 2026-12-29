@@ -158,11 +158,11 @@ These rules come from the spec and from what a bad write costs: a console that n
   and byte count checked, `AM_CancelCIAInstall` on failure. Same/older version: a second confirmation, then
   `AM_DeleteTitle`. Never NAND media, `AM_InstallFirm` or ticket deletion. `check-writers` lists the AM write calls.
 - **Self-update is the one exception to "never write over the running binary"**: `src/self.c` only, for `FirmSync.3dsx` (safe write at argv[0]) or `FirmSync.cia` (AM, own title ID only, never delete-first) from the build's `SELF_REPO`, published, non-prerelease, newer, with GitHub's SHA-256. Dev builds never update.
-- **Per-app extras are plain SD files from `3ds/firmsync/extras/<app>/`**, planned by `core/extras.c` (limits, path rules,
-  `fs_extras_dest_check` at plan time and right before each write) and written only through `fs_safe_write`;
+- **Per-app extras are SD files from `3ds/firmsync/extras/<app>/`**, planned by `core/extras.c` (limits, path rules,
+  `fs_extras_dest_check` at plan time and before each write), written only through `fs_safe_write`;
   never `boot.firm`, `boot.3dsx`, `luma/config.ini`, `luma/payloads/`, `3ds/firmsync/`, `Nintendo 3DS/`,
   a Luma/GodMode9 file (nor one GodMode9's release tracks in `state.json`) or an app path. Update never overwrites a different
-  file: it writes `<file>.new`; under `gm9/` neither does install. Names ASCII only, no `~digit`, no leading space; apply re-checks the SD.
+  file: it writes `<file>.new`; under `gm9/` neither does install. Names ASCII (zips: à–þ too), no `~digit` or leading space; apply re-checks the SD.
   Kept settings (`keep` in `apps.ini`) sync both ways through the same rules plus `fs_keep_extras_target_ok`.
 - **One way into `luma/payloads/` for an app**: `payload = <exact name>.firm` of a zip app, SD only, never CTRNAND; a valid FIRM,
   never GodMode9's, one section per name (`fs_extras_payload_check`, twice).

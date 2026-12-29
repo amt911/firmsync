@@ -392,6 +392,21 @@ Escribe la NAND (ticket) y la SD. **Antes: copia de seguridad de la NAND con God
 5. **Rechazos**: un zip con dos `.cia`, o una ruta con `..`, no se instala (mensaje en la fila y motivo completo en `log.txt`); nada se escribe.
 - Me mandas: foto de cada pregunta y del mensaje final, `state.json`, `log.txt`, el SHA-256 de los archivos de la SD y del zip.
 
+### Apps — un zip grande: Vapecord (consola real)
+
+No escribe la NAND: solo la SD. Necesita unos 20 MB libres.
+
+1. Pon la sección `[Vapecord]` de `docs/apps.ini` en tu `sdmc:/3ds/firmsync/apps.ini`.
+2. **Simulacro** (`dry_run = true`): página Apps, **A**, luego **X** sobre `Vapecord`. PASS: la pregunta dice `Archivos: 364 (…)`, y tras **Sí** no
+   queda ningún archivo nuevo en `luma/plugins/` ni en `Vapecord/` (puede haber carpetas vacías).
+3. **Real** (`dry_run = false`): lo mismo. PASS: abajo cuenta `Archivos: n de 364…` con la barra avanzando; al final `archivos: 364 escritos` y la fila
+   pasa a `Al día`. Existe `Vapecord/Data/PreSet/Furniture Sets/Pavé Series.inv`, con la `é` bien escrita al verlo en el PC.
+4. Sal, vuelve a entrar y pulsa **A**: PASS si `Vapecord` sigue `Al día` y la comprobación no se para varios segundos.
+5. En Rosalina (**L + abajo + SELECT**) activa el cargador de plugins y abre Animal Crossing: New Leaf: PASS si aparece el plugin.
+- Volver atrás: borra la carpeta `Vapecord/` y las de `luma/plugins/` del juego; quita la sección de `apps.ini`.
+- Me mandas: `log.txt` (dice cuánto tardó) y si el plugin aparece.
+- En Azahar (2026-12-29): los 364 archivos quedaron idénticos a los del zip. Eso no dice cuánto tarda en una consola.
+
 ### Apps — open_agb_firm (consola real)
 
 No escribe la NAND: solo la SD. Aun así, primero `dry_run = true`.

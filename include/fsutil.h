@@ -185,6 +185,10 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
  * with `err` set. fs_extras_apply reads FS_EXTRAS_DIR/<app>/...; a zip app reads the entry of the zip it downloaded. */
 typedef bool (*fs_extras_load_fn)(const fs_extra_item *it, uint8_t **data, size_t *len, fs_lang lang, char *err, size_t errlen, void *ctx);
 
+/* Marks found[i] for each of `n` paths, all of one folder, that is a regular file there. One listing of the folder, not a look per
+ * file (tens of milliseconds each on the card); names compare as FAT does for ASCII. A folder that cannot be read has none. */
+void fs_files_in_folder(const char *const *paths, size_t n, bool *found);
+
 /* Before each file of a plan (`done` of `total` are behind it), on the main thread: keeps the screen alive. False stops there. */
 typedef bool (*fs_extras_step_fn)(void *ctx, size_t done, size_t total);
 

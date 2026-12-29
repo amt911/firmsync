@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <dirent.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include "core/content.h"
@@ -1014,6 +1015,33 @@ bool fs_extras_disk_state(const char *path, bool want_hash, fs_extras_disk_info 
         return false; /* a link or a special entry: cannot be told */
     }
     return !want_hash || hash_file(path, info->sha256, NULL);
+}
+
+void fs_files_in_folder(const char *const *paths, size_t n, bool *found)
+{
+    memset(found, 0, n * sizeof(*found));
+    char dir[FS_PATH_MAX];
+    const char *slash = n > 0 ? strrchr(paths[0], '/') : NULL;
+    if (slash == NULL || (size_t)(slash - paths[0]) + 2 > sizeof(dir)) {
+        return;
+    }
+    const size_t skip = (size_t)(slash - paths[0]) + 1;
+    memcpy(dir, paths[0], skip); /* with its '/': "sdmc:/" is the root */
+    dir[skip] = '\0';
+    DIR *d = opendir(dir);
+    if (d == NULL) {
+        return;
+    }
+    const struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        for (size_t i = 0; i < n && e->d_type == DT_REG; i++) {
+            if (strcasecmp(e->d_name, paths[i] + skip) == 0) {
+                found[i] = true;
+                break;
+            }
+        }
+    }
+    closedir(d);
 }
 
 /* After a failure: every file the run did not get to is in the log, so the log lists every file. */
