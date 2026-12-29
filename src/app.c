@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include <3ds.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,7 +161,7 @@ static void load_state(fs_app *app)
     app->state_ok = false;
     fs_io_fail why;
     char wbuf[48];
-    if (!fs_read_file_ex(FS_STATE_PATH, 256 * 1024, &text, &len, &why)) {
+    if (!fs_read_file_ex(FS_STATE_PATH, FS_STATE_FILE_MAX, &text, &len, &why)) {
         fs_log(FS_TR(app->lang, "WARNING: could not read %s (%s); state.json will not be written", "AVISO: no se pudo leer %s (%s); no se escribirá state.json"), FS_STATE_PATH, why_text(app, &why, wbuf, sizeof(wbuf)));
         return;
     }
@@ -191,6 +192,26 @@ static void work_tick(void *ctx)
     } else if (app->busy_tick != NULL) {
         app->busy_tick(app->busy_ctx);
     }
+}
+
+/* Between the files of a long run: the screen shows `done` of `total`. False when the system has asked the app to close. */
+static bool work_step(void *ctx, size_t done, size_t total)
+{
+    fs_app *app = ctx;
+    app->work_done = (unsigned)done;
+    app->work_total = (unsigned)total;
+    work_tick(app);
+    app->work_total = 0;
+    return !aptShouldClose();
+}
+
+/* fs_extras_disk_state for a plan of many files: it only keeps the screen alive as well. `ctx` is the app. */
+static bool disk_state_ticking(const char *path, bool want_hash, fs_extras_disk_info *info, void *ctx)
+{
+    if (want_hash) { /* once per file: the other looks are its folders and side files */
+        work_tick(ctx);
+    }
+    return fs_extras_disk_state(path, want_hash, info, NULL);
 }
 
 void fs_app_work(fs_app *app, fs_work_fn job, void *arg)
@@ -599,6 +620,9 @@ static void zip_files_info(const fs_app *app, const fs_app_entry_t *e, fs_zip_in
     in->files_intact = true;
     in->files_tag = "";
     in->files_updated = "";
+    /* Many files: only that they are there. Reading megabytes at each check would stop the screen for seconds, and an install reads
+     * every one before it writes. */
+    const bool hash = fs_state_zip_count(&app->state, e->name) <= FS_EXTRAS_MAX_FILES;
     for (size_t k = 0; k < app->state.nzip; k++) {
         const fs_zip_file_record_t *r = &app->state.zip[k];
         if (strcasecmp(r->app, e->name) != 0) {
@@ -610,7 +634,7 @@ static void zip_files_info(const fs_app *app, const fs_app_entry_t *e, fs_zip_in
         }
         in->nfiles++;
         fs_extras_disk_info d;
-        if (!fs_extras_disk_state(r->path, true, &d, NULL) || !d.exists || d.is_dir || memcmp(d.sha256, r->sha256, FS_SHA256_SIZE) != 0) {
+        if (!fs_extras_disk_state(r->path, hash, &d, NULL) || !d.exists || d.is_dir || (hash && memcmp(d.sha256, r->sha256, FS_SHA256_SIZE) != 0)) {
             in->files_intact = false;
         }
     }
@@ -2397,7 +2421,7 @@ static bool zip_payload_hash(struct fs_zip_job *job, size_t kf, uint32_t size, z
         snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to unpack.", "Sin memoria para descomprimir."));
         return false;
     }
-    bool ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_EXTRAS_MAX_FILE_BYTES, zip_buf_write, &b, lang, err, errlen);
+    bool ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_ZIPAPP_MAX_FILE_BYTES, zip_buf_write, &b, lang, err, errlen);
     if (ok) {
         int section = -1;
         fs_firm_result fr = fs_firm_validate(b.buf, b.got, &section);
@@ -2487,6 +2511,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
     size_t kf = 0;
     bool cia_done = !job->has_cia, pass_ok = true;
     while (pass_ok && (kf < job->zl.nfiles || !cia_done)) {
+        (void)work_step(app, kf, job->zl.nfiles + 1);
         bool take_cia = !cia_done && (kf >= job->zl.nfiles || (size_t)job->zl.cia_index < job->zl.file_index[kf]);
         if (take_cia) {
             snprintf(cia_path, sizeof(cia_path), FS_TMP_DIR "/app-zip-%d.cia", i);
@@ -2512,7 +2537,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
             if ((int)kf == job->zl.payload) {
                 pass_ok = zip_payload_hash(job, kf, size, &ss, app->lang, &fail, err, sizeof(err));
             } else {
-                pass_ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_EXTRAS_MAX_FILE_BYTES, zip_sha_write, &ss, app->lang, err, sizeof(err));
+                pass_ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_ZIPAPP_MAX_FILE_BYTES, zip_sha_write, &ss, app->lang, err, sizeof(err));
             }
             if (pass_ok) {
                 memcpy(job->scan.files[kf].rel, job->zl.rel[kf], strlen(job->zl.rel[kf]) + 1); /* same size: FS_PATH_MAX == FS_EXTRAS_REL_MAX */
@@ -2532,7 +2557,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return app_fail_k(app, e, fail, err);
     }
     zip_keep_filter(app, e, job);
-    fs_extras_result pr = fs_extras_plan_build_ex(&app->cfg, &app->state, rt->status == FS_APP_NOT_INSTALLED, &job->scan, fs_extras_disk_state, NULL,
+    fs_extras_result pr = fs_extras_plan_build_ex(&app->cfg, &app->state, rt->status == FS_APP_NOT_INSTALLED, &job->scan, disk_state_ticking, app,
                                                   zip_prev_hash, app, app->lang, &job->plan);
     if (pr != FS_EXTRAS_OK) {
         fs_log("%s: %s", e->name, job->plan.detail);
@@ -2552,7 +2577,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         }
     }
     /* state.json must have room for what will be recorded. */
-    const char *paths[FS_EXTRAS_MAX_FILES];
+    static const char *paths[FS_ZIPAPP_MAX_FILES]; /* off the stack */
     size_t np = 0;
     for (size_t k = 0; k < job->plan.n; k++) {
         if (job->plan.items[k].action == FS_EXTRA_NEW) {
@@ -2563,7 +2588,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
     job->nrecord = (unsigned)np;
     if (app->state_ok && !fs_state_zip_fits(&app->state, paths, np)) {
         fs_app_cia_discard(app, i);
-        return app_fail(app, e, FS_TR(app->lang, "state.json cannot record that many zip files (limit 256 for all apps).", "state.json no puede anotar tantos archivos de zips (el límite es 256 entre todas las apps)."));
+        return app_fail(app, e, FS_TR(app->lang, "state.json cannot record that many zip files (limit 1024 for all apps).", "state.json no puede anotar tantos archivos de zips (el límite es 1024 entre todas las apps)."));
     }
     for (size_t k = 0; k < job->plan.n; k++) {
         job->nidentical += job->plan.items[k].action == FS_EXTRA_SKIP;
@@ -2657,7 +2682,7 @@ static bool zip_load(const fs_extra_item *it, uint8_t **data, size_t *len, fs_la
                 snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to unpack.", "Sin memoria para descomprimir."));
                 return false;
             }
-            if (!fs_zip_cursor_stream(job->cur, job->zl.file_index[k], (uint32_t)it->size, FS_EXTRAS_MAX_FILE_BYTES, zip_buf_write, &s, lang, err, errlen)) {
+            if (!fs_zip_cursor_stream(job->cur, job->zl.file_index[k], (uint32_t)it->size, FS_ZIPAPP_MAX_FILE_BYTES, zip_buf_write, &s, lang, err, errlen)) {
                 free(s.buf);
                 return false;
             }
@@ -2683,6 +2708,7 @@ static bool zip_record(fs_app *app, int i, const struct fs_zip_job *job, char *e
     for (size_t k = 0; k < job->plan.n; k++) {
         const fs_extra_item *it = &job->plan.items[k];
         fs_extras_disk_info d;
+        work_tick(app);
         if (it->action == FS_EXTRA_NEW || !fs_extras_disk_state(it->dest, true, &d, NULL) || !d.exists || d.is_dir ||
             memcmp(d.sha256, it->sha256, FS_SHA256_SIZE) != 0) {
             continue;
@@ -2710,7 +2736,7 @@ static bool zip_apply_files(fs_app *app, int i, bool *recorded, char *notes, siz
         return true;
     }
     fs_extras_apply_result r;
-    bool ok = fs_extras_apply_from(&app->cfg, &app->state, e->name, &job->plan, app->cfg.dry_run, app->lang, zip_load, (void *)job, &r, err, sizeof(err));
+    bool ok = fs_extras_apply_from(&app->cfg, &app->state, e->name, &job->plan, app->cfg.dry_run, app->lang, zip_load, (void *)job, work_step, app, &r, err, sizeof(err));
     if (!app->cfg.dry_run) {
         char rerr[FS_MSG_MAX] = "";
         *recorded = zip_record(app, i, job, rerr, sizeof(rerr));

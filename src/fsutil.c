@@ -88,6 +88,16 @@ bool fs_make_parents_ex(const char *path, fs_io_fail *why)
         return false;
     }
     strcpy(buf, path);
+    /* The folder itself first: it is usually there, and each level is one more trip to the card. */
+    char *last = strrchr(buf + 6, '/');
+    if (last == NULL) {
+        return true; /* in the root */
+    }
+    *last = '\0';
+    if (mkdir(buf, 0777) == 0 || errno == EEXIST) {
+        return true;
+    }
+    *last = '/';
     for (char *p = buf + 6; *p != '\0'; p++) {
         if (*p == '/') {
             *p = '\0';
@@ -1038,19 +1048,28 @@ static bool load_extras_file(const fs_extra_item *it, uint8_t **data, size_t *le
 bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
                      fs_lang lang, fs_extras_apply_result *res, char *err, size_t errlen)
 {
-    return fs_extras_apply_from(cfg, state, app_name, plan, dry_run, lang, load_extras_file, (void *)app_name, res, err, errlen);
+    return fs_extras_apply_from(cfg, state, app_name, plan, dry_run, lang, load_extras_file, (void *)app_name, NULL, NULL, res, err, errlen);
 }
 
 bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
-                          fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_apply_result *res, char *err, size_t errlen)
+                          fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_step_fn step, void *step_ctx, fs_extras_apply_result *res,
+                          char *err, size_t errlen)
 {
     memset(res, 0, sizeof(*res));
+    const bool each = plan->n <= FS_EXTRAS_MAX_FILES; /* over that, only the safe write's own line per file: the log keeps 256 KiB */
     res->planned = (unsigned)fs_extras_to_write(plan);
     for (size_t i = 0; i < plan->n; i++) {
         const fs_extra_item *it = &plan->items[i];
+        if (step != NULL && !step(step_ctx, i, plan->n)) {
+            snprintf(err, errlen, "%s", FS_TR(lang, "Extras: stopped, the app is closing.", "Extras: parado, la app se está cerrando."));
+            res->failed++;
+            log_not_copied(app_name, plan, i, lang);
+            return false;
+        }
         if (it->action == FS_EXTRA_SKIP) {
             res->skipped++;
-            fs_log(FS_TR(lang, "extras %s: %s is identical, skipped", "extras %s: %s es idéntico, se omite"), app_name, it->dest);
+            if (each)
+                fs_log(FS_TR(lang, "extras %s: %s is identical, skipped", "extras %s: %s es idéntico, se omite"), app_name, it->dest);
             continue;
         }
         if (dry_run) {
@@ -1096,7 +1115,8 @@ bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const
             log_not_copied(app_name, plan, i, lang);
             return false;
         }
-        fs_log(FS_TR(lang, "extras %s: %s %s", "extras %s: %s %s"), app_name, what, it->target);
+        if (each)
+            fs_log(FS_TR(lang, "extras %s: %s %s", "extras %s: %s %s"), app_name, what, it->target);
         res->failed_file[0] = '\0';
         if (it->action == FS_EXTRA_NEW) {
             res->conflicts++;

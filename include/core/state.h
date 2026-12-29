@@ -15,7 +15,8 @@
 #define FS_STATE_SCHEMA 1
 #define FS_STATE_MAX_FILES 128
 #define FS_STATE_TAG_MAX 32 /* bytes including the NUL */
-#define FS_STATE_MAX_ZIPFILES 256 /* files that zip apps wrote, all apps together */
+#define FS_STATE_FILE_MAX (1024u * 1024u) /* what is read of state.json; a full one is well below it */
+#define FS_STATE_MAX_ZIPFILES 1024 /* files that zip apps wrote, all apps together */
 #define FS_STATE_MAX_KEPT 256     /* kept-settings records, all apps together */
 
 typedef struct {

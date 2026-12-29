@@ -120,35 +120,38 @@ static void test_duplicates_and_clashes(void)
 
 static void test_limits(void)
 {
-    /* 64 files fit, a 65th does not */
-    static fs_archive_entry many[FS_EXTRAS_MAX_FILES + 1];
-    static char names[FS_EXTRAS_MAX_FILES + 1][16];
-    for (size_t i = 0; i <= FS_EXTRAS_MAX_FILES; i++) {
-        snprintf(names[i], sizeof(names[i]), "d/f%02zu", i);
+    /* 480 files fit, a 481st does not */
+    static fs_archive_entry many[FS_ZIPAPP_MAX_FILES + 1];
+    static char names[FS_ZIPAPP_MAX_FILES + 1][16];
+    for (size_t i = 0; i <= FS_ZIPAPP_MAX_FILES; i++) {
+        snprintf(names[i], sizeof(names[i]), "d/f%03zu", i);
         many[i] = (fs_archive_entry){names[i], 10, false};
     }
-    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES, NULL, &list), FS_ZIPAPP_OK);
-    CHECK_EQ_INT(list.nfiles, FS_EXTRAS_MAX_FILES);
-    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES + 1, NULL, &list), FS_ZIPAPP_TOO_MANY);
-    /* the CIA is not one of the 64 */
+    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_ZIPAPP_MAX_FILES, NULL, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(list.nfiles, FS_ZIPAPP_MAX_FILES);
+    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_ZIPAPP_MAX_FILES + 1, NULL, &list), FS_ZIPAPP_TOO_MANY);
+    /* the CIA is not one of the 480 */
     many[0] = (fs_archive_entry){"x.cia", 10, false};
-    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_EXTRAS_MAX_FILES + 1, NULL, &list), FS_ZIPAPP_OK);
-    /* 4 MiB per file, 16 MiB per app */
-    const fs_archive_entry one[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES)};
+    CHECK_EQ_INT(fs_zipapp_list_build(many, FS_ZIPAPP_MAX_FILES + 1, NULL, &list), FS_ZIPAPP_OK);
+    /* 8 MiB per file, 32 MiB per app */
+    const fs_archive_entry one[] = {F("a", FS_ZIPAPP_MAX_FILE_BYTES)};
     CHECK_EQ_INT(fs_zipapp_list_build(one, 1, NULL, &list), FS_ZIPAPP_OK);
-    const fs_archive_entry over[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES + 1)};
+    const fs_archive_entry over[] = {F("a", FS_ZIPAPP_MAX_FILE_BYTES + 1)};
     CHECK_EQ_INT(fs_zipapp_list_build(over, 1, NULL, &list), FS_ZIPAPP_TOO_BIG);
     CHECK(strstr(list.detail, "a") != NULL);
-    const fs_archive_entry four[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES), F("b", FS_EXTRAS_MAX_FILE_BYTES), F("c", FS_EXTRAS_MAX_FILE_BYTES),
-                                     F("d", FS_EXTRAS_MAX_FILE_BYTES)};
-    CHECK_EQ_INT(fs_zipapp_list_build(four, 4, NULL, &list), FS_ZIPAPP_OK); /* exactly 16 MiB */
-    const fs_archive_entry five[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES), F("b", FS_EXTRAS_MAX_FILE_BYTES), F("c", FS_EXTRAS_MAX_FILE_BYTES),
-                                     F("d", FS_EXTRAS_MAX_FILE_BYTES), F("e", 1)};
+    const fs_archive_entry four[] = {F("a", FS_ZIPAPP_MAX_FILE_BYTES), F("b", FS_ZIPAPP_MAX_FILE_BYTES), F("c", FS_ZIPAPP_MAX_FILE_BYTES),
+                                     F("d", FS_ZIPAPP_MAX_FILE_BYTES)};
+    CHECK_EQ_INT(fs_zipapp_list_build(four, 4, NULL, &list), FS_ZIPAPP_OK); /* exactly 32 MiB */
+    const fs_archive_entry five[] = {F("a", FS_ZIPAPP_MAX_FILE_BYTES), F("b", FS_ZIPAPP_MAX_FILE_BYTES), F("c", FS_ZIPAPP_MAX_FILE_BYTES),
+                                     F("d", FS_ZIPAPP_MAX_FILE_BYTES), F("e", 1)};
     CHECK_EQ_INT(fs_zipapp_list_build(five, 5, NULL, &list), FS_ZIPAPP_TOO_BIG);
-    /* the CIA does not count towards the 16 MiB of files */
-    const fs_archive_entry withcia[] = {F("a", FS_EXTRAS_MAX_FILE_BYTES), F("b", FS_EXTRAS_MAX_FILE_BYTES), F("c", FS_EXTRAS_MAX_FILE_BYTES),
-                                        F("d", FS_EXTRAS_MAX_FILE_BYTES), F("x.cia", FS_ZIPAPP_MAX_CIA)};
+    /* the CIA does not count towards the 32 MiB of files */
+    const fs_archive_entry withcia[] = {F("a", FS_ZIPAPP_MAX_FILE_BYTES), F("b", FS_ZIPAPP_MAX_FILE_BYTES), F("c", FS_ZIPAPP_MAX_FILE_BYTES),
+                                        F("d", FS_ZIPAPP_MAX_FILE_BYTES), F("x.cia", FS_ZIPAPP_MAX_CIA)};
     CHECK_EQ_INT(fs_zipapp_list_build(withcia, 5, NULL, &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(FS_ZIPAPP_MAX_FILES, 480);
+    CHECK_EQ_INT(FS_ZIPAPP_MAX_FILE_BYTES, 8388608);
+    CHECK_EQ_INT(FS_ZIPAPP_MAX_BYTES, 33554432);
     /* more entries than a zip may list is the lister's refusal; here too */
     CHECK_EQ_INT(fs_zipapp_list_build(many, FS_ARCHIVE_MAX_ENTRIES + 1, NULL, &list), FS_ZIPAPP_TOO_MANY);
 }

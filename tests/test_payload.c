@@ -135,6 +135,10 @@ static bool disk_fn(const char *path, bool want_hash, fs_extras_disk_info *info,
 {
     (void)ctx;
     memset(info, 0, sizeof(*info));
+    const size_t n = strlen(path);
+    if (on_sd != NULL && strncmp(DEST, path, n) == 0 && DEST[n] == '/') { /* a folder of a file that exists exists */
+        info->exists = info->is_dir = true;
+    }
     if (on_sd != NULL && strcmp(path, DEST) == 0) {
         info->exists = true;
         if (want_hash)

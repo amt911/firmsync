@@ -185,10 +185,14 @@ bool fs_extras_apply(const fs_config_t *cfg, const fs_state_t *state, const char
  * with `err` set. fs_extras_apply reads FS_EXTRAS_DIR/<app>/...; a zip app reads the entry of the zip it downloaded. */
 typedef bool (*fs_extras_load_fn)(const fs_extra_item *it, uint8_t **data, size_t *len, fs_lang lang, char *err, size_t errlen, void *ctx);
 
-/* fs_extras_apply with another source of bytes. Every rule is the same: destination re-checked, SD re-read, the bytes must
- * have the planned SHA-256 (fs_safe_write refuses others), a log line each, stop at the first failure. */
+/* Before each file of a plan (`done` of `total` are behind it), on the main thread: keeps the screen alive. False stops there. */
+typedef bool (*fs_extras_step_fn)(void *ctx, size_t done, size_t total);
+
+/* fs_extras_apply with another source of bytes (`step` may be NULL). Every rule is the same: destination re-checked, SD re-read, the bytes must
+ * have the planned SHA-256 (fs_safe_write refuses others and logs each write), stop at the first failure. */
 bool fs_extras_apply_from(const fs_config_t *cfg, const fs_state_t *state, const char *app_name, const fs_extras_plan *plan, bool dry_run,
-                          fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_apply_result *res, char *err, size_t errlen);
+                          fs_lang lang, fs_extras_load_fn load, void *load_ctx, fs_extras_step_fn step, void *step_ctx,
+                          fs_extras_apply_result *res, char *err, size_t errlen);
 
 /* ---- kept settings (include/core/keep.h) ---- */
 

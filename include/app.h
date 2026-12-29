@@ -150,6 +150,7 @@ typedef struct {
     void *check_ctx;
     bool check_cancelled;
     bool check_active;  /* true only inside fs_app_check and fs_app_check_app: the hook fields above are read only then */
+    unsigned work_done, work_total; /* files done in a long run, set only while busy_tick runs; total 0 = nothing to count */
     fs_work_fn busy_tick; /* keeps the screen alive while fs_app_work waits outside a check; NULL = nobody draws */
     void *busy_ctx;
     unsigned message_seq; /* bumped by every say(): the UI shows a long error once per message, even when the text repeats */

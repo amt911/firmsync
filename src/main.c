@@ -567,6 +567,10 @@ static void on_busy_tick(void *ctx)
 {
     session *s = ctx;
     if (s->busy) {
+        if (s->app->work_total > 0) {
+            s->permille = (int)(s->app->work_done * 1000ull / s->app->work_total);
+            snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Files: %u of %u…", "Archivos: %u de %u…"), s->app->work_done, s->app->work_total);
+        }
         (void)busy_nav(s);
         (void)aptMainLoop();
         present_waiting(s);

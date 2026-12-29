@@ -46,7 +46,15 @@ static bool disk_fn(const char *path, bool want_hash, fs_extras_disk_info *info,
         return false;
     }
     memset(info, 0, sizeof(*info));
+    const size_t un = strlen(path);
+    if (d->unreadable != NULL && strncmp(d->unreadable, path, un) == 0 && d->unreadable[un] == '/') {
+        info->exists = info->is_dir = true; /* the folder of a place that cannot be read */
+    }
     for (size_t i = 0; i < d->n; i++) {
+        size_t n = strlen(path);
+        if (strncmp(d->entries[i].path, path, n) == 0 && d->entries[i].path[n] == '/') { /* a folder of something that exists exists */
+            info->exists = info->is_dir = true;
+        }
         if (strcmp(d->entries[i].path, path) == 0) {
             info->exists = true;
             info->is_dir = d->entries[i].is_dir;
@@ -327,6 +335,132 @@ static void test_limits(void)
     scan_add(s, "file.txt", "x");
     s->too_deep = true; /* the listing met a deeper folder */
     expect_plan_error(s, true, FS_EXTRAS_TOO_DEEP, "8", &d);
+    free(s);
+}
+
+static const uint8_t *no_record(const char *dest, void *ctx)
+{
+    (void)dest;
+    (void)ctx;
+    return NULL;
+}
+
+static fs_extras_result zip_plan(const fs_extras_scan *s, fake_disk *d, fs_extras_plan *plan)
+{
+    return fs_extras_plan_build_ex(&cfg, &state, true, s, disk_fn, d, no_record, NULL, FS_LANG_EN, plan);
+}
+
+/* A zip app's files have their own limits: 480 files, 8 MiB each, 32 MiB together. */
+static void test_zip_limits(void)
+{
+    setup();
+    fake_disk d = {0};
+    static fs_extras_plan plan;
+    fs_extras_scan *s = new_scan();
+    for (int i = 0; i < 480; i++) {
+        char rel[40];
+        snprintf(rel, sizeof(rel), "Vapecord/f%d.bin", i);
+        scan_add(s, rel, "x");
+    }
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_OK);
+    CHECK_EQ_INT(plan.n, 480);
+    CHECK_EQ_INT(plan.writes, 480);
+    scan_add(s, "Vapecord/one-more.bin", "x");
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_TOO_MANY);
+    CHECK_EQ_INT(plan.n, 0);
+    s->n = 5;
+    s->truncated = true;
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_TOO_MANY);
+    s->truncated = false;
+    for (int i = 0; i < 4; i++) {
+        s->files[i].size = 8388608;
+    }
+    s->n = 4;
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_OK); /* exactly 32 MiB */
+    s->n = 5;
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_TOO_BIG); /* one byte more */
+    CHECK(strstr(plan.detail, "32 MiB") != NULL);
+    s->n = 1;
+    s->files[0].size = 8388609;
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_TOO_BIG);
+    s->n = 2;
+    s->files[0].size = UINT64_MAX;
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_TOO_BIG);
+    free(s);
+}
+
+/* The lowercase letters of Latin-1 are accepted in a zip; their capitals (FAT may fold them) and everything else are not. */
+static void test_zip_names(void)
+{
+    setup();
+    fake_disk d = {0};
+    static fs_extras_plan plan;
+    static const char *const good[] = {"a/Pav\xc3\xa9 Series.inv", "a/\xc3\xa0", "a/\xc3\xbe", "\xc3\xb1/x"};
+    static const char *const bad[] = {"a/Pav\xc3\x89.inv",  "a/\xc3\xb7",     "a/\xc3\xbf", "a/\xc3\x9f", "a/\xc4\xb1", "a/\xc3",
+                                      "a/\xe9",          "luma/conf\xc4\xb1g.ini", "a/e\xcc\x81", "a/\xc3\xa9~1", "\xc3\xa9/ x", "a/\xc3\xa9\x80"};
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+        fs_extras_scan *s = new_scan();
+        scan_add(s, good[i], "x");
+        CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_OK);
+        free(s);
+    }
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        fs_extras_scan *s = new_scan();
+        scan_add(s, bad[i], "x");
+        CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_BAD_PATH);
+        free(s);
+    }
+}
+
+/* In a folder that does not exist nothing else is looked for; what is in one that exists is always seen. */
+static void test_a_missing_folder_saves_the_looks_inside_it(void)
+{
+    setup();
+    static fs_extras_plan plan;
+    fake_disk d = {0};
+    disk_dir(&d, "sdmc:/a");
+    disk_dir(&d, "sdmc:/a/old");
+    disk_add(&d, "sdmc:/a/old/1", "theirs");
+    fs_extras_scan *s = new_scan();
+    scan_add(s, "a/new/1", "x");
+    scan_add(s, "a/new/2", "x");
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_OK);
+    CHECK_EQ_INT(plan.writes, 2);
+    CHECK_EQ_INT(d.asked, 2); /* a, a/new */
+    scan_add(s, "a/old/1", "x");
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_OK);
+    CHECK_EQ_INT(plan.writes, 2);
+    CHECK_EQ_INT(plan.conflicts, 1); /* not taken for missing after a missing folder */
+    free(s);
+}
+
+/* A folder is looked at once for the files in a row that live in it, and again after a file from elsewhere. */
+static void test_a_file_where_a_folder_goes_is_seen_in_every_order(void)
+{
+    setup();
+    static fs_extras_plan plan;
+    static const char *const rels[3][3] = {{"a/b/1", "a/b/2", "a/c/3"}, {"a/c/3", "a/b/1", "a/b/2"}, {"a/1", "a/c/3", "a/b/2"}};
+    for (int k = 0; k < 3; k++) {
+        fake_disk d = {0};
+        disk_add(&d, "sdmc:/a/c", "a file");
+        fs_extras_scan *s = new_scan();
+        for (int i = 0; i < 3; i++) {
+            scan_add(s, rels[k][i], "x");
+        }
+        CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_BLOCKED);
+        free(s);
+    }
+    fake_disk d = {0};
+    disk_dir(&d, "sdmc:/a");
+    disk_dir(&d, "sdmc:/a/b");
+    fs_extras_scan *s = new_scan();
+    scan_add(s, "a/b/1", "x");
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_OK);
+    int one = d.asked;
+    d.asked = 0;
+    scan_add(s, "a/b/2", "x");
+    CHECK_EQ_INT(zip_plan(s, &d, &plan), FS_EXTRAS_OK);
+    CHECK_EQ_INT(d.asked, one + one - 2); /* the second one asks for everything but its two folders */
     free(s);
 }
 
@@ -846,6 +980,10 @@ int main(void)
     test_install_plan();
     test_update_plan();
     test_limits();
+    test_zip_limits();
+    test_zip_names();
+    test_a_missing_folder_saves_the_looks_inside_it();
+    test_a_file_where_a_folder_goes_is_seen_in_every_order();
     test_bad_paths();
     test_forbidden_in_plan();
     test_collisions();
