@@ -112,6 +112,11 @@ static void test_zip_status_no_record(void)
     in.files_tag = "v2.1.0";
     CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UPDATE);
 
+    head.known = true; /* files FirmSync installed without a CIA: a CIA the new release brings does not make them "not installed" */
+    am = (fs_am_title){true, false, 0};
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UPDATE);
+    am = (fs_am_title){true, true, 2080};
+
     /* a record, and another tool updated the title since: the head tells which version that is */
     fs_cia_record_t rec;
     memset(&rec, 0, sizeof(rec));
@@ -130,24 +135,25 @@ static void test_zip_head_wanted(void)
     fs_release_t latest = release("v2.2.0");
     latest.has_size = true;
     latest.asset_size = FS_ZIP_HEAD_MAX;
-    CHECK(fs_zip_head_wanted(&e, NULL, NULL, 0, &latest));
+    CHECK(fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
     latest.asset_size = FS_ZIP_HEAD_MAX + 1; /* too big for a check */
-    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, &latest));
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
     latest.asset_size = 1000;
     latest.has_size = false; /* size not stated */
-    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, &latest));
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
     latest.has_size = true;
-    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 2, &latest)); /* FirmSync wrote its files and no CIA: a zip without one */
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 2, 1, &latest)); /* FirmSync wrote its files and no CIA: a zip without one */
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 2, &latest)); /* two sections share the repo's one cached head: they would download in turns, always */
     snprintf(e.payload, sizeof(e.payload), "x.firm"); /* a payload app */
-    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, &latest));
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
     e.payload[0] = '\0';
     fs_cia_record_t rec;
     memset(&rec, 0, sizeof(rec));
     rec.title_version = 5;
     fs_am_title am = {true, true, 5};
-    CHECK(!fs_zip_head_wanted(&e, &rec, &am, 2, &latest)); /* the record is enough */
+    CHECK(!fs_zip_head_wanted(&e, &rec, &am, 2, 1, &latest)); /* the record is enough */
     am.version = 6; /* changed outside FirmSync */
-    CHECK(fs_zip_head_wanted(&e, &rec, &am, 2, &latest));
+    CHECK(fs_zip_head_wanted(&e, &rec, &am, 2, 1, &latest));
 }
 
 static void test_zip_status_universal_db(void)

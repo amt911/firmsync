@@ -85,11 +85,12 @@ typedef struct {
 
 /* Is this release's zip worth downloading in a check, to know which title its CIA is? As fs_cia_head_wanted, and only for a
  * zip of a stated size within FS_ZIP_HEAD_MAX; never for a payload app, nor for one whose `nfiles` files FirmSync installed
- * without a CIA (`rec` NULL). */
+ * without a CIA (`rec` NULL), nor when several `sections` (fs_apps_cia_sections) share the repo: state.json keeps one head per
+ * repo, so each would push the other's out and every check would download both. */
 bool fs_zip_head_wanted(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_am_title *am, size_t nfiles,
-                        const fs_release_t *latest);
+                        size_t sections, const fs_release_t *latest);
 
-/* Status of a zip app: its CIA when it has a record or its head is known (AM's answer, as fs_cia_status_of: also a copy
+/* Status of a zip app: its CIA when it has a record, or its head is known and no files are recorded (AM's answer, as fs_cia_status_of: also a copy
  * another tool installed); else the recorded files, while every one still has its hash (a changed file: version unknown);
  * else not installed. */
 fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed *in, const fs_release_t *latest,

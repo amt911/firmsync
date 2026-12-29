@@ -144,9 +144,9 @@ fs_app_status fs_cia_status_of(const fs_app_entry_t *app, const fs_cia_record_t 
 }
 
 bool fs_zip_head_wanted(const fs_app_entry_t *app, const fs_cia_record_t *rec, const fs_am_title *am, size_t nfiles,
-                        const fs_release_t *latest)
+                        size_t sections, const fs_release_t *latest)
 {
-    if (app->payload[0] != '\0' || !latest->has_size || latest->asset_size > FS_ZIP_HEAD_MAX || (rec == NULL && nfiles > 0)) {
+    if (app->payload[0] != '\0' || !latest->has_size || latest->asset_size > FS_ZIP_HEAD_MAX || (rec == NULL && nfiles > 0) || sections != 1) {
         return false;
     }
     return fs_cia_head_wanted(rec, am);
@@ -166,7 +166,7 @@ fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed
 {
     const char *tag = "";
     fs_app_status s;
-    if (in->cia != NULL || (in->head != NULL && in->head->known)) {
+    if (in->cia != NULL || (in->nfiles == 0 && in->head != NULL && in->head->known)) {
         s = fs_cia_status_of(app, in->cia, latest, in->head, in->am, &tag);
     } else if (in->nfiles == 0) {
         s = FS_APP_NOT_INSTALLED;

@@ -783,7 +783,8 @@ static void zip_set_status(fs_app *app, int i, bool fetch)
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
     const fs_release_t *lz = &rt->latest;
-    const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset, fs_apps_cia_sections(&app->cfg, e->repo) == 1);
+    const size_t sections = fs_apps_cia_sections(&app->cfg, e->repo);
+    const fs_cia_record_t *rec = fs_state_find_cia_for(&app->state, e->repo, e->zip_asset, sections == 1);
     uint64_t id = fs_cia_status_title(rec, lz, NULL);
     fs_am_title am = {false, false, 0};
     if (id != 0) {
@@ -791,7 +792,7 @@ static void zip_set_status(fs_app *app, int i, bool fetch)
     }
     fs_zip_installed in = {rec, &am, 0, true, "", "", NULL};
     zip_files_info(app, e, &in);
-    fs_cia_head head = zip_head_of(app, i, lz, fetch && fs_zip_head_wanted(e, rec, &am, in.nfiles, lz));
+    fs_cia_head head = zip_head_of(app, i, lz, fetch && fs_zip_head_wanted(e, rec, &am, in.nfiles, sections, lz));
     in.head = &head;
     uint64_t hid = fs_cia_status_title(rec, lz, &head);
     if (hid != id && hid != 0) {
