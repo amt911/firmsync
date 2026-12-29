@@ -16,6 +16,8 @@ tools/azahar/run.sh --3dsx FirmSync.3dsx --out /tmp/run1 --seed seed-dir --steps
   A timeout writes `OUT/FAILED`; success writes `OUT/DONE`.
 - **Kills only its own emulator** (found by this run's private SD path in its command line) and its own Xvfb
   (`xvfb-run -a` picks a free display), so two runs, or the user's Azahar, can be up at once. `WAYLAND_DISPLAY` is unset.
+- **Top screen:** build with `CFLAGS_EXTRA=-DFIRMSYNC_NO_WIDE`; Azahar shows only half of the 800 px mode (`docs/FINDINGS.md`).
+- **Side by side:** start runs about 5 s apart, or `xvfb-run -a` may give two of them one display.
 - **Renderer:** OpenGL (Mesa llvmpipe under Xvfb) is the default; software is 6-7 times slower (numbers in
   `docs/FINDINGS.md`).
 - **Input:** touch coordinates are screen pixels of the 1280x960 virtual display (keyboard events do not reach the

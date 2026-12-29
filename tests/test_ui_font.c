@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "check.h"
@@ -7,23 +8,60 @@
 /* ---- slots ---- */
 static void test_slots(void)
 {
-    CHECK_EQ_INT(fs_ui_font_slot_px(-1), 0);
-    CHECK_EQ_INT(fs_ui_font_slot_px(FS_UI_FONT_SLOTS), 0);
-    for (int i = 1; i < FS_UI_FONT_SLOTS; i++)
-        CHECK(fs_ui_font_slot_px(i) > fs_ui_font_slot_px(i - 1)); /* strictly growing */
-    CHECK(fs_ui_font_slot_px(0) > 0);
+    CHECK_EQ_INT(fs_ui_font_nslots(false), 8);
+    CHECK_EQ_INT(fs_ui_font_nslots(true), 6);
+    for (int w = 0; w < 2; w++) {
+        int n = fs_ui_font_nslots(w == 1);
+        CHECK(n <= FS_UI_FONT_SLOTS);
+        CHECK_EQ_INT(fs_ui_font_slot_px(w == 1, -1), 0);
+        CHECK_EQ_INT(fs_ui_font_slot_px(w == 1, n), 0);
+        CHECK_EQ_INT(fs_ui_font_file_px(w == 1, -1), 0);
+        CHECK_EQ_INT(fs_ui_font_file_px(w == 1, n), 0);
+        for (int i = 1; i < n; i++)
+            CHECK(fs_ui_font_slot_px(w == 1, i) > fs_ui_font_slot_px(w == 1, i - 1)); /* strictly growing */
+    }
+    /* a wide font is baked at twice the size it is drawn at, a normal one at that size */
+    CHECK_EQ_INT(fs_ui_font_slot_px(false, 1), 9);
+    CHECK_EQ_INT(fs_ui_font_file_px(false, 1), 9);
+    CHECK_EQ_INT(fs_ui_font_slot_px(true, 1), 9);
+    CHECK_EQ_INT(fs_ui_font_file_px(true, 1), 18);
 }
 
 static void test_slot_for_px(void)
 {
-    /* Every size src/ui.c draws with (8..15) lands on the baked size listed in the design (docs/superpowers/specs/2026-12-10-crisp-text-design.md). */
-    static const int want_px[8] = { 8, 9, 10, 11, 12, 12, 14, 14 }; /* for 8, 9, 10, 11, 12, 13, 14, 15 */
-    for (int px = 8; px <= 15; px++)
-        CHECK_EQ_INT(fs_ui_font_slot_px(fs_ui_font_slot(px)), want_px[px - 8]);
-    CHECK_EQ_INT(fs_ui_font_slot(1), 0);   /* clamps low */
-    CHECK_EQ_INT(fs_ui_font_slot(99), FS_UI_FONT_SLOTS - 1); /* and high */
-    for (int i = 0; i < FS_UI_FONT_SLOTS; i++)
-        CHECK_EQ_INT(fs_ui_font_slot(fs_ui_font_slot_px(i)), i); /* a baked size maps to itself */
+    /* docs/superpowers/specs/2026-12-29-wide-text-design.md: the sizes src/ui.c asks for, 8..15, and up to 17 on the bottom screen */
+    static const int normal[10] = { 8, 9, 10, 11, 12, 13, 14, 14, 16, 16 }; /* for 8 .. 17 */
+    static const int wide[10] = { 8, 9, 10, 11, 12, 12, 14, 14, 14, 14 };
+    for (int px = 8; px <= 17; px++) {
+        CHECK_EQ_INT(fs_ui_font_slot_px(false, fs_ui_font_slot(false, px)), normal[px - 8]);
+        CHECK_EQ_INT(fs_ui_font_slot_px(true, fs_ui_font_slot(true, px)), wide[px - 8]);
+    }
+    CHECK_EQ_INT(fs_ui_font_slot(false, 1), 0);   /* clamps low */
+    CHECK_EQ_INT(fs_ui_font_slot(false, 99), 7);  /* and high */
+    CHECK_EQ_INT(fs_ui_font_slot(true, 1), 0);
+    CHECK_EQ_INT(fs_ui_font_slot(true, 99), 5);
+}
+
+/* ---- the 800 px mode ---- */
+static void test_wide_ok(void)
+{
+    /* CFG_SystemModel: 0 O3DS, 1 O3DSXL, 2 N3DS, 3 Old 2DS, 4 N3DSXL, 5 N2DSXL */
+    static const bool want[6] = { true, true, true, false, true, true };
+    for (int m = 0; m < 6; m++)
+        CHECK(fs_ui_wide_ok(true, m) == want[m]);
+    CHECK(!fs_ui_wide_ok(true, 6)); /* an unknown model: the mode every console has */
+    CHECK(!fs_ui_wide_ok(true, -1));
+    CHECK(!fs_ui_wide_ok(false, 0)); /* the model could not be read */
+}
+
+static void test_top(void)
+{
+    /* a whole-pixel baseline: the line's top is rounded to a whole pixel */
+    CHECK(fs_ui_font_top(20.0f, 12.0f, 0.9f, 10.0f) == 13.0f); /* 13.1 */
+    CHECK(fs_ui_font_top(20.0f, 13.0f, 0.9f, 10.0f) == 13.0f); /* 12.6 */
+    /* a baseline 10.5 px down (21 rows of a doubled font): the baseline, not the top, lands on a whole pixel */
+    CHECK(fs_ui_font_top(20.0f, 12.0f, 0.9f, 10.5f) == 13.5f); /* 13.1 + 10.5 = 23.6 -> 24 */
+    CHECK(fs_ui_font_top(20.0f, 13.0f, 0.9f, 10.5f) == 12.5f); /* 12.6 + 10.5 = 23.1 -> 23 */
 }
 
 /* ---- fit ---- */
@@ -198,26 +236,33 @@ static void test_ellipsize_is_logarithmic(void)
     CHECK(width_calls <= 9);
 }
 
-/* The sizes baked by the Makefile (FONT_PX) are the ones the table lists. */
+/* The sizes baked by the Makefile (FONT_PX) are exactly the files the two tables ask for. */
 static void test_makefile_agrees(void)
 {
-    char line[512], want[128] = "FONT_PX\t\t:=\t";
+    bool want[64] = { false }, got[64] = { false };
+    char line[512];
     FILE *f = fopen("Makefile", "r");
-    size_t used = strlen(want);
     CHECK(f != NULL);
     if (f == NULL)
         return;
-    for (int i = 0; i < FS_UI_FONT_SLOTS; i++)
-        used += (size_t)snprintf(want + used, sizeof(want) - used, i ? " %d" : "%d", fs_ui_font_slot_px(i));
+    for (int w = 0; w < 2; w++)
+        for (int i = 0; i < fs_ui_font_nslots(w == 1); i++)
+            want[fs_ui_font_file_px(w == 1, i)] = true;
     int found = 0;
     while (fgets(line, sizeof(line), f)) {
-        if (strncmp(line, "FONT_PX", 7) == 0) {
-            found++;
-            line[strcspn(line, "\n")] = '\0';
-            CHECK_EQ_STR(line, want);
+        if (strncmp(line, "FONT_PX", 7) != 0)
+            continue;
+        found++;
+        for (char *t = strtok(line + 7, " \t:=\n"); t != NULL; t = strtok(NULL, " \t:=\n")) {
+            int px = atoi(t);
+            CHECK(px > 0 && px < 64);
+            if (px > 0 && px < 64)
+                got[px] = true;
         }
     }
     CHECK_EQ_INT(found, 1);
+    for (int px = 0; px < 64; px++)
+        CHECK_EQ_INT(got[px], want[px]);
     fclose(f);
 }
 
@@ -225,6 +270,8 @@ int main(void)
 {
     test_slots();
     test_slot_for_px();
+    test_wide_ok();
+    test_top();
     test_fit();
     test_next();
     test_has_all();

@@ -11,19 +11,19 @@ uint32_t fs_tc_hash(const char *s) /* FNV-1a */
     return h;
 }
 
-int fs_tc_find(const fs_textcache *c, const char *s, float px, bool bold, float maxw)
+int fs_tc_find(const fs_textcache *c, const char *s, float px, bool bold, bool wide, float maxw)
 {
     uint32_t h = fs_tc_hash(s);
     for (int i = 0; i < c->n; i++) {
         const fs_tc_slot *e = &c->slot[i];
-        if (e->hash == h && e->px == px && e->bold == bold && e->maxw == maxw && strcmp(e->s, s) == 0) {
+        if (e->hash == h && e->px == px && e->bold == bold && e->wide == wide && e->maxw == maxw && strcmp(e->s, s) == 0) {
             return i;
         }
     }
     return -1;
 }
 
-int fs_tc_add(fs_textcache *c, const char *s, float px, bool bold, float maxw, int glyphs, int max_glyphs)
+int fs_tc_add(fs_textcache *c, const char *s, float px, bool bold, bool wide, float maxw, int glyphs, int max_glyphs)
 {
     size_t len = strlen(s);
     if (len >= FS_TC_STRING_MAX) {
@@ -38,6 +38,7 @@ int fs_tc_add(fs_textcache *c, const char *s, float px, bool bold, float maxw, i
     e->px = px;
     e->maxw = maxw;
     e->bold = bold;
+    e->wide = wide;
     memcpy(e->s, s, len + 1);
     c->glyphs += glyphs;
     return c->n++;

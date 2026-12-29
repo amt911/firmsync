@@ -1,5 +1,7 @@
 # Crisp text — design (2026-12-10)
 
+**Amended 2026-12-29:** wide mode and font sizes are now those of `2026-12-29-wide-text-design.md`.
+
 ## Intent
 
 The user, on a real console (2026-12-10): "El texto se ve algo borroso, habría que mejorarlo mucho." Until now `src/ui.c`

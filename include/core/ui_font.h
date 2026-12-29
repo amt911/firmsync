@@ -8,16 +8,29 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The baked sizes (romfs:/fonts/regular-<px>.bcfnt and bold-<px>.bcfnt), from the smallest slot up. Their pixel list
- * is repeated as FONT_PX in the Makefile; tests/test_ui_font.c fails when the two differ. */
-#define FS_UI_FONT_SLOTS 6
+/* The baked fonts come in two sets. The normal one is drawn one texel per pixel. The wide one is for the top screen in its
+ * 800x240 mode: each font is baked at twice the size it is drawn at, so every column of texels is one of the half-width pixels
+ * and every two rows are averaged into one (linear filter, exact halves). Files: romfs:/fonts/{regular,bold}-<file px>.bcfnt;
+ * FONT_PX in the Makefile lists them, and tests/test_ui_font.c fails when it and the tables differ. */
+#define FS_UI_FONT_SLOTS 8 /* the larger set */
 
-/* Em size in pixels of baked size `slot` (0..FS_UI_FONT_SLOTS-1); 0 for any other slot. */
-int fs_ui_font_slot_px(int slot);
+int fs_ui_font_nslots(bool wide);
+/* Em size, in screen pixels (the 400 px kind), slot `slot` is drawn at; 0 for a slot the set lacks. */
+int fs_ui_font_slot_px(bool wide, int slot);
+/* Em size the slot's file is baked at. */
+int fs_ui_font_file_px(bool wide, int slot);
 
-/* The slot a "mockup px" (the size numbers src/ui.c draws with: 8..15) is drawn at: the nearest baked size, a tie going
- * to the smaller one. Sizes outside the table clamp to the first or last slot. */
-int fs_ui_font_slot(int px);
+/* The slot a "mockup px" (the size numbers src/ui.c draws with) is drawn at: the nearest baked size, a tie going to the
+ * smaller one. Sizes outside the table clamp to the first or last slot. */
+int fs_ui_font_slot(bool wide, int px);
+
+/* Can this console show the 800 px mode? Every model but the Old 2DS (libctru gfx.h). `model` is CFGU_GetSystemModel's
+ * (CFG_SystemModel, 0..5); not `known`, or a number not in that list: no. */
+bool fs_ui_wide_ok(bool known, int model);
+
+/* Top of a text line `h` high centred on `y` and lifted by `lift`, such that its baseline, `base` px below the top, falls on a
+ * whole pixel: the feet of the letters stay sharp also when the baseline is an odd row of a doubled font. */
+float fs_ui_font_top(float y, float h, float lift, float base);
 
 /* `widths[i]` is the width of one string at candidate i (candidates ordered from the preferred size down). Returns the
  * first i with widths[i] <= maxw, or -1 when none fits. maxw <= 0 means no limit: returns 0 (n > 0). */
