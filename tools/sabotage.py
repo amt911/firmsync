@@ -151,7 +151,7 @@ ROWS = [
     ("zip-head-size", "a check downloads a zip to read its CIA only up to FS_ZIP_HEAD_MAX", "src/core/apps.c",
      "latest->asset_size > FS_ZIP_HEAD_MAX", "false", "test-zip_status"),
     ("zip-head-sections", "two sections on one repo do not download their zips in every check", "src/core/apps.c",
-     " || sections != 1) {", ") {", "test-zip_status"),
+     " || sections != 1) {", " || sections == 0) {", "test-zip_status"),
     ("zip-head-owner", "a cached head of a plain .cia is never a zip app's", "src/core/apps.c",
      """!fs_glob_match("*.cia", asset) && fs_glob_match""", "fs_glob_match", "test-apps"),
     # --- compare ---
