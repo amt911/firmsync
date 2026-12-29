@@ -16,6 +16,7 @@
 #include "core/marker.h"
 #include "core/ui_view_gm9.h"
 #include "core/ratelimit.h"
+#include "core/token.h"
 #include "core/zipapp.h"
 #include "fsutil.h"
 #include "log.h"
@@ -86,6 +87,31 @@ static void load_config(fs_app *app)
         snprintf(app->cfg_error, sizeof(app->cfg_error), FS_TR(app->lang, "config.ini, line %d: %s", "config.ini, línea %d: %s"), cerr.line,
                  cerr.message);
     }
+}
+
+/* The optional GitHub token: absent = none. A bad one is said and left out; its text goes nowhere but the request header. */
+static void load_github_token(fs_app *app)
+{
+    uint8_t *text = NULL;
+    size_t len = 0;
+    char token[FS_GITHUB_TOKEN_MAX] = "";
+    app->token_bad = false;
+    if (fs_file_exists(FS_GITHUB_TOKEN_PATH)) {
+        fs_token_result r = FS_TOKEN_BAD;
+        if (fs_read_file(FS_GITHUB_TOKEN_PATH, 1024, &text, &len)) {
+            r = fs_github_token_parse((const char *)text, len, token, sizeof(token));
+            free(text);
+        }
+        app->token_bad = r == FS_TOKEN_BAD;
+        if (r == FS_TOKEN_OK) {
+            fs_log(FS_TR(app->lang, "GitHub: using the token of %s", "GitHub: se usa el token de %s"), FS_GITHUB_TOKEN_PATH);
+        } else if (r == FS_TOKEN_BAD) {
+            fs_log(FS_TR(app->lang, "GitHub: %s does not hold a token (one line, only the token); going on without it",
+                         "GitHub: %s no contiene un token (una línea, solo el token); se sigue sin él"), FS_GITHUB_TOKEN_PATH);
+        }
+    }
+    fs_net_set_github_token(token);
+    memset(token, 0, sizeof(token));
 }
 
 /* apps.ini after config.ini: absent = no apps; a broken one drops the apps and keeps the message for
@@ -243,6 +269,7 @@ void fs_app_init(fs_app *app)
     read_sd_versions(app);
     load_apps(app);
     load_state(app);
+    load_github_token(app);
     char err[FS_MSG_MAX] = "";
     app->net_ready = fs_net_init(app->lang, err, sizeof(err));
     if (!app->net_ready) {
@@ -959,12 +986,25 @@ static void check_all(fs_app *app)
     }
 }
 
+void fs_app_token_note(fs_app *app)
+{
+    if (fs_net_github_token_refused() && !app->token_bad) {
+        app->token_bad = true;
+        fs_log(FS_TR(app->lang, "GitHub does not accept the token of %s (expired or revoked?); going on without it",
+                     "GitHub no acepta el token de %s (¿caducado o revocado?); se sigue sin él"), FS_GITHUB_TOKEN_PATH);
+    }
+}
+
 void fs_app_check(fs_app *app)
 {
     app->check_cancelled = false;
     app->check_active = true; /* the hook fields are read only while this runs; one exit point */
     check_all(app);
     app->check_active = false;
+    fs_app_token_note(app);
+    if (app->token_bad && !app->check_cancelled && !app->message_is_error) {
+        say(app, true, "%s", FS_TR(app->lang, "Checked, but the GitHub token does not work: see the log.", "Comprobado, pero el token de GitHub no sirve: mira el registro."));
+    }
 }
 
 /* Tags go into a directory name: keep [A-Za-z0-9._-]. */

@@ -184,7 +184,8 @@ These rules come from the spec and from what a bad write costs: a console that n
 - **No silent "last one wins"**: a duplicate key or section in `config.ini`, or two components
   claiming the same destination path, is a load error — not the later value.
 - **Network is polite**: one GitHub API query per component per user action, never in a loop;
-  `403`/`429` shows the reset time from `X-RateLimit-Reset`.
+  `403`/`429` shows the reset time from `X-RateLimit-Reset`. The user's optional GitHub token (`core/token.h`):
+  to `https://api.github.com/` only, never logged or written.
 - **Milestones 6 and 7 write to NAND: the user's explicit go is required before starting each one**,
   in every mode. Before the first NAND-writing test on hardware, `docs/TESTING.md` reminds the user to
   have a **GodMode9 NAND backup** and an SD with a Luma that boots; the `dry_run` option comes first.
@@ -400,8 +401,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
     covers 6 and 7; only 6 writes Luma's `boot.firm` and the GodMode9 payload to CTRNAND, with every rule of *Console
     safety*. Push, PR and merge for milestones 5–9 as before. "Quería que estuviera completo… avísame cuando esté
     todo hecho": report when all is done. Hardware results and releases stay the user's.
-  - **Crisp text** (2026-12-10): `docs/superpowers/specs/2026-12-10-crisp-text-design.md`.
-  - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels (no threads until 2026-12-23).
+  - Crisp text: `specs/2026-12-10-crisp-text-design.md`.
+  - **"4A 5A"** (2026-12-10): icons from Universal-DB's `.t3x` sheets; check progress, B cancels.
   - 2026-12-11: kept settings (`keep`, both ways, asks per app), UI polish, busy navigation, self-check:
     docs/superpowers/specs/2026-12-11-{keep-settings,ui-polish,busy-nav-self-launch}-design.md
   - 2026-12-29: 800 px top screen (specs/2026-12-29-wide-text-design.md).

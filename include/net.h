@@ -26,6 +26,12 @@ typedef struct {
 } fs_net_stats;
 void fs_net_stats_take(fs_net_stats *out); /* returns the totals and zeroes them */
 
+/* The user's GitHub token ("" or NULL for none), copied. It goes only with fs_net_get requests to https://api.github.com/
+ * (fs_github_token_url_ok); a redirect to another host drops it. When GitHub answers 401 to it, it is not used again until the
+ * next call of this, and that request is made once more without it. */
+void fs_net_set_github_token(const char *token);
+bool fs_net_github_token_refused(void); /* GitHub said 401 to it */
+
 bool fs_net_init(fs_lang lang, char *err, size_t errlen);
 void fs_net_exit(void);
 

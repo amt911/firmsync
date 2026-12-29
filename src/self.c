@@ -172,6 +172,7 @@ void fs_app_self_check_at_launch(fs_app *app)
     app->check_cancelled = false;
     app->check_active = true; /* the hook fields are read only while this runs; one exit point */
     fs_app_self_check(app);
+    fs_app_token_note(app);
     app->check_active = false;
     if (app->check_cancelled) { /* B: as if never asked, no error */
         app->self.attempted = false;

@@ -77,3 +77,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 15. **Sharper text** (user, 2026-12-29: "mucho más nítido… se sigue viendo tan pixelado"). Done on `feat/wide-text`: 800 px top screen
    (not on the Old 2DS), larger text on the touch screen, full anti-aliasing. Design
    `docs/superpowers/specs/2026-12-29-wide-text-design.md`; console steps `docs/TESTING.md` § Texto nítido, 7-9 (the user's to do).
+17. **Optional GitHub token** (user, 2026-12-29: "lo del token de github me parece bien"). Done on `feat/github-token`: 5000 requests an hour
+   instead of 60. Design `docs/superpowers/specs/2026-12-29-github-token-design.md`; console steps `docs/TESTING.md` § Token de GitHub.

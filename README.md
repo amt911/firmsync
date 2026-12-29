@@ -112,6 +112,20 @@ Notas:
   destino fuera de la lista permitida (`/boot.firm` y `.firm` dentro de `/rw/luma/`).
 - En la NAND, FirmSync **nunca** escribe fuera de esa lista, aunque `config.ini` diga otra cosa.
 
+## Token de GitHub (opcional)
+
+Sin cuenta, GitHub deja hacer **60 consultas por hora** a toda tu red, contando todas tus consolas. FirmSync gasta una por cada app de
+GitHub, más Luma3DS, GodMode9 y él mismo; las descargas no cuentan. Con un token de una cuenta gratuita son **5.000 por hora**.
+
+1. En GitHub: *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*. En *Repository
+   access* deja **Public repositories** y **no añadas ningún permiso**. Ponle caducidad.
+2. Guarda el token, solo él y en una línea, en `sdmc:/3ds/firmsync/github-token.txt`.
+3. Reinicia FirmSync y pulsa **A**: abajo verás unas 5.000 consultas libres en lugar de menos de 60.
+
+El archivo queda **sin cifrar** en la SD: quien tenga la tarjeta puede leerlo. Por eso no debe llevar permisos; si pierdes la SD,
+revócalo en esa misma página. FirmSync lo envía solo a `api.github.com`, nunca lo modifica ni lo escribe en `log.txt`. Si está mal
+escrito, caducado o revocado, te avisa y sigue sin él.
+
 ## `apps.ini`: tus otras apps
 
 Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y deja las apps que quieras. Una sección `[Nombre]` por

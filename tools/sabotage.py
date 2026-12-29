@@ -146,6 +146,10 @@ ROWS = [
      "    if ((uint64_t)n > b->limit - b->total) {", "    if ((uint64_t)n > b->limit - b->total && false) {", "test-zipapp"),
     ("zip-dest-owner", "a destination recorded for another section is refused", "src/core/zipapp.c",
      "    if (r == NULL || same_name(r->app, app)) {", "    if (r == NULL || ((void)app, true)) {", "test-zipapp"),
+    ("token-url", "the GitHub token goes only to https://api.github.com/", "src/core/token.c",
+     "return strncmp(url, api, sizeof(api) - 1) == 0;", "return strncmp(url, api, 8) == 0;", "test-token"),
+    ("token-chars", "a token with a character that could break the header is refused", "src/core/token.c",
+     "if (!token_char(text[i])) {", "if (!token_char(text[i]) && len == 0) {", "test-token"),
     # --- compare ---
     ("cmp-unreadable", "a failed read is never 'same' or 'missing'", "src/core/ctrnand.c",
      "    case FS_CN_READ_FAILED:\n        return FS_CN_UNREADABLE;\n", "    case FS_CN_READ_FAILED:\n        return FS_CN_MISSING;\n", "test-ctrnand"),
