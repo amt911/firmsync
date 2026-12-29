@@ -20,6 +20,9 @@
  * every format the release has. Default FS_APP_FMT_BOTH ("ambos", design § 2). */
 /* FS_APP_FMT_ZIP: the release ships a .zip (docs/superpowers/specs/2026-12-10-zip-apps-design.md): its .cia is installed
  * through AM and every other file is mirrored onto the SD; no .3dsx path. */
+/* Luma's chainloader lists the .firm files here. */
+#define FS_PAYLOADS_DIR "sdmc:/luma/payloads"
+
 typedef enum { FS_APP_FMT_BOTH = 0, FS_APP_FMT_3DSX, FS_APP_FMT_CIA, FS_APP_FMT_ZIP } fs_app_format;
 
 typedef struct {
@@ -31,7 +34,8 @@ typedef struct {
     char path[FS_PATH_MAX];         /* sdmc:/....3dsx; default sdmc:/3ds/<name>.3dsx; unused when format is cia */
     fs_app_format format;
     char cia_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .cia; default "*.cia" */
-    char zip_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .zip; default "*.zip"; only with format = zip */
+    char zip_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .zip or .7z; default "*.zip"; only with format = zip */
+    char payload[FS_ASSET_NAME_MAX];   /* the archive's .firm that goes to sdmc:/luma/payloads/, exact name; "" = none; only with format = zip */
     size_t nkeep;                   /* `keep`: paths relative to the SD root, a trailing '/' = a folder (core/keep.h) */
     char keep[FS_KEEP_MAX_PATHS][FS_PATH_MAX];
 } fs_app_entry_t;

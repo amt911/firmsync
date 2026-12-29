@@ -254,7 +254,7 @@ static const char *const KIND_FORMAT[] = {"3dsx", "cia", "zip"};
 static bool mark_ok(const fs_pick_mark *m)
 {
     return (unsigned)m->kind <= FS_CHOICE_ZIP && fs_github_asset_pattern_valid(m->name) && strchr(m->name, '*') == NULL &&
-           fs_path_has_suffix(m->name, KIND_EXT[m->kind]);
+           (fs_path_has_suffix(m->name, KIND_EXT[m->kind]) || (m->kind == FS_CHOICE_ZIP && fs_path_has_suffix(m->name, ".7z")));
 }
 
 /* `<key> = <value>` of one line: where the value is (spaces and an inline comment left out). */

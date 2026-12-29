@@ -117,7 +117,7 @@ Notas:
 Copia [`docs/apps.ini`](docs/apps.ini) a `sdmc:/3ds/firmsync/apps.ini` y deja las apps que quieras. Una sección `[Nombre]` por
 app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre` o `https://github.com/propietario/nombre`,
 `https://codeberg.org/...`, `https://gitlab.com/...` o `https://db.universal-team.net/3ds/<nombre>`. Opcionales: `asset`, `path`,
-`format = 3dsx | cia | zip | both`, `cia_asset`, `zip_asset`, `enabled`. Otra dirección, `http://` o una con `?` se rechaza.
+`format = 3dsx | cia | zip | both`, `cia_asset`, `zip_asset`, `payload`, `enabled`. Otra dirección, `http://` o una con `?` se rechaza.
 
 - En la página **Apps** (cruceta izquierda/derecha o tocar la pestaña): **A** comprueba, **X** instala o actualiza la app marcada
   (antes pregunta con el archivo, la ruta y el SHA-256).
@@ -136,7 +136,7 @@ app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre
   escribe nada). Lo que se sustituye queda como `.bak`; borrar un archivo no se sincroniza. Copia `extras/` y `apps.ini` a otra
   consola para llevar tus ajustes. Pasos de prueba en [`docs/TESTING.md`](docs/TESTING.md).
 
-- **Apps en un `.zip`** (`format = zip`, `zip_asset`, por defecto `*.zip`): para versiones que traen un CIA y archivos para la SD
+- **Apps en un `.zip`** (`format = zip`, `zip_asset`, por defecto `*.zip`; también vale un `.7z`): para versiones que traen un CIA y archivos para la SD
   en un mismo zip, como Nimbus (`cias/nimbus.cia` y `3ds/nimbus/update/...`). El zip se baja a memoria (máximo 16 MiB), se
   comprueba su tamaño y su SHA-256 cuando el sitio lo da, y se miran **todos** los nombres antes de sacar un byte: una ruta con
   `..`, absoluta, con `\` o `:`, dos entradas con el mismo nombre o un archivo que también es carpeta se rechazan enteros. Solo
@@ -146,6 +146,11 @@ app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre
   FirmSync escribió y no has tocado se reemplaza dejando `.bak`; uno que cambiaste tú, o que ya estaba antes, se queda y el nuevo
   va a `<archivo>.new`. En `gm9/` nunca se reemplaza. `state.json` guarda el hash de cada archivo escrito (hasta 256 entre todas
   las apps). `format = zip` no admite `asset`, `path` ni `cia_asset`, y `zip_asset` no vale con otro formato.
+- **Programas que arranca Luma** (`payload = <archivo>.firm`, solo con `format = zip`): para open_agb_firm (juegos de GBA), cuya
+  versión es un `.7z` con el `.firm` y su base de juegos. El `.firm` va a `sdmc:/luma/payloads/`, **solo en la SD, nunca en la
+  CTRNAND**, y solo si es un FIRM válido; si ya había otro distinto con ese nombre, queda como `.bak`. No se copian los textos sueltos del
+  archivo (licencias, léeme). Para usarlo, mantén **START** al arrancar la consola: con más de un payload (GodMode9 y este) Luma
+  enseña un menú; con uno solo, lo arranca directamente. GitHub no da el SHA-256 de esta versión: la pregunta avisa de que solo se comprueba el tamaño.
 - **Varios archivos que coinciden** (por ejemplo `ftpd.cia` y `ftpd-classic.cia`): FirmSync **no elige**. La app queda con
   `Choose a file first…` y **X** abre una lista en la pantalla de abajo (tocar o **A** marca, **START** u **OK** guarda, **B**
   cancela). El primer archivo marcado queda como `asset`, `cia_asset` o `zip_asset` de la sección; cada otro se añade como

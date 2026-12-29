@@ -83,6 +83,35 @@ fs_extras_dest_result fs_extras_dest_check(const fs_config_t *cfg, const fs_stat
     return FS_EXTRAS_DEST_OK;
 }
 
+fs_extras_dest_result fs_extras_payload_check(const fs_config_t *cfg, const fs_state_t *st, const char *dest)
+{
+    if (dest == NULL || fs_path_check_sd(dest) != FS_PATH_OK) {
+        return FS_EXTRAS_DEST_BAD_PATH;
+    }
+    bool named = false;
+    for (size_t a = 0; a < cfg->napps && !named; a++) {
+        char want[FS_PATH_MAX];
+        snprintf(want, sizeof(want), FS_PAYLOADS_DIR "/%s", cfg->apps[a].payload);
+        named = cfg->apps[a].format == FS_APP_FMT_ZIP && cfg->apps[a].payload[0] != '\0' && fs_path_same(dest, want);
+    }
+    if (!named) {
+        return FS_EXTRAS_DEST_PAYLOADS;
+    }
+    const char *names[FS_CONFIG_OWNED_FILES], *paths[FS_CONFIG_OWNED_FILES];
+    fs_config_owned_files(cfg, names, paths);
+    for (size_t i = 0; i < FS_CONFIG_OWNED_FILES; i++) {
+        if (fs_path_same(dest, paths[i])) {
+            return FS_EXTRAS_DEST_CONFIG_FILE;
+        }
+    }
+    return tracked_by_gm9(cfg, st, dest) ? FS_EXTRAS_DEST_GM9_FILE : FS_EXTRAS_DEST_OK;
+}
+
+static fs_extras_dest_result dest_rule(const fs_config_t *cfg, const fs_state_t *st, bool payload, const char *dest)
+{
+    return payload ? fs_extras_payload_check(cfg, st, dest) : fs_extras_dest_check(cfg, st, dest);
+}
+
 const char *fs_extras_dest_message(fs_extras_dest_result r, fs_lang lang)
 {
     switch (r) {
@@ -294,7 +323,8 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
         /* the length was checked above: SD_PREFIX + rel + ".bak.old" fits FS_PATH_MAX */
         memcpy(it->dest, SD_PREFIX, SD_PREFIX_LEN);
         memcpy(it->dest + SD_PREFIX_LEN, f->rel, strlen(f->rel) + 1);
-        fs_extras_dest_result dr = fs_extras_dest_check(cfg, st, it->dest);
+        it->payload = f->payload;
+        fs_extras_dest_result dr = dest_rule(cfg, st, it->payload, it->dest);
         if (dr != FS_EXTRAS_DEST_OK) {
             msgf(shortmsg, sizeof(shortmsg), FS_TR(lang, "Extras: %s not allowed; none copied.", "Extras: %s no permitido; no se copia nada."), f->rel);
             return refuse(plan, FS_EXTRAS_FORBIDDEN, shortmsg, fs_extras_dest_message(dr, lang));
@@ -354,7 +384,9 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
         memcpy(it->dest_sha, dinfo.sha256, FS_SHA256_SIZE);
 
         bool in_gm9 = fs_path_inside(it->dest, folder);
-        if (prev != NULL) {
+        if (it->payload && dinfo.exists && memcmp(dinfo.sha256, it->sha256, FS_SHA256_SIZE) != 0) {
+            it->action = FS_EXTRA_REPLACE; /* Luma would never start a .new */
+        } else if (prev != NULL) {
             /* a zip app: the gm9/ policy, keyed on the hash FirmSync wrote here last time */
             fs_gm9_file_t g = {dinfo.exists, {0}, prev(it->dest, prev_ctx), {0}};
             memcpy(g.sd_hash, dinfo.sha256, FS_SHA256_SIZE);
@@ -449,7 +481,7 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
 fs_extras_pre_result fs_extras_prewrite(const fs_config_t *cfg, const fs_state_t *st, const fs_extra_item *it, fs_extras_disk_fn disk, void *ctx,
                                         fs_extras_dest_result *why)
 {
-    *why = fs_extras_dest_check(cfg, st, it->dest);
+    *why = dest_rule(cfg, st, it->payload, it->dest);
     if (*why == FS_EXTRAS_DEST_OK && it->action == FS_EXTRA_NEW) {
         *why = fs_extras_dest_check(cfg, st, it->target);
     }

@@ -328,6 +328,15 @@ they exist, which is the normal case (FBI never calls it). Azahar returns succes
 was written (the call comes before `AM_StartCiaInstall`). `fs_cia_install` now asks `AM_QueryAvailableExternalTitleDatabase`
 first and creates the database only when AM says it is not available; never with overwrite. Sources in `docs/RESEARCH.md` § A1.
 
+## A .7z with an ARM filter fails its CRC in libarchive (feat/payload-apps, 2026-12-29)
+
+- `open_agb_firm.firm` came out of the portlib libarchive (3.7.4) with "7-Zip bad CRC", while `bsdtar` on the PC (3.8.12) read it well. For
+  LZMA + ARM, `init_decompression` gives liblzma the ARM filter **and** `arm_Convert` runs on the result: the branch offsets are converted
+  twice (the error grows with the position in the file). Built on the PC, 3.7.4 and 3.8.1 fail alike; the code is the same up to 3.8.8.
+  So a `.7z` goes through `core/sevenz.c` (LZMA SDK) and only zips through libarchive.
+- Found by the emulator run with the real release, not by the host tests: test an archive format with the library the console has.
+- `make host-clean` after changing flags in `tests/host.mk`: deleting objects alone does not relink a test (they are `.SECONDARY`).
+
 ## Zip apps and the several-files picker (feat/zip-apps, 2026-12-10)
 
 - `fs_state_set_cia` used to drop every other record of the same repo with a different title ID ("one record per repo"). With two sections of one repo (the point of the picker) that made the second install erase the first's record. `fs_state_set_cia_for` drops only records of the same file or with no recorded file; each CIA record also remembers the release file it came from (`asset`), and a record without it means "owner unknown" (never a reason to refuse).

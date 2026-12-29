@@ -29,7 +29,9 @@ typedef enum { T_BOOL, T_PERCENT, T_LANG, T_SD_FILE, T_SD_DIR, T_CTRNAND, T_REPO
 #define R_3DSX 8u          /* must end in .3dsx */
 #define R_REQUIRED 16u     /* an app without it does not load */
 #define R_CIA 32u          /* must end in .cia */
-#define R_ZIP 64u          /* must end in .zip */
+#define R_ZIP 64u          /* must end in .zip or .7z */
+#define R_PAYLOAD 128u     /* the exact name of a .firm Luma's menu lists */
+#define PAYLOAD_NAME_MAX 52 /* Luma skips longer names (arm9/source/fs.c, payloadMenu) */
 
 typedef struct {
     section_id section;
@@ -70,6 +72,7 @@ static const key_def KEYS[] = {
     {SEC_APP, "format", T_FORMAT, F(format), 0},
     {SEC_APP, "cia_asset", T_ASSET, F(cia_asset), R_CIA},
     {SEC_APP, "zip_asset", T_ASSET, F(zip_asset), R_ZIP},
+    {SEC_APP, "payload", T_ASSET, F(payload), R_PAYLOAD},
     {SEC_APP, "keep", T_KEEP, F(nkeep), 0}, /* offset of the count: the list is read into nkeep and keep[] */
 };
 #undef F
@@ -277,9 +280,19 @@ static bool set_value(const key_def *k, const char *v, size_t n, char *base, con
             return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .cia", "[%s] %s = %s: tiene que terminar en .cia"),
                         sec, k->key, asset);
         }
-        if ((k->rules & R_ZIP) && !fs_path_has_suffix(asset, ".zip")) {
-            return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .zip", "[%s] %s = %s: tiene que terminar en .zip"),
+        if ((k->rules & R_ZIP) && !fs_path_has_suffix(asset, ".zip") && !fs_path_has_suffix(asset, ".7z")) {
+            return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .zip or .7z", "[%s] %s = %s: tiene que terminar en .zip o .7z"),
                         sec, k->key, asset);
+        }
+        if ((k->rules & R_PAYLOAD) && !fs_path_has_suffix(asset, ".firm")) {
+            return fail(err, line, FS_TR(lang, "[%s] %s = %s: must end in .firm", "[%s] %s = %s: tiene que terminar en .firm"),
+                        sec, k->key, asset);
+        }
+        if ((k->rules & R_PAYLOAD) && (strchr(asset, '*') != NULL || strlen(asset) > PAYLOAD_NAME_MAX)) {
+            return fail(err, line,
+                        FS_TR(lang, "[%s] %s = %s: the exact file name, without *, at most %d characters",
+                              "[%s] %s = %s: el nombre exacto del archivo, sin *, como mucho %d caracteres"),
+                        sec, k->key, asset, PAYLOAD_NAME_MAX);
         }
         strcpy(field, asset);
         return true;
@@ -585,6 +598,33 @@ static bool check_app_destinations(const fs_config_t *cfg, fs_lang lang, fs_conf
     return true;
 }
 
+/* A payload (sdmc:/luma/payloads/<name>) has one owner: not a file Luma or GodMode9 own, not another section's. */
+static bool check_payloads(const fs_config_t *cfg, fs_lang lang, fs_config_error_t *err)
+{
+    const char *names[FS_CONFIG_OWNED_FILES], *paths[FS_CONFIG_OWNED_FILES];
+    fs_config_owned_files(cfg, names, paths);
+    for (size_t a = 0; a < cfg->napps; a++) {
+        const fs_app_entry_t *x = &cfg->apps[a];
+        if (x->payload[0] == '\0') {
+            continue;
+        }
+        char dest[FS_PATH_MAX];
+        snprintf(dest, sizeof(dest), FS_PAYLOADS_DIR "/%s", x->payload);
+        for (size_t i = 0; i < FS_CONFIG_OWNED_FILES; i++) {
+            if (same_file(dest, paths[i])) {
+                return fail(err, 0, FS_TR(lang, "[%s] payload = %s is the file of %s", "[%s] payload = %s es el archivo de %s"), x->name, x->payload, names[i]);
+            }
+        }
+        for (size_t b = 0; b < a; b++) {
+            if (same_file(x->payload, cfg->apps[b].payload)) {
+                return fail(err, 0, FS_TR(lang, "[%s] and [%s] have the same payload = %s", "[%s] y [%s] tienen el mismo payload = %s"), cfg->apps[b].name, x->name,
+                            x->payload);
+            }
+        }
+    }
+    return true;
+}
+
 static bool app_name_char(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' ||
@@ -649,7 +689,7 @@ static bool close_app(fs_config_t *cfg, const bool *seen_key, int line, fs_lang 
         bool zip_ignored = is_zip && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0 || strcmp(KEYS[k].key, "cia_asset") == 0);
         bool cia_only_ignored = app->format == FS_APP_FMT_CIA && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0);
         bool dsx_only_ignored = app->format == FS_APP_FMT_3DSX && strcmp(KEYS[k].key, "cia_asset") == 0;
-        bool zip_key_ignored = !is_zip && strcmp(KEYS[k].key, "zip_asset") == 0;
+        bool zip_key_ignored = !is_zip && (strcmp(KEYS[k].key, "zip_asset") == 0 || strcmp(KEYS[k].key, "payload") == 0);
         if (zip_ignored || cia_only_ignored || dsx_only_ignored || zip_key_ignored) {
             const char *fmt = is_zip ? "zip" : app->format == FS_APP_FMT_CIA ? "cia" : app->format == FS_APP_FMT_3DSX ? "3dsx" : "both";
             return fail(err, line, FS_TR(lang, "[%s]: format = %s ignores %s; remove it or change the format",
@@ -689,7 +729,7 @@ bool fs_config_parse_apps(const char *text, size_t len, fs_lang lang, fs_config_
 {
     clear_apps(cfg);
     if (!parse_into(text, len, true, lang, cfg, err) || !check_app_repos(cfg, lang, err) ||
-        !check_app_destinations(cfg, lang, err) || !check_keep(cfg, lang, err)) {
+        !check_app_destinations(cfg, lang, err) || !check_payloads(cfg, lang, err) || !check_keep(cfg, lang, err)) {
         clear_apps(cfg); /* no app at all; config.ini's settings stay */
         return false;
     }

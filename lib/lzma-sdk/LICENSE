@@ -1,0 +1,5 @@
+LZMA SDK, by Igor Pavlov: public domain.
+
+Every file here says so in its header ("Igor Pavlov : Public domain"); Ppmd7.c is based on PPMd var.H (2001) by
+Dmitry Shkarin, also public domain. From DOC/License.txt of the 7-Zip source: 'Some files are "public domain" files, if
+"public domain" status is stated in source file.'

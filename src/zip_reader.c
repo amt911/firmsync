@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/sevenz.h"
+
 static struct archive *open_zip(const uint8_t *zip, size_t zip_len, fs_lang lang, char *err, size_t errlen)
 {
     struct archive *a = archive_read_new();
@@ -33,10 +35,57 @@ void fs_zip_free_listing(fs_zip_listing *l)
     l->n = 0;
 }
 
+/* A .7z: every entry, with the same limits as a zip's. */
+static bool list_7z(const uint8_t *data, size_t len, fs_zip_listing *out, fs_lang lang, char *err, size_t errlen)
+{
+    fs_7z *z;
+    fs_7z_result r = fs_7z_open(data, len, &z);
+    if (r != FS_7Z_OK) {
+        snprintf(err, errlen, "%s", fs_7z_result_message(r, lang));
+        return false;
+    }
+    const size_t n = fs_7z_count(z);
+    bool ok = n <= FS_ARCHIVE_MAX_ENTRIES;
+    if (!ok) {
+        snprintf(err, errlen, "%s", fs_plan_result_message(FS_PLAN_TOO_MANY, lang));
+    } else {
+        out->entries = calloc(n + 1, sizeof(*out->entries));
+        ok = out->entries != NULL;
+        if (!ok) {
+            snprintf(err, errlen, "%s", fs_7z_result_message(FS_7Z_MEMORY, lang));
+        }
+    }
+    for (size_t i = 0; ok && i < n; i++) {
+        char name[FS_PATH_MAX];
+        uint64_t size;
+        bool dir;
+        r = fs_7z_entry(z, i, name, sizeof(name), &size, &dir);
+        if (r == FS_7Z_OK && size > UINT32_MAX) {
+            r = FS_7Z_TOO_BIG;
+        }
+        char *copy = r == FS_7Z_OK ? malloc(strlen(name) + 1) : NULL;
+        if (copy == NULL) {
+            snprintf(err, errlen, "%s", fs_7z_result_message(r == FS_7Z_OK ? FS_7Z_MEMORY : r, lang));
+            ok = false;
+            break;
+        }
+        memcpy(copy, name, strlen(name) + 1);
+        out->entries[out->n++] = (fs_archive_entry){copy, (uint32_t)size, dir};
+    }
+    fs_7z_close(z);
+    if (!ok) {
+        fs_zip_free_listing(out);
+    }
+    return ok;
+}
+
 bool fs_zip_list(const uint8_t *zip, size_t zip_len, fs_zip_listing *out, fs_lang lang, char *err, size_t errlen)
 {
     out->entries = NULL;
     out->n = 0;
+    if (fs_7z_is(zip, zip_len)) {
+        return list_7z(zip, zip_len, out, lang, err, errlen);
+    }
     struct archive *a = open_zip(zip, zip_len, lang, err, errlen);
     if (a == NULL) {
         return false;
@@ -91,6 +140,7 @@ struct fs_zip_cursor {
     struct archive *a; /* NULL = none yet, or dropped after a failed read */
     size_t next;       /* index of the next entry header to read */
     uint8_t *block;
+    fs_7z *z; /* a .7z: opened on the first read; `a`, `next` and `block` are not used */
 };
 
 fs_zip_cursor *fs_zip_cursor_open(const uint8_t *zip, size_t zip_len)
@@ -117,6 +167,7 @@ void fs_zip_cursor_close(fs_zip_cursor *c)
     if (c->a != NULL) {
         archive_read_free(c->a);
     }
+    fs_7z_close(c->z);
     free(c->block);
     free(c);
 }
@@ -126,11 +177,45 @@ static const char *la_error(struct archive *a)
     return archive_error_string(a) != NULL ? archive_error_string(a) : "?";
 }
 
+/* One entry of a .7z: the decoder gives it whole and checked, `sink` still gets it in blocks. */
+static bool stream_7z(fs_zip_cursor *c, size_t index, uint32_t expected_size, uint64_t cap, fs_zip_sink sink, void *ctx, fs_lang lang,
+                      char *err, size_t errlen)
+{
+    const uint8_t *data = NULL;
+    size_t len = 0;
+    fs_7z_result r = c->z != NULL ? FS_7Z_OK : fs_7z_open(c->zip, c->len, &c->z);
+    if (r == FS_7Z_OK) {
+        r = index < fs_7z_count(c->z) ? fs_7z_read(c->z, index, &data, &len) : FS_7Z_DAMAGED;
+    }
+    if (r != FS_7Z_OK) {
+        snprintf(err, errlen, "%s", fs_7z_result_message(r, lang));
+        return false;
+    }
+    fs_byte_budget budget;
+    fs_budget_init(&budget, expected_size, cap);
+    if (!fs_budget_take(&budget, len) || !fs_budget_complete(&budget)) {
+        snprintf(err, errlen, "%s", FS_TR(lang, "The unpacked size does not match the 7z's.", "El tamaño descomprimido no coincide con el del 7z."));
+        return false;
+    }
+    for (size_t at = 0; at < len; at += CURSOR_BLOCK) {
+        if (!sink(ctx, data + at, len - at < CURSOR_BLOCK ? len - at : CURSOR_BLOCK)) {
+            if (err[0] == '\0') {
+                snprintf(err, errlen, "%s", FS_TR(lang, "The unpacked data could not be used.", "Los datos descomprimidos no se pudieron usar."));
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
 bool fs_zip_cursor_stream(fs_zip_cursor *c, size_t index, uint32_t expected_size, uint64_t cap, fs_zip_sink sink, void *ctx,
                           fs_lang lang, char *err, size_t errlen)
 {
     if (errlen > 0) {
         err[0] = '\0';
+    }
+    if (fs_7z_is(c->zip, c->len)) {
+        return stream_7z(c, index, expected_size, cap, sink, ctx, lang, err, errlen);
     }
     if (c->a != NULL && index < c->next) { /* behind us: from the start again */
         archive_read_free(c->a);

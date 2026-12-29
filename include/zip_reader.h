@@ -1,4 +1,4 @@
-/* A release .zip in memory, read with libarchive. Lists entries for fs_release_plan_build and
+/* A release .zip (or .7z, told by its signature) in memory. A zip is read with libarchive, a 7z with core/sevenz. Lists entries for fs_release_plan_build and
  * extracts the kept ones; never writes anything itself. */
 #ifndef FIRMSYNC_ZIP_READER_H
 #define FIRMSYNC_ZIP_READER_H

@@ -2227,6 +2227,29 @@ static void zip_keep_filter(fs_app *app, const fs_app_entry_t *e, struct fs_zip_
     job->scan.n = out;
 }
 
+/* The payload is held whole for once: it must be a valid FIRM before anything is planned or asked (the safe write checks it again). */
+static bool zip_payload_hash(struct fs_zip_job *job, size_t kf, uint32_t size, zip_sha_sink *ss, fs_lang lang, fs_fail_kind *fail, char *err, size_t errlen)
+{
+    zip_buf_sink b = {malloc(size > 0 ? size : 1), 0, size};
+    if (b.buf == NULL) {
+        *fail = FS_FAIL_MEMORY;
+        snprintf(err, errlen, "%s", FS_TR(lang, "Out of memory to unpack.", "Sin memoria para descomprimir."));
+        return false;
+    }
+    bool ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_EXTRAS_MAX_FILE_BYTES, zip_buf_write, &b, lang, err, errlen);
+    if (ok) {
+        int section = -1;
+        fs_firm_result fr = fs_firm_validate(b.buf, b.got, &section);
+        ok = fr == FS_FIRM_OK;
+        if (!ok) {
+            snprintf(err, errlen, FS_TR(lang, "%s is not a valid FIRM: %s", "%s no es un FIRM válido: %s"), job->zl.rel[kf], fs_firm_result_message(fr, lang));
+        }
+        fs_sha256_update(&ss->c, b.buf, b.got);
+    }
+    free(b.buf);
+    return ok;
+}
+
 bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
 {
     if (i < 0 || (size_t)i >= app->cfg.napps) {
@@ -2279,7 +2302,7 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         zip_job_free(app);
         return app_fail(app, e, err);
     }
-    fs_zipapp_result zres = fs_zipapp_list_build(list.entries, list.n, &job->zl);
+    fs_zipapp_result zres = fs_zipapp_list_build(list.entries, list.n, e->payload, &job->zl);
     if (zres != FS_ZIPAPP_OK) {
         fs_log("%s: %s %s", e->name, fs_zipapp_result_message(zres, app->lang), job->zl.detail);
         snprintf(err, sizeof(err), "%s", fs_zipapp_result_message(zres, app->lang));
@@ -2325,10 +2348,15 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
             zip_sha_sink ss;
             fs_sha256_init(&ss.c);
             uint32_t size = list.entries[job->zl.file_index[kf]].size;
-            pass_ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_EXTRAS_MAX_FILE_BYTES, zip_sha_write, &ss, app->lang, err, sizeof(err));
+            if ((int)kf == job->zl.payload) {
+                pass_ok = zip_payload_hash(job, kf, size, &ss, app->lang, &fail, err, sizeof(err));
+            } else {
+                pass_ok = fs_zip_cursor_stream(job->cur, job->zl.file_index[kf], size, FS_EXTRAS_MAX_FILE_BYTES, zip_sha_write, &ss, app->lang, err, sizeof(err));
+            }
             if (pass_ok) {
                 memcpy(job->scan.files[kf].rel, job->zl.rel[kf], strlen(job->zl.rel[kf]) + 1); /* same size: FS_PATH_MAX == FS_EXTRAS_REL_MAX */
                 job->scan.files[kf].size = size;
+                job->scan.files[kf].payload = (int)kf == job->zl.payload;
                 fs_sha256_final(&ss.c, job->scan.files[kf].sha256);
             }
             kf++;
@@ -2391,6 +2419,10 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         rt->cia_title_version = info.title_version;
         rt->cia_size = cia_size;
     }
+    if (job->zl.payload >= 0) {
+        fs_log(FS_TR(app->lang, "%s: %s is a valid FIRM; %zu loose files of the archive are not installed", "%s: %s es un FIRM válido; %zu archivos sueltos del archivo descargado no se instalan"),
+               e->name, job->zl.rel[job->zl.payload], job->zl.nleft_out);
+    }
     char hex[17] = "-";
     if (job->has_cia) {
         fs_cia_title_hex(rt->cia_title_id, hex);
@@ -2425,6 +2457,7 @@ bool fs_app_zip_confirm_fill(const fs_app *app, int i, fs_ui_zip_confirm *c)
     c->title_version = rt->cia_title_version;
     c->cia_size = rt->cia_size;
     c->first_dest = "";
+    c->payload = job->zl.payload >= 0 ? e->payload : NULL;
     for (size_t k = 0; k < job->plan.n; k++) {
         const fs_extra_item *it = &job->plan.items[k];
         switch (it->action) {

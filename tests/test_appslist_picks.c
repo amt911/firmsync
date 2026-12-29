@@ -49,6 +49,17 @@ static void test_ftpd_two_cias(void)
     CHECK_EQ_STR(cfg.apps[1].cia_asset, "ftpd-classic.cia");
 }
 
+static void test_a_7z_is_marked_like_a_zip(void)
+{
+    const char *in = "[A]\nrepo = a/b\nformat = zip\nzip_asset = agb_*.7z\n";
+    CHECK(load(in));
+    const fs_pick_mark m[] = {{FS_CHOICE_ZIP, "agb_1.7z"}};
+    CHECK(apply(in, "A", m, 1));
+    CHECK_EQ_STR(out, "[A]\nrepo = a/b\nformat = zip\nzip_asset = agb_1.7z\n");
+    const fs_pick_mark other[] = {{FS_CHOICE_CIA, "agb_1.7z"}};
+    CHECK(!apply(in, "A", other, 1)); /* only as a zip */
+}
+
 static void test_one_mark_only_pins_the_section(void)
 {
     const char *in = "[Nimbus]\nrepo = PretendoNetwork/nimbus\nformat = zip\n";
@@ -172,6 +183,7 @@ static void test_refusals(void)
 int main(void)
 {
     test_ftpd_two_cias();
+    test_a_7z_is_marked_like_a_zip();
     test_one_mark_only_pins_the_section();
     test_existing_key_is_replaced_in_place();
     test_both_kinds_and_a_second_section();
