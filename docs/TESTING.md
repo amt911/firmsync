@@ -638,6 +638,6 @@ volumen de la consola subido.
 ## Token de GitHub (opcional)
 
 1. Sin el archivo, pulsa **A**: abajo, «GitHub: N consultas libres» con N menor que 60.
-2. Crea el token (README, «Token de GitHub»), guárdalo en `sdmc:/3ds/firmsync/github-token.txt`, reinicia y pulsa **A**: N ronda las 5.000.
+2. Crea el token (README, «Consultas a GitHub y token»), guárdalo en `sdmc:/3ds/firmsync/github-token.txt`, reinicia y pulsa **A**: N ronda las 5.000.
    En `log.txt`: `GitHub: se usa el token de …`, y el token no aparece en ninguna línea.
 3. Cambia una letra del token, reinicia y pulsa **A**: todo se comprueba igual y sale «Comprobado, pero el token de GitHub no sirve».
