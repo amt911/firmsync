@@ -52,7 +52,7 @@ Download one of these files from the [releases page](../../releases) (the releas
 | **A** | Checks Luma3DS, GodMode9 and your apps. |
 | **X** | Downloads and installs the checked version on the SD (Luma3DS), or the selected app. |
 | **Y** | Syncs CTRNAND with the SD (Luma and the GodMode9 payload). On the Apps page, searches Universal-DB if you have turned it on. |
-| **L** | Installs GodMode9 on the SD. On the Apps page, installs everything in `apps.ini` that is missing. |
+| **L** | Installs GodMode9 on the SD. On the Apps page, updates every installed app that has an update; when none has, installs everything in `apps.ini` that is missing. Apps marked `Version unknown` are updated one by one, with **X**. |
 | **R** | Changes the language, EN / ES. |
 | **SELECT** | Shows the log (`log.txt`). |
 | **B** | Back or cancel. On the Apps page, removes the selected app from the list (it stays installed). |
@@ -206,7 +206,7 @@ with a `?` is refused.
 - **Several files that match** (for example `ftpd.cia` and `ftpd-classic.cia`): FirmSync **does not choose**. The app shows
   `Choose a file first…` and **X** opens a list on the bottom screen (touch or **A** marks, **START** or **OK** saves, **B**
   cancels). The first marked file becomes the section's `asset`, `cia_asset` or `zip_asset`; each other one is added as a
-  section of its own (`[ftpd-classic]`), and `apps.ini` is saved with the safe write. **L** (install what is missing) skips
+  section of its own (`[ftpd-classic]`), and `apps.ini` is saved with the safe write. **L** (update all, or install what is missing) skips
   those apps and leaves a line in the log. Two sections of the same repository (if one installs a CIA or a zip) must each name
   their exact file, without `*`; and if a CIA has the title ID of another section, it is not installed (it would replace that app).
 
