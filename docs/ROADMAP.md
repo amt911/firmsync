@@ -92,3 +92,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
     say: `docs/TESTING.md` § Menús en 3D.
 22. **What a cancel leaves behind** (user, 2026-12-30: "arregla los detalles menores"). On `fix/cancel-details`: a cancelled Luma3DS or GodMode9
     download can be started again at once, no dialog opens after a HOME press, and a reinstall that changed nothing leaves no mark.
+24. **mGBA** (user, 2026-12-30: "también quiero que añadas mgba"). On `feat/zip-only-cia`: `only_cia = true` installs an archive's CIA and leaves its
+    files out. Real release installed in the emulator. Pending: the user's console.
