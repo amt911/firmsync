@@ -96,7 +96,7 @@ struct fs_ui {
     bool on_top;         /* the screen being drawn, or measured for */
     C3D_RenderTarget *eyes[2]; /* 3D: the 400 px picture of each eye (fs_eye); both NULL on a console without a 3D screen */
     bool stereo;         /* 3D is on: `eyes` are shown and not `top`, and the 800 px mode is off */
-    float slider;        /* the 3D slider when this frame began, 0..1 */
+    float depth;         /* how much of the depth is shown, 0..1: follows the 3D slider */
     fs_eye eye;          /* the eye being drawn */
     float shift_x, shift_y; /* where shift(ui, ) put the view ... */
     float lift_x;           /* ... and what lift() adds for this eye */
@@ -169,7 +169,7 @@ static float native_scale(C2D_Font font)
 /* The font set of the screen being drawn. */
 static bool wide_now(const fs_ui *ui)
 {
-    return ui->wide && ui->on_top && !ui->stereo;
+    return ui->wide && ui->on_top; /* in 3D too: the same letters in the same places, every 2x2 texels averaged into one pixel */
 }
 
 /* Scale a font of the current set is drawn at: a wide one is baked at twice its size (include/core/ui_font.h). */
@@ -631,9 +631,20 @@ static void shift(fs_ui *ui, float dx, float dy)
 /* What is drawn after this stands `level` out of the screen (core/stereo.h) until lift(ui, 0). Nothing without 3D, or on the touch screen. */
 static void lift(fs_ui *ui, float level)
 {
-    float x = ui->stereo && ui->on_top ? fs_stereo_dx(level, ui->slider, ui->eye) : 0.0f;
+    float x = ui->stereo && ui->on_top ? fs_stereo_dx(level, ui->depth, ui->eye) : 0.0f;
     if (x != ui->lift_x)
         view(ui, ui->shift_x, ui->shift_y, x);
+}
+
+/* What is drawn after this is `k` times as large around (cx, cy), until zoom(ui, 1, 0, 0) or the next shift() or lift(). */
+static void zoom(fs_ui *ui, float k, float cx, float cy)
+{
+    view(ui, ui->shift_x, ui->shift_y, ui->lift_x);
+    if (k != 1.0f) {
+        C2D_ViewTranslate(cx, cy);
+        C2D_ViewScale(k, k);
+        C2D_ViewTranslate(-cx, -cy);
+    }
 }
 
 /* A control pressed less than FS_ANIM_PRESS_MS ago: fill 25 % toward the header colour, content 1 px lower. */
@@ -883,27 +894,28 @@ static void draw_top_main(fs_ui *ui, const fs_ui_model *m, float dx)
     draw_footer(ui, m);
 }
 
-static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y)
+/* `in`: whole pixels taken off each side (3D). */
+static void draw_app_row(fs_ui *ui, const fs_ui_app_row *r, float y, float in)
 {
     u32 pbg, pfg;
-    rrect_outline(ui, 8, y, 384, 34, 8, r->dimmed ? C_DISABLED : C_CARD, C_CARD_LINE, 1);
+    rrect_outline(ui, 8 + in, y, 384 - 2 * in, 34, 8, r->dimmed ? C_DISABLED : C_CARD, C_CARD_LINE, 1);
     status_colors(r->status, &pbg, &pfg);
     float tw = 0;
     if (r->status_text[0] != '\0') { /* a row without a pill (Universal-DB results) has none */
         tw = text_width(ui, r->status_text, 9, true);
         if (tw > 150)
             tw = 150;
-        rrect(ui, 382 - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
-        text(ui, r->status_text, 382 - 7, y + 13, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
+        rrect(ui, 382 - in - (tw + 14), y + 5, tw + 14, 16, 8, r->dimmed ? C_CARD_LINE : pbg);
+        text(ui, r->status_text, 382 - in - 7, y + 13, 9, r->dimmed ? C_MUTED : pfg, ALIGN_RIGHT, true, tw);
     }
-    float tx = 20;
+    float tx = 20 + in;
     if (r->icon.shown) { /* Universal-DB results: the 24 px icon, the text 30 px to the right */
-        draw_icon(ui, &r->icon, 14, y + 5, 24);
+        draw_icon(ui, &r->icon, 14 + in, y + 5, 24);
         tx += 30;
     }
-    text(ui, r->name, tx, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - (tw > 0 ? tw + 14 : 0) - (tx - 20));
-    text(ui, r->versions, tx, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 260 - (tx - 20));
-    text(ui, r->source, 380, y + 27, 8, C_MUTED, ALIGN_RIGHT, false, 100); /* where its releases come from */
+    text(ui, r->name, tx, y + 11, 12, r->dimmed ? C_MUTED : C_TEXT, ALIGN_LEFT, true, 340 - in - (tw > 0 ? tw + 14 : 0) - (tx - 20));
+    text(ui, r->versions, tx, y + 25, 9, C_MUTED, ALIGN_LEFT, false, 260 - in - (tx - 20));
+    text(ui, r->source, 380 - in, y + 27, 8, C_MUTED, ALIGN_RIGHT, false, 100); /* where its releases come from */
 }
 
 /* Clips what is drawn to the rows' area, or no longer. */
@@ -911,7 +923,7 @@ static void list_scissor(fs_ui *ui, bool on, int top, int bottom)
 {
     C2D_Flush();
     if (on)
-        C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), wide_now(ui) ? 800 : 400);
+        C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), ui->wide && !ui->stereo ? 800 : 400);
     else
         C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
 }
@@ -925,30 +937,41 @@ static void draw_app_list(fs_ui *ui, const fs_ui_app_row *rows, int n, float sel
     int first = (int)floorf(scroll_px / (float)LIST_ROW_PITCH);
     if (first < 0)
         first = 0;
+    const float in = ui->stereo ? fs_shape_snap(FS_STEREO_INSET * ui->depth) : 0.0f, grow = ui->stereo ? FS_STEREO_GROW * ui->depth : 0.0f;
+    lift(ui, FS_STEREO_ROW);
     list_scissor(ui, true, top, bottom);
     for (int i = first; i <= first + FS_UI_APPS_VISIBLE && i < n; i++)
         if (fs_stereo_row_lift(sel_px, (float)(LIST_ROW_PITCH * i), (float)LIST_ROW_PITCH) == 0.0f)
-            draw_app_row(ui, &rows[i], fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px));
+            draw_app_row(ui, &rows[i], fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px), in);
     list_scissor(ui, false, top, bottom);
+    lift(ui, 0);
     if (n > FS_UI_APPS_VISIBLE) { /* scroll position */
+        const float bx = ui->stereo ? 396 : 394; /* in 3D, clear of the selected row in both eyes */
         float th = 188.0f * FS_UI_APPS_VISIBLE / (float)n;
         float ty = 36.0f + (188.0f - th) * scroll_px / (float)(LIST_ROW_PITCH * (n - FS_UI_APPS_VISIBLE));
-        rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
-        rrect(ui, 394, ty, 3, th, 1.5f, C_OK); /* rrect snaps the edges: the thumb moves in whole pixels, its height may change by 1 px while it moves */
+        rrect(ui, bx, 36, 3, 188, 1.5f, C_CARD_LINE);
+        rrect(ui, bx, ty, 3, th, 1.5f, C_OK); /* rrect snaps the edges: the thumb moves in whole pixels, its height may change by 1 px while it moves */
     }
     if (n <= 0)
         return; /* an empty list has no row to frame */
     /* The selected row (two of them while the frame moves) last: in 3D it is in front of everything else. */
-    list_scissor(ui, true, top, bottom);
+    const int over = grow > 0.0f ? 1 : 0; /* it grows by less than a pixel above and below */
+    list_scissor(ui, true, top - over, bottom + over);
+    float most = 0.0f; /* the frame goes with the row that is further out */
     for (int i = first; i <= first + FS_UI_APPS_VISIBLE && i < n; i++) {
         float out = fs_stereo_row_lift(sel_px, (float)(LIST_ROW_PITCH * i), (float)LIST_ROW_PITCH);
         if (out > 0.0f) {
-            lift(ui, FS_STEREO_SELECTED * out);
-            draw_app_row(ui, &rows[i], fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px));
+            most = out > most ? out : most;
+            const float y = fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px);
+            lift(ui, FS_STEREO_ROW + (FS_STEREO_SELECTED - FS_STEREO_ROW) * out);
+            zoom(ui, 1.0f + grow * out, 200, y + 17);
+            draw_app_row(ui, &rows[i], y, in);
         }
     }
-    lift(ui, FS_STEREO_SELECTED);
-    ring(ui, 8, (float)top + sel_px - scroll_px, 384, 34, C_OK);
+    lift(ui, FS_STEREO_ROW + (FS_STEREO_SELECTED - FS_STEREO_ROW) * most);
+    zoom(ui, 1.0f + grow * most, 200, (float)top + sel_px - scroll_px + 17);
+    ring(ui, 8 + in, (float)top + sel_px - scroll_px, 384 - 2 * in, 34, C_OK);
+    zoom(ui, 1, 0, 0);
     lift(ui, 0);
     list_scissor(ui, false, top, bottom);
 }
@@ -958,9 +981,11 @@ static void draw_top_apps(fs_ui *ui, const fs_ui_model *m, float dx)
     float p = startup_p(ui, 1); /* the rows area is start-up item 1 */
     shift(ui, dx, fs_shape_snap((float)FS_ANIM_STARTUP_RISE_PX * (1.0f - p)));
     if (m->napps == 0) {
+        lift(ui, FS_STEREO_CARD);
         rrect_outline(ui, 8, 36, 384, 110, 10, C_CARD, C_CARD_LINE, 1);
         text(ui, m->apps_notice[0], 200, 76, 14, C_TEXT, ALIGN_CENTER, true, 360);
         text(ui, m->apps_notice[1], 200, 106, 10, C_MUTED, ALIGN_CENTER, false, 360);
+        lift(ui, 0);
     } else {
         draw_app_list(ui, m->apps, m->napps, fs_tween_value(&ui->sel_y, ui->frame_ms),
                       fs_tween_value(&ui->scroll_y, ui->frame_ms));
@@ -1293,8 +1318,10 @@ static void stereo_update(fs_ui *ui)
 {
     if (ui->eyes[FS_EYE_LEFT] == NULL)
         return;
-    ui->slider = osGet3DSliderState();
-    bool on = fs_stereo_next(ui->stereo, ui->slider);
+    const uint64_t now = (uint64_t)osGetTime();
+    const float slider = osGet3DSliderState();
+    const uint64_t dt = now > ui->frame_ms ? now - ui->frame_ms : 0;
+    bool on = fs_stereo_step(ui->stereo, &ui->depth, slider, dt > 1000 ? 1000u : (unsigned)dt);
     if (on == ui->stereo)
         return;
     gpu_idle();
@@ -1328,6 +1355,20 @@ static void scene(fs_ui *ui, C3D_RenderTarget *t)
         view(ui, 0, 0, 0);
 }
 
+/* 3D only: something faint far behind, since a flat colour has no depth. Scattered, not a grid: two eyes can match a regular pattern wrongly. */
+static void draw_stars(fs_ui *ui)
+{
+    static const u32 shades[3] = {C_CARD, C_CARD_LINE, C_DIM};
+    uint32_t r = 20261230u;
+    lift(ui, FS_STEREO_BACK);
+    for (int i = 0; i < 110; i++) {
+        r = r * 1664525u + 1013904223u;
+        float x = (float)((r >> 8) % 420) - 10.0f, y = 29.0f + (float)((r >> 20) % 210), size = i % 4 == 0 ? 2.0f : 1.0f;
+        C2D_DrawRectSolid(x, y, 0.0f, size, size, fs_anim_mix(C_BG, shades[i % 3], ui->depth));
+    }
+    lift(ui, 0);
+}
+
 /* The top screen is drawn once, or in 3D once for each eye: for (int k = 0; top_scene(ui, k); k++) draw. */
 static bool top_scene(fs_ui *ui, int k)
 {
@@ -1335,6 +1376,8 @@ static bool top_scene(fs_ui *ui, int k)
         return false;
     ui->eye = k == 0 ? FS_EYE_LEFT : FS_EYE_RIGHT;
     scene(ui, ui->stereo ? ui->eyes[ui->eye] : ui->top);
+    if (ui->stereo)
+        draw_stars(ui);
     return true;
 }
 
@@ -1478,7 +1521,6 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
     const char **clean = NULL;
     log_measure_ctx mc = {ui};
     const fs_wrap_cfg cfg = {LOG_ROW_W, LOG_INDENT, log_measure, &mc};
-    bool wrapped_wide = false;
 
     if (lines == NULL || nlines < 0)
         nlines = 0;
@@ -1508,7 +1550,6 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
         ui->on_top = true; /* the rows are measured for the screen that shows them */
         v.lines = src;
         v.nrows = fs_wrap_lines(src, nlines, &cfg, v.rows);
-        wrapped_wide = wide_now(ui);
     }
     int max_first = v.nrows > LOG_VISIBLE ? v.nrows - LOG_VISIBLE : 0;
     float pos = (float)max_first; /* newest rows in view */
@@ -1545,14 +1586,6 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
             pos = (float)max_first;
 
         frame_begin(ui);
-        ui->on_top = true;
-        if (v.nrows > 0 && wide_now(ui) != wrapped_wide) { /* 3D went on or off: the other fonts, so other widths */
-            const float at = max_first > 0 ? pos / (float)max_first : 1.0f;
-            wrapped_wide = wide_now(ui);
-            v.nrows = fs_wrap_lines(v.lines, nlines, &cfg, v.rows);
-            max_first = v.nrows > LOG_VISIBLE ? v.nrows - LOG_VISIBLE : 0;
-            pos = at * (float)max_first;
-        }
         int first = (int)floorf(pos + 0.5f);
         for (int k = 0; top_scene(ui, k); k++)
             draw_top_log(ui, m, &v, first);

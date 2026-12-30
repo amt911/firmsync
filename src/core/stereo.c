@@ -4,6 +4,7 @@
 
 #define SLIDER_ON 0.06f
 #define SLIDER_OFF 0.03f
+#define FOLLOW_MS 250u
 
 bool fs_stereo_ok(bool known, int model)
 {
@@ -13,6 +14,23 @@ bool fs_stereo_ok(bool known, int model)
 bool fs_stereo_next(bool on, float slider)
 {
     return slider >= (on ? SLIDER_OFF : SLIDER_ON);
+}
+
+float fs_stereo_follow(float depth, float slider, unsigned dt_ms)
+{
+    float step = dt_ms >= FOLLOW_MS ? 1.0f : (float)dt_ms / (float)FOLLOW_MS;
+    if (slider > depth)
+        return depth + step < slider ? depth + step : slider;
+    return depth - step > slider ? depth - step : slider;
+}
+
+bool fs_stereo_step(bool on, float *depth, float slider, unsigned dt_ms)
+{
+    *depth = on ? fs_stereo_follow(*depth, slider, dt_ms) : 0.0f;
+    bool next = fs_stereo_next(on, *depth > slider ? *depth : slider);
+    if (!next)
+        *depth = 0.0f;
+    return next;
 }
 
 float fs_stereo_dx(float level, float slider, fs_eye eye)

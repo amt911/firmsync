@@ -19,3 +19,14 @@ screen (Old 2DS, New 2DS XL), an unknown model or a failed read never enter 3D.
 **My calls.** Whole-pixel parallax only (a bitmap font blurs between pixels), so depth moves in steps of 1 px between the eyes. The approved text also said the
 background would sink a little: it is one flat colour, so sinking it cannot be seen, and nothing is done for it. 3D starts at 6 % of the slider and ends below
 3 %, so a slider resting on the edge does not flip the mode.
+
+## After the user's test on a console (2026-12-30, same day)
+
+"Es cantoso cuando se activa que baja la resolución de todo… me parece poco que sobresalga tan poco, creo que hay que hacer que el fondo se vaya un poco más al
+fondo y que sobresalga más… cuando seleccionas una la sensación es que se levanta (bien), pero se vuelve algo más pequeña". This replaces the depths above.
+
+- **The change of mode.** 400 columns per eye is what the hardware has. The jump is what can go: 3D draws the 800 px mode's own fonts at the same places, each 2x2
+  texels averaged into one pixel, so no letter changes shape or moves; and the depth follows the slider over 250 ms, both ways, before 3D goes off.
+- **Depth**, in px at full slider: background -10, rows -6, header, footer and log 0, cards 5, pills 9, selected row 10 (16 from the others, it was 6).
+- **A background to sink**: faint scattered dots, only in 3D. Not a grid: the eyes can match a regular pattern with itself, at a wrong depth.
+- **The selected row grows 4.5 % as it rises.** Coming nearer without growing reads as shrinking. The rows are 10 px narrower on each side, to leave room.
