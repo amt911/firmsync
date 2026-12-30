@@ -217,7 +217,7 @@ int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size
 int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, const unsigned char *flags, size_t n, char *title, size_t tcap,
                                     char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX], bool update);
 
-/* An app's line in "Update N apps?": "name: old -> new" ("name: new" with no old tag). Cut to `cap`. */
+/* An app's line in "Update N apps?": "name: old -> new" ("name: new" with no old tag, or the same one). Cut to `cap`. */
 void fs_ui_update_name(const char *name, const char *from, const char *to, char *out, size_t cap);
 
 /* Why "Install everything missing" or "Update all" stopped before the last app. */

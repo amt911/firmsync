@@ -951,6 +951,7 @@ typedef enum {
     INST_PARTIAL,  /* installed, but not all of it: its extra files or its record failed (said on screen and in the log) */
     INST_DECLINED, /* the user said No / B */
     INST_FAILED,   /* it failed for a reason that only concerns this app */
+    INST_BROKEN,   /* the reinstall the user said yes to failed: AM may have removed the old copy, and the message on screen says what to do */
     INST_STOP,     /* it failed for a reason every other app would hit too: see app->fail_kind */
 } inst_result;
 
@@ -972,10 +973,11 @@ static inst_result ui_ask_reinstall(session *s, int i)
         begin_busy(s, FS_TR(s->app->lang, "Reinstalling. Do not turn off the console.", "Reinstalando. No apagues la consola."), -1);
         inst_result r;
         if (fs_app_cia_reinstall(s->app, i)) {
-            r = s->app->message_is_error ? INST_PARTIAL : INST_DONE;
+            bool problem = s->app->message_is_error;
             fs_app_keep_sync(s->app, i);
+            r = problem || s->app->message_is_error ? INST_PARTIAL : INST_DONE;
         } else {
-            r = failed_result(s->app);
+            r = INST_BROKEN;
         }
         end_busy(s);
         ui_keep_questions(s, i);
@@ -995,9 +997,11 @@ static inst_result ui_install(session *s, int i)
     begin_busy(s, FS_TR(s->app->lang, "Installing from GitHub. Do not turn off the console.",
                         "Instalando desde GitHub. No apagues la consola."), 0);
     bool ok = fs_app_install_app(s->app, i, on_ui_progress, &p);
-    inst_result r = !ok ? failed_result(s->app) : s->app->message_is_error ? INST_PARTIAL : INST_DONE;
+    inst_result r = failed_result(s->app);
     if (ok) {
+        bool problem = s->app->message_is_error; /* read before the sync's own message */
         fs_app_keep_sync(s->app, i); /* the settings kept for this app go back (or are saved) right away */
+        r = problem || s->app->message_is_error ? INST_PARTIAL : INST_DONE;
     }
     end_busy(s);
     if (ok) {
@@ -1426,11 +1430,10 @@ static void ui_install_all(session *s)
         case INST_PARTIAL: /* not a success: the summary names it, the log has the reason */
             failed[nfailed++] = nm;
             fs_log(FS_TR(app->lang, "%s: %s installed with problems (see the lines above)", "%s: %s instalada con problemas (mira las líneas de arriba)"), what, nm);
-            if (failed_result(app) == INST_STOP) {
-                stopped_at = nm;
-                stop = app->fail_kind == FS_FAIL_SD ? FS_ALL_STOP_SD : app->fail_kind == FS_FAIL_MEMORY ? FS_ALL_STOP_MEMORY : app->fail_kind == FS_FAIL_RATE ? FS_ALL_STOP_RATE : FS_ALL_STOP_NETWORK;
-            }
             break;
+        case INST_BROKEN: /* the run ends here: its message must stay on screen */
+            fs_log(FS_TR(app->lang, "%s: ended at %s, whose reinstall failed; %u of %u done", "%s: terminada en %s, cuya reinstalación falló; %u de %u hechas"), what, nm, ok, (unsigned)n);
+            return;
         case INST_DECLINED:
             skipped++;
             fs_log(FS_TR(app->lang, "%s: %s skipped by the user", "%s: %s omitida por el usuario"), what, nm);
@@ -1453,7 +1456,7 @@ static void ui_install_all(session *s)
     }
     char msg[240];
     fs_ui_build_install_all_result(app->lang, ok, (unsigned)n, failed, nfailed, skipped, stopped_at, stop, msg, sizeof(msg), update);
-    if (n == 1 && nfailed == 1) {
+    if (n == 1 && nfailed == 1 && app->message_is_error) {
         return; /* the app's own message, already on screen and in the log, says more than "0 of 1" */
     }
     fs_app_notice(app, nfailed > 0 || stop != FS_ALL_STOP_NONE, msg); /* says it on screen and in the log */

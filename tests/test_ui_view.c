@@ -1193,6 +1193,8 @@ static void test_update_all_texts(void)
     CHECK_EQ_STR(name, "ftpd: v3.1 -> v3.2.1");
     fs_ui_update_name("ftpd", "", "v3.2.1", name, sizeof(name)); /* no tag recorded */
     CHECK_EQ_STR(name, "ftpd: v3.2.1");
+    fs_ui_update_name("ftpd", "v3.2.1", "v3.2.1", name, sizeof(name)); /* the .3dsx is current, the .cia is not */
+    CHECK_EQ_STR(name, "ftpd: v3.2.1");
     char small[10];
     fs_ui_update_name("ftpd", "v3.1", "v3.2.1", small, sizeof(small));
     CHECK_EQ_STR(small, "ftpd: v3.");

@@ -591,7 +591,8 @@ int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, cons
 
 void fs_ui_update_name(const char *name, const char *from, const char *to, char *out, size_t cap)
 {
-    snprintf(out, cap, "%s: %s%s%s", name, from, from[0] != '\0' ? " -> " : "", to);
+    bool both = from[0] != '\0' && strcmp(from, to) != 0;
+    snprintf(out, cap, "%s: %s%s%s", name, both ? from : "", both ? " -> " : "", to);
 }
 
 static const char *stop_text(fs_lang lang, fs_all_stop stop)
