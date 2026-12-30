@@ -86,3 +86,6 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 19. **Large zips: Vapecord** (user, 2026-12-29: "venga vale"). On `feat/large-zips`, with the larger receive buffer of item 18: a zip app may
    have 480 files, 8 MiB each, 32 MiB together. Design `docs/superpowers/specs/2026-12-29-large-zips-design.md`; console steps
    `docs/TESTING.md` § Apps — un zip grande.
+20. **Half-done zip installs** (user, 2026-12-30: "arreglalo venga"). On `fix/zip-half-done`: `docs/FINDINGS.md`, § Marking a half-done install.
+21. **3D menus** (user, 2026-12-30, "para otra version"): the selected row stands out with the 3D slider up. Not started. The 800 px top screen and 3D
+    exclude each other on the console: with the slider up the text goes back to 400 px.
