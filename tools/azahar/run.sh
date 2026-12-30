@@ -4,6 +4,7 @@
 #
 #   tools/azahar/run.sh --3dsx FILE --out DIR [--seed DIR] [--steps FILE] [--renderer software|opengl] [--timeout S]
 #
+#   --3d N       the 3D slider at N %, the two eyes side by side (left eye first)
 #   --seed DIR   copied over the emulated SD root first (sdmc:/): config.ini, fake-luma/ fixtures, files to be replaced ...
 #   --steps FILE steps for drive.py; without it the run only waits for the program to write "DONE" (see README)
 #   --renderer   opengl (default: 100 % speed, measured) or software (15 %); see README
@@ -18,7 +19,7 @@ fi
 THREEDSX=""; OUT=""; SEED=""; STEPS=""; RENDERER=opengl; TIMEOUT=900
 while [ $# -gt 0 ]; do
     case "$1" in
-    --3dsx) THREEDSX="$2"; shift 2;; --out) OUT="$2"; shift 2;; --seed) SEED="$2"; shift 2;;
+    --3dsx) THREEDSX="$2"; shift 2;; --out) OUT="$2"; shift 2;; --seed) SEED="$2"; shift 2;; --3d) STEREO="$2"; shift 2;;
     --steps) STEPS="$2"; shift 2;; --renderer) RENDERER="$2"; shift 2;; --timeout) TIMEOUT="$2"; shift 2;;
     *) echo "unknown argument $1" >&2; exit 1;;
     esac
@@ -37,12 +38,15 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 REAL_FLATPAK_DIR="${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}"
 H="$OUT/home"; APPDIR="$H/.var/app/org.azahar_emu.Azahar"; CFG="$APPDIR/config"; DATA="$APPDIR/data"; SDROOT="$DATA/azahar-emu/sdmc"
 mkdir -p "$CFG/azahar-emu" "$SDROOT/3ds" "$OUT/tmp"
+RENDER3D=""
+[ -n "${STEREO:-}" ] && RENDER3D="$(printf '[Layout]\nrender_3d\\default=false\nrender_3d=1\nfactor_3d\\default=false\nfactor_3d=%s' "$STEREO")"
 cat > "$CFG/azahar-emu/qt-config.ini" <<CONF
 [Renderer]
 graphics_api\default=false
 graphics_api=@Variant(\0\0\0\x81\0\0\0\0\0\0\0\\$API)
 use_vsync_new\default=false
 use_vsync_new=false
+$RENDER3D
 [UI]
 confirmClose\default=false
 confirmClose=false

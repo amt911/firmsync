@@ -87,7 +87,8 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    have 480 files, 8 MiB each, 32 MiB together. Design `docs/superpowers/specs/2026-12-29-large-zips-design.md`; console steps
    `docs/TESTING.md` § Apps — un zip grande.
 20. **Half-done zip installs** (user, 2026-12-30: "arreglalo venga"). On `fix/zip-half-done`: `docs/FINDINGS.md`, § Marking a half-done install.
+21. **3D menus** (user, 2026-12-30: "ponte con el 3d"). On `feat/menu-3d`: with the 3D slider up the selected row stands out, and the text goes back to
+    400 px (the console has one or the other). Design `docs/superpowers/specs/2026-12-30-menu-3d-design.md`; how the depth looks is the user's to
+    say: `docs/TESTING.md` § Menús en 3D.
 22. **What a cancel leaves behind** (user, 2026-12-30: "arregla los detalles menores"). On `fix/cancel-details`: a cancelled Luma3DS or GodMode9
     download can be started again at once, no dialog opens after a HOME press, and a reinstall that changed nothing leaves no mark.
-21. **3D menus** (user, 2026-12-30, "para otra version"): the selected row stands out with the 3D slider up. Not started. The 800 px top screen and 3D
-    exclude each other on the console: with the slider up the text goes back to 400 px.
