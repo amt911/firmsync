@@ -932,6 +932,9 @@ static void ui_keep_ask_app(session *s, int i)
 /* Asks for every app (or only app `only` when >= 0) that has a kept-settings question waiting. */
 static void ui_keep_questions(session *s, int only)
 {
+    if (s->go_home) {
+        return; /* HOME was pressed: leave first. The next check asks again */
+    }
     int apps[FS_APPS_MAX];
     int n = fs_app_keep_conflicts(s->app, apps, FS_APPS_MAX);
     for (int k = 0; k < n; k++) {
@@ -1275,7 +1278,7 @@ static void ui_search(session *s)
     if (db == NULL) {
         return; /* the reason is on screen */
     }
-    for (;;) {
+    while (!s->go_home) { /* HOME, pressed during any of its downloads, leaves the list too */
         fs_udb_search(db, query, &app->cfg, &res);
         if (res.n == 0) {
             char msg[160];
@@ -1474,7 +1477,7 @@ static void ui_self_launch(session *s)
     app->check_ctx = NULL;
     end_busy(s);
     discard_input();
-    if (fs_app_self_available(app)) {
+    if (fs_app_self_available(app) && !s->go_home) { /* (HOME was pressed: its chip still offers it later) */
         present(s);
         ui_self_update(s);
         discard_input();

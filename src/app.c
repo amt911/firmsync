@@ -565,6 +565,13 @@ static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_
     return FETCH_OK;
 }
 
+/* What the last check said, before any download. */
+static fs_comp_status checked_status(const fs_comp *c)
+{
+    bool newer = !c->latest.version_known || !c->have_sd || fs_version_compare(&c->latest.version, &c->sd) > 0;
+    return newer ? FS_CS_UPDATE : FS_CS_UP_TO_DATE;
+}
+
 static fetch_result check_one(fs_app *app, fs_comp *c)
 {
     c->checked = false;
@@ -577,8 +584,7 @@ static fetch_result check_one(fs_app *app, fs_comp *c)
         return r;
     }
     c->checked = true;
-    bool newer = !c->latest.version_known || !c->have_sd || fs_version_compare(&c->latest.version, &c->sd) > 0;
-    c->status = newer ? FS_CS_UPDATE : FS_CS_UP_TO_DATE;
+    c->status = checked_status(c);
     c->error[0] = '\0';
     fs_log(FS_TR(app->lang, "%s: latest %s%s, on the SD %s", "%s: última %s%s, en la SD %s"), c->name, c->latest.tag,
            c->latest.version_known ? "" : FS_TR(app->lang, " (unknown)", " (desconocida)"),
@@ -1237,6 +1243,12 @@ bool fs_app_download(fs_app *app, int i, fs_net_progress progress, void *ctx)
     } else
 #endif
     if (!fs_net_get(c->latest.asset_url, NULL, false, FS_ASSET_MAX_SIZE, progress, ctx, &resp, app->lang, err, sizeof(err))) {
+        if (resp.cancelled) { /* the user's choice, not an error: the button offers the same download again */
+            c->status = checked_status(c);
+            c->error[0] = '\0';
+            say(app, false, "%s: %s", c->name, err);
+            return false;
+        }
         return fail(app, c, err);
     }
     if (resp.status != 200) {
@@ -2161,8 +2173,13 @@ static part_result install_cia(fs_app *app, int i, bool reinstall, bool whole_fi
         rt->cia_needs_reinstall = false;
         rt->part_cia.status = FS_APP_NOT_INSTALLED;
         char msg[FS_MSG_MAX];
-        snprintf(msg, sizeof(msg), FS_TR(app->lang, "the old copy was removed and the install failed (%s). Press X again to retry from the kept file.",
-                                         "se quitó la copia anterior y la instalación falló (%s). Pulsa X otra vez para reintentar desde el archivo guardado."), err);
+        if (e->format == FS_APP_FMT_ZIP) { /* its CIA is not kept (install_zip) */
+            snprintf(msg, sizeof(msg), FS_TR(app->lang, "the old copy was removed and the install failed (%s). Press X again to download and install it.",
+                                             "se quitó la copia anterior y la instalación falló (%s). Pulsa X otra vez para descargarla e instalarla."), err);
+        } else {
+            snprintf(msg, sizeof(msg), FS_TR(app->lang, "the old copy was removed and the install failed (%s). Press X again to retry from the kept file.",
+                                             "se quitó la copia anterior y la instalación falló (%s). Pulsa X otra vez para reintentar desde el archivo guardado."), err);
+        }
         fs_log("%s: %s", e->name, msg);
         app_fail(app, e, msg);
         return PART_FAILED;
@@ -3102,7 +3119,10 @@ bool fs_app_cia_reinstall(fs_app *app, int i)
             return false;
         }
         part_result zr = install_cia(app, i, true, false, &recorded, note, sizeof(note));
-        if (zr == PART_FAILED) { /* the mark stays: the old copy may be gone already */
+        if (zr == PART_FAILED) {
+            if (!app->apps[i].cia_kept) { /* the old copy was not removed: nothing changed. Otherwise the mark stays */
+                zip_unmark(app, i, marked);
+            }
             fs_app_cia_discard(app, i);
             return false;
         }

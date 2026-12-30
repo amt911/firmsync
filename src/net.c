@@ -410,6 +410,7 @@ static bool net_perform_once(const char *url, const char *accept, bool with_toke
         } else if (cc == CURLE_OPERATION_TIMEDOUT) {
             snprintf(err, errlen, FS_TR(lang, "The server took too long to answer (curl %d). Try again, nearer to the router.", "El servidor tardó demasiado en responder (curl %d). Prueba otra vez, más cerca del router."), (int)cc);
         } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
+            resp->cancelled = true;
             snprintf(err, errlen, "%s", FS_TR(lang, "Cancelled.", "Cancelado."));
         } else if (cc == CURLE_PEER_FAILED_VERIFICATION || cc == CURLE_SSL_CACERT_BADFILE) {
             snprintf(err, errlen,

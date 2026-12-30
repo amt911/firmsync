@@ -13,6 +13,7 @@ typedef struct {
     uint8_t *body; /* malloc'd, NUL-terminated (len excludes it); free with fs_net_free */
     size_t len;
     char *headers; /* raw header block of the last response, malloc'd */
+    bool cancelled; /* the request failed because its progress callback said so: not an error to report as one */
 } fs_net_response;
 
 /* The request runs on the worker (src/work.c); this is called on the main thread about once per frame, from the first moment
