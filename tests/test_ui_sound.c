@@ -37,6 +37,7 @@ static void test_dialogs(void)
     CHECK_EQ_INT(fs_cue_confirm(FS_UI_CONFIRM_YES), FS_CUE_ACCEPT);
     CHECK_EQ_INT(fs_cue_confirm(FS_UI_CONFIRM_NO), FS_CUE_BACK);
     CHECK_EQ_INT(fs_cue_confirm(FS_UI_CONFIRM_NONE), FS_CUE_NONE);
+    CHECK_EQ_INT(fs_cue_confirm(FS_UI_CONFIRM_NOTES), FS_CUE_ACCEPT);
     CHECK_EQ_INT(fs_cue_choice(FS_UI_CHOICE_FIRST), FS_CUE_ACCEPT);
     CHECK_EQ_INT(fs_cue_choice(FS_UI_CHOICE_SECOND), FS_CUE_ACCEPT);
     CHECK_EQ_INT(fs_cue_choice(FS_UI_CHOICE_LATER), FS_CUE_BACK);

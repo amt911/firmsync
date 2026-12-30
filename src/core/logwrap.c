@@ -83,6 +83,28 @@ static int wrap_one(const fs_wrap_cfg *cfg, const char *s, int line, fs_wrap_row
     }
 }
 
+static int wrap_from_start(const char *const *lines, int n, const fs_wrap_cfg *cfg, fs_wrap_row *rows)
+{
+    fs_wrap_row tmp[FS_WRAP_LINE_ROWS];
+    int used = 0;
+    for (int i = 0; i < n; i++) {
+        int c = wrap_one(cfg, lines[i], i, tmp);
+        if (used + c > FS_WRAP_MAX_ROWS) {
+            /* one row for the marker, dropping the last kept line whole when there is none left */
+            if (used == FS_WRAP_MAX_ROWS) {
+                int line = rows[used - 1].line;
+                while (used > 0 && rows[used - 1].line == line)
+                    used--;
+            }
+            rows[used++] = (fs_wrap_row){FS_WRAP_CUT_NEWER, -1, 0, 0, false};
+            return used;
+        }
+        memcpy(rows + used, tmp, (size_t)c * sizeof(*tmp));
+        used += c;
+    }
+    return used;
+}
+
 int fs_wrap_lines(const char *const *lines, int n, const fs_wrap_cfg *cfg, fs_wrap_row *rows)
 {
     fs_wrap_row tmp[FS_WRAP_LINE_ROWS];
@@ -90,6 +112,8 @@ int fs_wrap_lines(const char *const *lines, int n, const fs_wrap_cfg *cfg, fs_wr
 
     if (lines == NULL || cfg == NULL || cfg->measure == NULL || rows == NULL || n <= 0)
         return 0;
+    if (cfg->keep_first)
+        return wrap_from_start(lines, n, cfg, rows);
     /* Newest lines first, each wrapped (measured) once, its rows stacked from the end of `rows`; the first line
      * that does not fit stops it. */
     for (from = n; from > 0 && n - from < FS_WRAP_MAX_ROWS; from--) {

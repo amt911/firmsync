@@ -28,6 +28,9 @@ typedef enum {
     FS_STR_LOG_BAR_BACK,
     FS_STR_LOG_RANGE,   /* printf: "%d %d %d" = first, last, total log lines */
     FS_STR_LOG_CUT_OLDER, /* row shown when older log lines do not fit the display list */
+    FS_STR_LOG_CUT_NEWER, /* row shown when the end of a text does not fit (the notes page) */
+    FS_STR_NOTES_BTN,     /* two rows, "|" between them */
+    FS_STR_NOTES_NONE,
     FS_STR_LOG_CUT_REST,  /* row shown when the rest of a very long log line does not fit */
     FS_STR_LOG_NO_MEMORY, /* the log page's one row when its buffers cannot be allocated */
     FS_STR_CHARGING,    /* printf: "%d" = percent */

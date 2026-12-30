@@ -94,7 +94,7 @@ fs_ui_action fs_ui_pick_action(const bool enabled[FS_UI_ACT_COUNT], bool busy, u
  * began AND ended inside the Yes button (acts on release). B and "No" always work. */
 #define FS_UI_CONFIRM_ARM_FRAMES 30
 
-typedef enum { FS_UI_CONFIRM_NONE = 0, FS_UI_CONFIRM_YES, FS_UI_CONFIRM_NO } fs_ui_confirm_result;
+typedef enum { FS_UI_CONFIRM_NONE = 0, FS_UI_CONFIRM_YES, FS_UI_CONFIRM_NO, FS_UI_CONFIRM_NOTES } fs_ui_confirm_result;
 
 typedef struct {
     int frames;       /* steps since open / resume */
@@ -124,5 +124,10 @@ typedef enum { FS_UI_CHOICE_NONE = 0, FS_UI_CHOICE_FIRST, FS_UI_CHOICE_SECOND, F
 fs_ui_rect fs_ui_choice_button_rect(int which);
 fs_ui_choice_result fs_ui_choice_step(fs_ui_confirm_state *s, uint32_t keys_down, uint32_t keys_held,
                                       bool touching, int tx, int ty);
+
+/* The confirm dialog with a third button in the middle, "What's new" (X, FS_UI_CONFIRM_NOTES): fs_ui_choice_step's guard and buttons,
+ * A or the first = Yes, B or the third = No. The notes are not an answer: the caller shows them, calls fs_ui_confirm_resume and goes on. */
+fs_ui_confirm_result fs_ui_confirm_step_notes(fs_ui_confirm_state *s, uint32_t keys_down, uint32_t keys_held,
+                                              bool touching, int tx, int ty);
 
 #endif

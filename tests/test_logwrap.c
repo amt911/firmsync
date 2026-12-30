@@ -20,7 +20,7 @@ static fs_wrap_row R[FS_WRAP_MAX_ROWS];
 
 static int wrap(const char *const *lines, int n, float maxw, float indent)
 {
-    fs_wrap_cfg c = {maxw, indent, px6, NULL};
+    fs_wrap_cfg c = {maxw, indent, px6, NULL, false};
     return fs_wrap_lines(lines, n, &c, R);
 }
 
@@ -64,7 +64,7 @@ static float pxnan(void *ctx, const char *s, size_t len)
 static void test_measured_once(void)
 {
     /* a one-character line costs exactly one measure (binary search over 1 character): 4 lines, 4 measures */
-    fs_wrap_cfg c = {60, 12, px6_count, NULL};
+    fs_wrap_cfg c = {60, 12, px6_count, NULL, false};
     const char *x[] = {"a", "b", "c", "d"};
     calls = 0;
     CHECK_EQ_INT(fs_wrap_lines(x, 4, &c, R), 4);
@@ -86,10 +86,10 @@ static void test_measured_once(void)
 static void test_odd_measures(void)
 {
     const char *l[] = {"aaaa bbbb cccc dddd eeee ffff gggg hhhh"}; /* 39 characters */
-    fs_wrap_cfg z = {60, 12, px0, NULL};
+    fs_wrap_cfg z = {60, 12, px0, NULL, false};
     CHECK_EQ_INT(fs_wrap_lines(l, 1, &z, R), 1);
     row_is(l[0], 0, "aaaa bbbb cccc dddd eeee ffff gggg hhhh", 0);
-    fs_wrap_cfg n = {60, 12, pxnan, NULL};
+    fs_wrap_cfg n = {60, 12, pxnan, NULL, false};
     CHECK_EQ_INT(fs_wrap_lines(l, 1, &n, R), FS_WRAP_LINE_ROWS);
     row_is(l[0], 0, "a", 0);
     row_is(l[0], 1, "a", 1);
@@ -176,10 +176,10 @@ static void test_empty_and_args(void)
     CHECK_EQ_INT(R[0].len, 0);
     CHECK_EQ_INT(R[1].line, 1);
     CHECK_EQ_INT(wrap(l, 0, 60, 12), 0);
-    CHECK_EQ_INT(fs_wrap_lines(NULL, 1, &(fs_wrap_cfg){60, 12, px6, NULL}, R), 0);
+    CHECK_EQ_INT(fs_wrap_lines(NULL, 1, &(fs_wrap_cfg){60, 12, px6, NULL, false}, R), 0);
     CHECK_EQ_INT(fs_wrap_lines(l, 1, NULL, R), 0);
     CHECK_EQ_INT(fs_wrap_lines(l, 1, &(fs_wrap_cfg){60, 12, NULL, NULL}, R), 0);
-    CHECK_EQ_INT(fs_wrap_lines(l, 1, &(fs_wrap_cfg){60, 12, px6, NULL}, NULL), 0);
+    CHECK_EQ_INT(fs_wrap_lines(l, 1, &(fs_wrap_cfg){60, 12, px6, NULL, false}, NULL), 0);
     const char *sp[] = {"          "}; /* only spaces: one empty row, no loop */
     CHECK_EQ_INT(wrap(sp, 1, 60, 12), 1);
     CHECK_EQ_INT(R[0].len, 0);
@@ -268,6 +268,36 @@ static void test_window(void)
     CHECK(!fs_wrap_window_lines(R, 2, 0, 1, &lo, &hi));
 }
 
+/* The notes page keeps the beginning: what does not fit is dropped from the end, and said. */
+static void test_keep_first(void)
+{
+    const char *many[300];
+    for (int i = 0; i < 300; i++)
+        many[i] = "x";
+    fs_wrap_cfg c = {60, 12, px6, NULL, true};
+    CHECK_EQ_INT(fs_wrap_lines(many, 300, &c, R), FS_WRAP_MAX_ROWS);
+    CHECK_EQ_INT(R[0].line, 0);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 2].line, FS_WRAP_MAX_ROWS - 2);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 1].kind, FS_WRAP_CUT_NEWER);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 1].line, -1);
+    /* exactly full: all of it, no marker */
+    CHECK_EQ_INT(fs_wrap_lines(many, FS_WRAP_MAX_ROWS, &c, R), FS_WRAP_MAX_ROWS);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 1].kind, FS_WRAP_TEXT);
+    /* a last line of two rows with one row left: dropped whole */
+    many[FS_WRAP_MAX_ROWS - 1] = "aaaaaaaa bbbbbbbb";
+    CHECK_EQ_INT(fs_wrap_lines(many, FS_WRAP_MAX_ROWS, &c, R), FS_WRAP_MAX_ROWS);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 2].line, FS_WRAP_MAX_ROWS - 2);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 1].kind, FS_WRAP_CUT_NEWER);
+    /* the line before the one that does not fit takes the last two rows: it goes too, to leave room for the marker */
+    many[FS_WRAP_MAX_ROWS - 2] = "aaaaaaaa bbbbbbbb";
+    CHECK_EQ_INT(fs_wrap_lines(many, FS_WRAP_MAX_ROWS, &c, R), FS_WRAP_MAX_ROWS - 1);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 3].line, FS_WRAP_MAX_ROWS - 3);
+    CHECK_EQ_INT(R[FS_WRAP_MAX_ROWS - 2].kind, FS_WRAP_CUT_NEWER);
+    const char *two[2] = {"a", "b"};
+    CHECK_EQ_INT(fs_wrap_lines(two, 2, &c, R), 2);
+    CHECK_EQ_INT(R[1].line, 1);
+}
+
 int main(void)
 {
     test_short_and_exact();
@@ -281,5 +311,6 @@ int main(void)
     test_measured_once();
     test_odd_measures();
     test_space_at_edge();
+    test_keep_first();
     return CHECK_DONE();
 }

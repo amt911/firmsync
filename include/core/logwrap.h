@@ -9,19 +9,21 @@
  * - one log line takes at most FS_WRAP_LINE_ROWS rows: FS_WRAP_LINE_ROWS - 1 of text, then a
  *   FS_WRAP_CUT_REST row when text is left over;
  * - the whole list takes at most FS_WRAP_MAX_ROWS rows; when the newest lines fill it, the older
- *   lines that do not fit are dropped whole and the first row is a FS_WRAP_CUT_OLDER row. */
+ *   lines that do not fit are dropped whole and the first row is a FS_WRAP_CUT_OLDER row (with keep_first: the last
+ *   lines, and the last row is a FS_WRAP_CUT_NEWER row). */
 #define FS_WRAP_LINE_ROWS 16
 #define FS_WRAP_MAX_ROWS 256
 
 typedef enum {
     FS_WRAP_TEXT = 0,      /* text: line[off, off + len) */
     FS_WRAP_CUT_OLDER = 1, /* marker: older lines are not shown */
-    FS_WRAP_CUT_REST = 2   /* marker: the rest of `line` is not shown */
+    FS_WRAP_CUT_REST = 2,  /* marker: the rest of `line` is not shown */
+    FS_WRAP_CUT_NEWER = 3  /* marker: the lines after this one are not shown (keep_first) */
 } fs_wrap_kind;
 
 typedef struct {
     int kind;  /* fs_wrap_kind */
-    int line;  /* index in the lines passed in; -1 for FS_WRAP_CUT_OLDER */
+    int line;  /* index in the lines passed in; -1 for FS_WRAP_CUT_OLDER and FS_WRAP_CUT_NEWER */
     int off;   /* TEXT: first byte of the row in its line */
     int len;   /* TEXT: bytes of the row (no trailing spaces) */
     bool cont; /* TEXT: a continuation row (the UI indents it); CUT_REST rows are also indented */
@@ -35,6 +37,7 @@ typedef struct {
     float indent; /* continuation rows are indent narrower */
     fs_wrap_measure_fn measure;
     void *ctx;
+    bool keep_first; /* a text read from its beginning: when it does not fit, the last lines go, not the older ones */
 } fs_wrap_cfg;
 
 /* Wraps `lines[0..n)` (NUL-terminated, no control characters: the caller sanitizes them) into
