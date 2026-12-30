@@ -134,9 +134,13 @@ static void test_the_file_ending_and_line_endings(void)
     const char *in3 = "[A]\nrepo = a/b\nformat = zip\nonly_cia = true\n";
     CHECK(load(in3));
     CHECK(apply(in3, "A", m, 2));
-    CHECK(strstr(out, "\n[a-2]\nrepo = a/b\nformat = zip\nzip_asset = a-2.zip\nonly_cia = true\n") != NULL);
+    CHECK(strstr(out, "\n[a-2]\nrepo = a/b\nformat = zip\nonly_cia = true\nzip_asset = a-2.zip\n") != NULL);
     CHECK(load(out));
     CHECK(cfg.napps == 2 && cfg.apps[0].only_cia && cfg.apps[1].only_cia);
+    const char *in4 = "[A]\r\nrepo = a/b\r\nformat = zip\r\nonly_cia = true\r\n";
+    CHECK(load(in4));
+    CHECK(apply(in4, "A", m, 2));
+    CHECK(strstr(out, "\r\n[a-2]\r\nrepo = a/b\r\nformat = zip\r\nonly_cia = true\r\nzip_asset = a-2.zip\r\n") != NULL);
 }
 
 static void test_a_universal_db_repo_is_copied_as_written(void)
