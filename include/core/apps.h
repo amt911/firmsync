@@ -133,10 +133,14 @@ fs_app_status fs_app_combine_status(fs_part_status dsx, fs_part_status cia);
  * installed only when nothing of the app is installed yet. */
 bool fs_app_part_offered(fs_part_status part, fs_part_status other);
 
-/* "Install everything missing": which apps of apps.ini the action installs. `eligible[i]` = the app was checked and
- * got an answer (not disabled, blocked or failed); `status[i]` its combined status. The apps whose status is Not
- * installed, in file order (their indices into out, at most `outmax`); returns how many there are, even past outmax. */
-size_t fs_apps_missing(const fs_app_status *status, const bool *eligible, size_t n, size_t *out, size_t outmax);
+/* "Install everything missing" (`want` = Not installed) and "Update all" (Update): which apps of apps.ini the action takes.
+ * `eligible[i]` = the app was checked and got an answer (not disabled, blocked or failed); `status[i]` its combined status.
+ * The apps whose status is `want`, in file order (their indices into out, at most `outmax`); returns how many there are, even
+ * past outmax. */
+size_t fs_apps_with_status(const fs_app_status *status, const bool *eligible, size_t n, fs_app_status want, size_t *out, size_t outmax);
+
+/* Can "Update all" take an app of these two parts? Not when a part it would write has an unknown version. */
+bool fs_app_update_all_ok(fs_part_status dsx, fs_part_status cia);
 
 const char *fs_app_status_message(fs_app_status s, fs_lang lang);
 

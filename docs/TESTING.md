@@ -437,7 +437,7 @@ Copy `apps.ini` before starting. The picker **saves `apps.ini` even if `dry_run 
 
 1. `apps.ini`: `[ftpd]` / `repo = mtheall/ftpd` / `format = cia` (the release ships `ftpd.cia` and `ftpd-classic.cia`, with the same title ID `000400000BEEF500`).
 2. **A**: the row says `Choose a file first: the release has several (press X on the app).` and there are no updates to install; **L** does not install it (the log
-   says `Install everything missing: ftpd skipped: …`).
+   says `Install everything missing: ftpd skipped: …`, or `Update all: …` when another app has an update).
 3. **X**: the bottom list shows the files with their size. Tap (or **A**) `ftpd.cia`, **START**: `apps.ini` now has `cia_asset = ftpd.cia` and the app is checked again.
    - PASS: the row no longer asks you to choose; **B** in the list cancels without changing `apps.ini`.
 4. Repeat marking both: the second becomes its own section `[ftpd-classic]` with its `cia_asset`. Install `[ftpd]`; when installing `[ftpd-classic]` FirmSync **refuses**
@@ -469,7 +469,22 @@ saved **even if `dry_run = true`**; installation does respect `dry_run`. Make a 
      stops the batch (`...; stopped at X: ...`).
    - With a CIA app in the list: the question marks it `(CIA, asks again)` and, when its turn comes, its own confirmation appears
      (title, version, check); **B** skips it and the batch goes on (`1 skipped`).
+   - With an update pending in any installed app, L is `Update all` instead: see the next section.
 6. **Language.** R changes all these texts to Spanish (`Buscar en Universal-DB`, `¿Quitar … de la lista?`, `¿Instalar 2 apps que faltan?`).
+
+### Apps — update all
+
+You need two installed apps with an update. Without waiting for a release: on the computer, put an **older release's** `.3dsx` in the app's place and, in
+that app's record in `sdmc:/3ds/firmsync/state.json`, set `tag` to that release and `sha256` to the file's (`sha256sum`). Changing only `tag` is not
+enough: FirmSync compares the file itself with the release.
+
+1. **A**, then the Apps page. PASS: those apps say `Update available` and L reads `Update all` / `installed apps`.
+2. **L**. PASS: one question, `Update 2 apps?`, with their names and versions (`ftpd: v3.1 -> v3.2.1`); apps on the list that are not installed are **not** in it, nor those with `Version unknown`.
+3. **Yes (A)**. PASS: they update one after another and end `Up to date`; the message says `2 of 2 updated.` and the log has one
+   `Update all: <app> updated` line per app. An app with a CIA asks its own question when its turn comes; **B** there skips only that app,
+   and also at a "Reinstall?" question: the summary then says `1 skipped`, not `updated`.
+4. With no updates left, L reads `Install all` / `missing apps` again (dimmed if nothing is missing).
+5. **R**: `Actualizar todo` / `lo instalado`, `¿Actualizar 2 apps?`.
 
 ### Self-update (4g)
 

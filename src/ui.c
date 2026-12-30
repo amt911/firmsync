@@ -1126,9 +1126,9 @@ static void draw_bottom_main(fs_ui *ui, const fs_ui_model *m)
         } else if (m->page == 1 && i == FS_UI_ACT_SYNC_CTRNAND) { /* Y searches Universal-DB (when the switch is on) */
             l1 = fs_ui_text(m->lang, FS_STR_BTN_SEARCH_1);
             l2 = fs_ui_text(m->lang, FS_STR_BTN_SEARCH_2);
-        } else if (m->page == 1 && i == FS_UI_ACT_UPDATE_GM9) { /* L installs every app that is missing */
-            l1 = fs_ui_text(m->lang, FS_STR_BTN_ALL_1);
-            l2 = fs_ui_text(m->lang, FS_STR_BTN_ALL_2);
+        } else if (m->page == 1 && i == FS_UI_ACT_UPDATE_GM9) { /* L updates every app with an update; with none, installs every app that is missing */
+            l1 = fs_ui_text(m->lang, m->nupdates > 0 ? FS_STR_BTN_UPD_ALL_1 : FS_STR_BTN_ALL_1);
+            l2 = fs_ui_text(m->lang, m->nupdates > 0 ? FS_STR_BTN_UPD_ALL_2 : FS_STR_BTN_ALL_2);
         }
         text(ui, l1, (float)r.x + 44, (float)r.y + 28 + dy, 12, on ? C_TEXT : C_MUTED, ALIGN_LEFT, true, 97);
         text(ui, l2, (float)r.x + 44, (float)r.y + 45 + dy, 10, on ? C_TEXT : C_MUTED, ALIGN_LEFT, false, 97);
