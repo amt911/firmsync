@@ -44,6 +44,17 @@ static void test_dx(void)
     CHECK(fs_stereo_dx(6, -1.0f, FS_EYE_LEFT) == 0.0f);
 }
 
+static void test_follow(void)
+{
+    CHECK(fs_stereo_follow(0.0f, 1.0f, 125) == 0.5f); /* the whole way takes 250 ms */
+    CHECK(fs_stereo_follow(0.5f, 1.0f, 125) == 1.0f);
+    CHECK(fs_stereo_follow(0.9f, 1.0f, 125) == 1.0f); /* never past the slider */
+    CHECK(fs_stereo_follow(1.0f, 0.0f, 125) == 0.5f);
+    CHECK(fs_stereo_follow(0.2f, 0.0f, 5000) == 0.0f);
+    CHECK(fs_stereo_follow(0.25f, 0.25f, 16) == 0.25f);
+    CHECK(fs_stereo_follow(0.25f, 1.0f, 0) == 0.25f);
+}
+
 static void test_row_lift(void)
 {
     CHECK(fs_stereo_row_lift(76, 76, 38) == 1.0f);
@@ -59,6 +70,7 @@ int main(void)
     test_ok();
     test_next();
     test_dx();
+    test_follow();
     test_row_lift();
     return CHECK_DONE();
 }
