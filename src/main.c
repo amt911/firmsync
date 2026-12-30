@@ -393,6 +393,7 @@ static void build_model(session *s)
     v->browser_on = app->cfg.universal_db_browser;
     v->sound_on = app->cfg.sound;
     v->nmissing = (int)fs_app_missing(app, NULL, 0);
+    v->nupdates = (int)fs_app_updates(app, NULL, 0);
     v->can_check = app->cfg_ok && app->net_ready;
     v->busy = s->busy;
     v->message = s->busy_msg != NULL ? s->busy_msg : app->message;
@@ -1331,7 +1332,7 @@ static void ui_remove_selected(session *s)
     }
 }
 
-/* L on the Apps page: one question listing the missing apps, then one install after another. An app that installs a CIA
+/* L on the Apps page: one question listing the apps with an update (with none, the missing ones), then one install after another. An app that installs a CIA
  * (a ticket goes to NAND) asks its own question first; B skips it. Something every app would hit too (network, rate limit,
  * SD, memory, battery, HOME) stops the run; a failure that only concerns one app goes on to the next. Every app leaves a line in the log. */
 static void ui_install_all(session *s)
@@ -1339,13 +1340,19 @@ static void ui_install_all(session *s)
     static unsigned char flags[FS_APPS_MAX];
     fs_app *app = s->app;
     size_t idx[FS_APPS_MAX];
+    /* The list is taken once: an app that fails keeps its status and is not tried again in this run. */
+    size_t n = fs_app_updates(app, idx, FS_APPS_MAX);
+    const bool update = n > 0;
+    if (!update) {
+        n = fs_app_missing(app, idx, FS_APPS_MAX);
+    }
+    const char *what = update ? FS_TR(app->lang, "Update all", "Actualizar todo") : FS_TR(app->lang, "Install everything missing", "Instalar lo que falta");
     for (size_t k = 0; k < app->cfg.napps; k++) {
         if (app->cfg.apps[k].enabled && fs_app_needs_pick(app, (int)k) && fs_pick_decide(FS_GH_MANY_ASSETS, false) == FS_PICK_SKIP) {
-            fs_log(FS_TR(app->lang, "Install everything missing: %s skipped: %s", "Instalar lo que falta: %s omitida: %s"), app->cfg.apps[k].name,
+            fs_log(FS_TR(app->lang, "%s: %s skipped: %s", "%s: %s omitida: %s"), what, app->cfg.apps[k].name,
                    fs_pick_needed_message(app->lang));
         }
     }
-    size_t n = fs_app_missing(app, idx, FS_APPS_MAX);
     if (n == 0) {
         return;
     }
@@ -1365,7 +1372,7 @@ static void ui_install_all(session *s)
     }
     char title[64], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
     const char *shown[FS_UI_CONFIRM_MAX_LINES];
-    int nl = fs_ui_build_install_all_confirm(app->lang, names, flags, n, title, sizeof(title), lines);
+    int nl = fs_ui_build_install_all_confirm(app->lang, names, flags, n, title, sizeof(title), lines, update);
     for (int k = 0; k < nl; k++) {
         shown[k] = lines[k];
     }
@@ -1387,14 +1394,14 @@ static void ui_install_all(session *s)
             break;
         }
         if (!fs_app_install_offered(app, i)) {
-            fs_log(FS_TR(app->lang, "Install everything missing: %s skipped (nothing to install)", "Instalar lo que falta: %s omitida (nada que instalar)"), nm);
+            fs_log(FS_TR(app->lang, "%s: %s skipped (nothing to install)", "%s: %s omitida (nada que instalar)"), what, nm);
             skipped++;
             continue;
         }
         if ((flags[k] & FS_UI_ALL_CIA) && s->battery >= 0 && s->battery < app->cfg.min_battery_percent && !s->charging) {
             stop = FS_ALL_STOP_BATTERY;
             stopped_at = nm;
-            fs_log(FS_TR(app->lang, "Install everything missing: stopped at %s: battery %d %% is below the minimum %d %%", "Instalar lo que falta: parada en %s: batería %d %% por debajo del mínimo %d %%"),
+            fs_log(FS_TR(app->lang, "%s: stopped at %s: battery %d %% is below the minimum %d %%", "%s: parada en %s: batería %d %% por debajo del mínimo %d %%"), what,
                    nm, s->battery, app->cfg.min_battery_percent);
             break;
         }
@@ -1403,21 +1410,21 @@ static void ui_install_all(session *s)
         switch (r) {
         case INST_DONE:
             ok++;
-            fs_log(FS_TR(app->lang, "Install everything missing: %s installed", "Instalar lo que falta: %s instalada"), nm);
+            fs_log(update ? FS_TR(app->lang, "%s: %s updated", "%s: %s actualizada") : FS_TR(app->lang, "%s: %s installed", "%s: %s instalada"), what, nm);
             break;
         case INST_DECLINED:
             skipped++;
-            fs_log(FS_TR(app->lang, "Install everything missing: %s skipped by the user", "Instalar lo que falta: %s omitida por el usuario"), nm);
+            fs_log(FS_TR(app->lang, "%s: %s skipped by the user", "%s: %s omitida por el usuario"), what, nm);
             break;
         case INST_FAILED:
             failed[nfailed++] = nm;
-            fs_log(FS_TR(app->lang, "Install everything missing: %s failed: %s", "Instalar lo que falta: %s falló: %s"), nm, app->message);
+            fs_log(FS_TR(app->lang, "%s: %s failed: %s", "%s: %s falló: %s"), what, nm, app->message);
             break;
         case INST_STOP:
             stopped_at = nm;
             stop = s->cancelled ? FS_ALL_STOP_CANCELLED : app->fail_kind == FS_FAIL_RATE ? FS_ALL_STOP_RATE : app->fail_kind == FS_FAIL_SD ? FS_ALL_STOP_SD
                  : app->fail_kind == FS_FAIL_MEMORY ? FS_ALL_STOP_MEMORY : FS_ALL_STOP_NETWORK;
-            fs_log(FS_TR(app->lang, "Install everything missing: stopped at %s: %s", "Instalar lo que falta: parada en %s: %s"), nm, app->message);
+            fs_log(FS_TR(app->lang, "%s: stopped at %s: %s", "%s: parada en %s: %s"), what, nm, app->message);
             break;
         }
         if (!aptMainLoop()) {
@@ -1426,7 +1433,7 @@ static void ui_install_all(session *s)
         }
     }
     char msg[240];
-    fs_ui_build_install_all_result(app->lang, ok, (unsigned)n, failed, nfailed, skipped, stopped_at, stop, msg, sizeof(msg));
+    fs_ui_build_install_all_result(app->lang, ok, (unsigned)n, failed, nfailed, skipped, stopped_at, stop, msg, sizeof(msg), update);
     fs_app_notice(app, nfailed > 0 || stop != FS_ALL_STOP_NONE, msg); /* says it on screen and in the log */
 }
 

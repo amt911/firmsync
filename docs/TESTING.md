@@ -469,7 +469,20 @@ saved **even if `dry_run = true`**; installation does respect `dry_run`. Make a 
      stops the batch (`...; stopped at X: ...`).
    - With a CIA app in the list: the question marks it `(CIA, asks again)` and, when its turn comes, its own confirmation appears
      (title, version, check); **B** skips it and the batch goes on (`1 skipped`).
+   - With an update pending in any installed app, L is `Update all` instead: see the next section.
 6. **Language.** R changes all these texts to Spanish (`Buscar en Universal-DB`, `¿Quitar … de la lista?`, `¿Instalar 2 apps que faltan?`).
+
+### Apps — update all
+
+You need two installed apps with an update. To get one without waiting for a release, close FirmSync, open `sdmc:/3ds/firmsync/state.json` on the
+computer and, in that app's record, change `tag` to an older version (for example `v0.0.1`); leave the rest as it is.
+
+1. **A**, then the Apps page. PASS: those apps say `Update available` and L reads `Update all` / `installed apps`.
+2. **L**. PASS: one question, `Update 2 apps?`, with their names; apps on the list that are not installed are **not** in it, nor those with `Version unknown`.
+3. **Yes (A)**. PASS: they update one after another and end `Up to date`; the message says `2 of 2 updated.` and the log has one
+   `Update all: <app> updated` line per app. An app with a CIA asks its own question when its turn comes; **B** there skips only that app.
+4. With no updates left, L reads `Install all` / `missing apps` again (dimmed if nothing is missing).
+5. **R**: `Actualizar todo` / `lo instalado`, `¿Actualizar 2 apps?`.
 
 ### Self-update (4g)
 

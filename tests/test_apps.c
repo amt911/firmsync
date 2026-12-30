@@ -548,26 +548,39 @@ static void test_installed_title(void)
     CHECK(fs_apps_installed_title(&cfg, &st, 0, 0) == 0);
 }
 
-static void test_missing(void)
+static void test_with_status(void)
 {
     const fs_app_status st[6] = {FS_APP_NOT_INSTALLED, FS_APP_UP_TO_DATE, FS_APP_NOT_INSTALLED, FS_APP_UPDATE, FS_APP_NOT_INSTALLED,
                                  FS_APP_NOT_INSTALLED};
     const bool ok[6] = {true, true, true, true, false /* failed check */, true};
     size_t out[6];
     /* file order, only Not installed ones that were checked */
-    CHECK_EQ_INT(fs_apps_missing(st, ok, 6, out, 6), 3);
+    CHECK_EQ_INT(fs_apps_with_status(st, ok, 6, FS_APP_NOT_INSTALLED, out, 6), 3);
     CHECK_EQ_INT(out[0], 0);
     CHECK_EQ_INT(out[1], 2);
     CHECK_EQ_INT(out[2], 5);
     /* the count goes on past the room given */
     size_t two[2];
-    CHECK_EQ_INT(fs_apps_missing(st, ok, 6, two, 2), 3);
+    CHECK_EQ_INT(fs_apps_with_status(st, ok, 6, FS_APP_NOT_INSTALLED, two, 2), 3);
     CHECK_EQ_INT(two[1], 2);
-    CHECK_EQ_INT(fs_apps_missing(st, ok, 6, NULL, 0), 3);
+    CHECK_EQ_INT(fs_apps_with_status(st, ok, 6, FS_APP_NOT_INSTALLED, NULL, 0), 3);
     /* nothing, or nothing eligible */
     const bool none[6] = {false, false, false, false, false, false};
-    CHECK_EQ_INT(fs_apps_missing(st, none, 6, out, 6), 0);
-    CHECK_EQ_INT(fs_apps_missing(st, ok, 0, out, 6), 0);
+    CHECK_EQ_INT(fs_apps_with_status(st, none, 6, FS_APP_NOT_INSTALLED, out, 6), 0);
+    CHECK_EQ_INT(fs_apps_with_status(st, ok, 0, FS_APP_NOT_INSTALLED, out, 6), 0);
+}
+
+/* "Update all": only what has an update; an unknown version is left to the user, one by one. */
+static void test_with_update(void)
+{
+    const fs_app_status st[5] = {FS_APP_NOT_INSTALLED, FS_APP_UPDATE, FS_APP_UNKNOWN_VERSION, FS_APP_UPDATE, FS_APP_UP_TO_DATE};
+    const bool all[5] = {true, true, true, true, true}, but3[5] = {true, true, true, false, true};
+    size_t out[5];
+    CHECK_EQ_INT(fs_apps_with_status(st, all, 5, FS_APP_UPDATE, out, 5), 2);
+    CHECK_EQ_INT(out[0], 1);
+    CHECK_EQ_INT(out[1], 3);
+    CHECK_EQ_INT(fs_apps_with_status(st, but3, 5, FS_APP_UPDATE, out, 5), 1);
+    CHECK_EQ_INT(out[0], 1);
 }
 
 int main(void)
@@ -586,6 +599,7 @@ int main(void)
     test_combine();
     test_updated();
     test_installed_title();
-    test_missing();
+    test_with_status();
+    test_with_update();
     return CHECK_DONE();
 }

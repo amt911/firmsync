@@ -298,11 +298,11 @@ bool fs_app_part_offered(fs_part_status part, fs_part_status other)
     return false;
 }
 
-size_t fs_apps_missing(const fs_app_status *status, const bool *eligible, size_t n, size_t *out, size_t outmax)
+size_t fs_apps_with_status(const fs_app_status *status, const bool *eligible, size_t n, fs_app_status want, size_t *out, size_t outmax)
 {
     size_t count = 0;
     for (size_t i = 0; i < n; i++) {
-        if (eligible[i] && status[i] == FS_APP_NOT_INSTALLED) {
+        if (eligible[i] && status[i] == want) {
             if (count < outmax) {
                 out[count] = i;
             }

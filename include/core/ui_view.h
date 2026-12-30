@@ -96,6 +96,7 @@ typedef struct {
     bool browser_on;             /* [apps] universal_db_browser */
     bool sound_on;               /* [general] sound */
     int nmissing;                /* apps "Install everything missing" would install */
+    int nupdates;                /* apps "Update all" would update */
     fs_uv_self self;             /* FirmSync's own release */
     const char *self_tag;        /* "v0.2.0" for AVAILABLE, DEV, PUBLISHING and REFUSED */
     const char *self_reason;     /* why, for OFF and REFUSED (NULL or "" = no reason to show) */
@@ -210,13 +211,13 @@ int fs_ui_build_self_confirm(fs_lang lang, const char *running, const char *tag,
 int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size_t tcap,
                                char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
 
-/* "Install N missing apps?": the first names, then "and N more". Returns the line count. */
+/* "Install N missing apps?" (`update`: "Update N apps?"): the first names, then "and N more". Returns the line count. */
 #define FS_UI_ALL_CIA 1u    /* the app installs a CIA: its own confirmation (title ID, version, integrity) comes first */
 #define FS_UI_ALL_EXTRAS 2u /* the app has extra files */
 int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, const unsigned char *flags, size_t n, char *title, size_t tcap,
-                                    char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX]);
+                                    char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX], bool update);
 
-/* Why "Install everything missing" stopped before the last app. */
+/* Why "Install everything missing" or "Update all" stopped before the last app. */
 typedef enum {
     FS_ALL_STOP_NONE = 0,
     FS_ALL_STOP_CANCELLED, /* HOME / closing */
@@ -227,10 +228,10 @@ typedef enum {
     FS_ALL_STOP_BATTERY,
 } fs_all_stop;
 
-/* "N of M installed; failed: A, B; 2 skipped; stopped at X: reason." (a part only when it applies; `stopped_at` NULL is
+/* "N of M installed (`update`: updated); failed: A, B; 2 skipped; stopped at X: reason." (a part only when it applies; `stopped_at` NULL is
  * not shown). The text is cut to `cap`, never overrun. */
 void fs_ui_build_install_all_result(fs_lang lang, unsigned installed, unsigned total, const char *const *failed, unsigned nfailed,
-                                    unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap);
+                                    unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap, bool update);
 
 /* ---- Luma3DS on the SD (milestone 5) ---- */
 

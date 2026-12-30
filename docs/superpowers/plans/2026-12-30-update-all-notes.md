@@ -41,18 +41,18 @@ the check's answer in `src/app.c` and drawn by the log viewer's code in `src/ui.
 - `fs_ui_view.nupdates`, `fs_ui_model.nupdates`; a trailing `bool update` in `fs_ui_build_install_all_confirm` and `fs_ui_build_install_all_result`.
 - `ui_install_all(session *s)` takes the update list when it is not empty, else the missing one.
 
-- [ ] **Step 1: failing tests**
+- [x] **Step 1: failing tests**
   - `test_with_status`: statuses `{NOT_INSTALLED, UPDATE, UNKNOWN_VERSION, UPDATE, UP_TO_DATE}`, all eligible: `UPDATE` gives 2, indexes 1 and 3; with index 3 not
     eligible, 1; the existing `test_missing` cases with `FS_APP_NOT_INSTALLED`.
   - Model: `nupdates = 3, nmissing = 0` enables L; `nupdates = 0, nmissing = 0` disables it; `nupdates = -5` reads 0; busy disables it.
   - Texts: `"Update 1 app?"`, `"Update 5 apps?"`, `"¿Actualizar 1 app?"`, `"¿Actualizar 5 apps?"`, `"2 of 3 updated."`, `"2 de 3 actualizadas."`; every existing
     install text unchanged with `update = false`.
-- [ ] **Step 2:** `make test-apps test-ui_view`: fails to compile on the new names.
-- [ ] **Step 3: implement.** Button strings `FS_STR_BTN_UPD_ALL_1` `{"Update all", "Actualizar todo"}`, `FS_STR_BTN_UPD_ALL_2` `{"installed apps", "lo instalado"}`,
+- [x] **Step 2:** `make test-apps test-ui_view`: fails to compile on the new names.
+- [x] **Step 3: implement.** Button strings `FS_STR_BTN_UPD_ALL_1` `{"Update all", "Actualizar todo"}`, `FS_STR_BTN_UPD_ALL_2` `{"installed apps", "lo instalado"}`,
   drawn when `m->nupdates > 0`. Log prefix `"Update all"` / `"Actualizar todo"`. The list is taken once, before the loop, so a failed app is not tried again.
   The "needs a file chosen" log line stays for both.
-- [ ] **Step 4:** `make test` passes; sabotage: dropping the `eligible` test, and matching `UNKNOWN_VERSION`, each turn a test red.
-- [ ] **Step 5:** docs (README Apps section, `docs/TESTING.md` § Apps — update all, ROADMAP 27), commit `feat(ui): L updates every app with an update`.
+- [x] **Step 4:** `make test` passes; sabotage: dropping the `eligible` test, and matching `UNKNOWN_VERSION`, each turn a test red.
+- [x] **Step 5:** docs (README Apps section, `docs/TESTING.md` § Apps — update all, ROADMAP 27), commit `feat(ui): L updates every app with an update`.
 - [ ] **Step 6: gates.** `make coverage`; `make check-writers`, also on the objects; mutation of `apps.c` and `ui_view.c`; clean `.3dsx` + `.cia`; screenshot of the
   button and the question in both languages in the emulator; independent review; PR with a manual test plan and a verdict comment.
 

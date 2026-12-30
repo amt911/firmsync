@@ -559,14 +559,19 @@ int fs_ui_build_remove_confirm(fs_lang lang, const char *name, char *title, size
 }
 
 int fs_ui_build_install_all_confirm(fs_lang lang, const char *const *names, const unsigned char *flags, size_t n, char *title, size_t tcap,
-                                    char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX])
+                                    char lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX], bool update)
 {
     char tmp[512];
     int k = 0;
-    snprintf(tmp, sizeof(tmp),
-             n == 1 ? FS_TR(lang, "Install %u missing app?", "¿Instalar %u app que falta?")
-                    : FS_TR(lang, "Install %u missing apps?", "¿Instalar %u apps que faltan?"),
-             (unsigned)n);
+    if (update) {
+        snprintf(tmp, sizeof(tmp), n == 1 ? FS_TR(lang, "Update %u app?", "¿Actualizar %u app?") : FS_TR(lang, "Update %u apps?", "¿Actualizar %u apps?"),
+                 (unsigned)n);
+    } else {
+        snprintf(tmp, sizeof(tmp),
+                 n == 1 ? FS_TR(lang, "Install %u missing app?", "¿Instalar %u app que falta?")
+                        : FS_TR(lang, "Install %u missing apps?", "¿Instalar %u apps que faltan?"),
+                 (unsigned)n);
+    }
     fs_ui_sanitize(tmp, title, tcap);
     size_t shown = n > 5 ? 4 : n; /* five lines for names: with more than five, four names and an "and N more" line */
     for (size_t i = 0; i < shown; i++) {
@@ -599,10 +604,11 @@ static const char *stop_text(fs_lang lang, fs_all_stop stop)
 }
 
 void fs_ui_build_install_all_result(fs_lang lang, unsigned installed, unsigned total, const char *const *failed, unsigned nfailed,
-                                    unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap)
+                                    unsigned skipped, const char *stopped_at, fs_all_stop stop, char *out, size_t cap, bool update)
 {
     char tmp[512];
-    int n = snprintf(tmp, sizeof(tmp), FS_TR(lang, "%u of %u installed", "%u de %u instaladas"), installed, total);
+    int n = snprintf(tmp, sizeof(tmp), update ? FS_TR(lang, "%u of %u updated", "%u de %u actualizadas") : FS_TR(lang, "%u of %u installed", "%u de %u instaladas"),
+                     installed, total);
     if (nfailed > 0) {
         n += snprintf(tmp + n, sizeof(tmp) - (size_t)n, "; %s: ", FS_TR(lang, "failed", "fallaron"));
         for (unsigned i = 0; i < nfailed && (size_t)n < sizeof(tmp) - 1; i++) {
@@ -701,9 +707,10 @@ void fs_ui_build_model(const fs_ui_view *v, fs_ui_model *m)
     m->browser_on = v->browser_on;
     m->sound_on = v->sound_on;
     m->nmissing = v->nmissing < 0 ? 0 : v->nmissing;
+    m->nupdates = v->nupdates < 0 ? 0 : v->nupdates;
     if (m->page == 1 && !v->busy) {
         m->action_enabled[FS_UI_ACT_SYNC_CTRNAND] = v->browser_on && v->can_check; /* Y: Search */
-        m->action_enabled[FS_UI_ACT_UPDATE_GM9] = m->nmissing > 0;                   /* L: install everything missing */
+        m->action_enabled[FS_UI_ACT_UPDATE_GM9] = m->nupdates > 0 || m->nmissing > 0; /* L: update all; with no update, install everything missing */
     }
 
     fill_footer(m->footer, sizeof(m->footer), v);

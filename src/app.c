@@ -3604,7 +3604,7 @@ bool fs_app_check_app(fs_app *app, int i)
     return ok;
 }
 
-size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
+static size_t apps_with(const fs_app *app, fs_app_status want, size_t *out, size_t outmax)
 {
     fs_app_status status[FS_APPS_MAX];
     bool eligible[FS_APPS_MAX];
@@ -3613,7 +3613,17 @@ size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
         status[i] = app->apps[i].status;
         eligible[i] = app->cfg.apps[i].enabled && !app->apps[i].blocked && app->apps[i].checked && !app->apps[i].failed;
     }
-    return fs_apps_missing(status, eligible, n, out, outmax);
+    return fs_apps_with_status(status, eligible, n, want, out, outmax);
+}
+
+size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax)
+{
+    return apps_with(app, FS_APP_NOT_INSTALLED, out, outmax);
+}
+
+size_t fs_app_updates(const fs_app *app, size_t *out, size_t outmax)
+{
+    return apps_with(app, FS_APP_UPDATE, out, outmax);
 }
 
 /* ===== kept settings (core/keep.h): the sync between the SD and extras/<section>/ ============================== */

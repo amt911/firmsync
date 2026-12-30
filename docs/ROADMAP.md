@@ -100,3 +100,6 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
     user tried two test builds on a console and chose the softer one (B).
 26. **English as the main language** (user, 2026-12-30). On `docs/english`: README, TESTING, RESEARCH, DEVELOPMENT and the Universal-DB notes, the published
     release notes and the repository's description. The app keeps both languages. The specs keep the user's own words.
+27. **Update all** (user, 2026-12-30: "me parece bien"). On `feat/update-all`: L on the Apps page updates every installed app that has an update; with none
+    it installs what is missing, as before. Design `docs/superpowers/specs/2026-12-30-update-all-notes-design.md`; console steps `docs/TESTING.md`
+    § Apps — update all.

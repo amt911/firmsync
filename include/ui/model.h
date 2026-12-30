@@ -102,6 +102,7 @@ typedef struct {
     fs_ui_status self_status; /* its colour */
     bool self_chip;          /* Firmware page: the touch chip that starts the self-update is shown */
     int nmissing;            /* apps "Install everything missing" would install (L on the Apps page) */
+    int nupdates;            /* installed apps with an update: with any, L is "Update all" instead */
 } fs_ui_model;
 
 #endif
