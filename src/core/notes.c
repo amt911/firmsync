@@ -201,6 +201,25 @@ static size_t html(const char *s)
     return 0;
 }
 
+/* A character the bundled font lacks sends its whole row to the system font: these, common in notes, become ASCII. All of them are
+ * three bytes and none becomes longer. Returns the bytes read, 0 when s starts with anything else. */
+static size_t typography(sink *k, const char *s)
+{
+    static const struct {
+        char from[4], to[3];
+    } map[] = {{"\xe2\x86\x92", "->"}, {"\xe2\x86\x90", "<-"}, {"\xe2\x80\x98", "'"},  {"\xe2\x80\x99", "'"}, {"\xe2\x80\x9c", "\""},
+               {"\xe2\x80\x9d", "\""}, {"\xe2\x80\x93", "-"},  {"\xe2\x80\x94", "-"}, {"\xe2\x80\xa2", "-"}};
+    for (size_t m = 0; m < sizeof(map) / sizeof(map[0]); m++) {
+        if (strncmp(s, map[m].from, 3) == 0) {
+            for (const char *t = map[m].to; *t != '\0'; t++) {
+                put(k, *t);
+            }
+            return 3;
+        }
+    }
+    return 0;
+}
+
 static void convert(sink *k, const char *s)
 {
     size_t label_end = 0, link_end = 0; /* of the link being read: its label is shown, the rest skipped */
@@ -216,6 +235,8 @@ static void convert(sink *k, const char *s)
         } else if (link_end > 0 && i == label_end) {
             i = link_end;
             link_end = 0;
+        } else if ((n = typography(k, s + i)) > 0) {
+            i += n;
         } else if (c == '`') {
             code = !code;
             i++;

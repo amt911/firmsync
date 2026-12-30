@@ -178,7 +178,7 @@ static void test_empty_and_args(void)
     CHECK_EQ_INT(wrap(l, 0, 60, 12), 0);
     CHECK_EQ_INT(fs_wrap_lines(NULL, 1, &(fs_wrap_cfg){60, 12, px6, NULL, false}, R), 0);
     CHECK_EQ_INT(fs_wrap_lines(l, 1, NULL, R), 0);
-    CHECK_EQ_INT(fs_wrap_lines(l, 1, &(fs_wrap_cfg){60, 12, NULL, NULL}, R), 0);
+    CHECK_EQ_INT(fs_wrap_lines(l, 1, &(fs_wrap_cfg){60, 12, NULL, NULL, false}, R), 0);
     CHECK_EQ_INT(fs_wrap_lines(l, 1, &(fs_wrap_cfg){60, 12, px6, NULL, false}, NULL), 0);
     const char *sp[] = {"          "}; /* only spaces: one empty row, no loop */
     CHECK_EQ_INT(wrap(sp, 1, 60, 12), 1);

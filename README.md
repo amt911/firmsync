@@ -50,7 +50,7 @@ Download one of these files from the [releases page](../../releases) (the releas
 | Button | What it does |
 | --- | --- |
 | **A** | Checks Luma3DS, GodMode9 and your apps. |
-| **X** | Downloads and installs the checked version on the SD (Luma3DS), or the selected app. |
+| **X** | Downloads and installs the checked version on the SD (Luma3DS), or the selected app. In the question before an update, **X** shows what's new: the author's notes for that version. |
 | **Y** | Syncs CTRNAND with the SD (Luma and the GodMode9 payload). On the Apps page, searches Universal-DB if you have turned it on. |
 | **L** | Installs GodMode9 on the SD. On the Apps page, updates every installed app that has an update; when none has, installs everything in `apps.ini` that is missing. Apps marked `Version unknown` are updated one by one, with **X**. |
 | **R** | Changes the language, EN / ES. |

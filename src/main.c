@@ -694,6 +694,21 @@ static void ui_download(session *s, int i)
  * question follows when the release is older, the same version with other bytes, or its version is not understood; a
  * boot.firm on the SD that is not Luma is refused unless the user says "replace anyway" (then the install confirmation is a
  * danger one: two questions). `auto_yes` (test builds only) answers the install questions itself, never the refusal. */
+/* The main question before installing `tag` of `name`. For an update it also offers the author's notes (`notes`; NULL: a first install). */
+static bool ask_install(session *s, const char *title, const char *const *lines, int n, bool danger, const char *name, const char *tag,
+                        const fs_notes *notes)
+{
+    if (notes == NULL) {
+        return fs_ui_confirm(s->ui, &s->model, title, lines, n, danger);
+    }
+    char heading[FS_APP_NAME_MAX + FS_TAG_MAX + 32];
+    snprintf(heading, sizeof(heading), FS_TR(s->app->lang, "What's new in %s %s", "Novedades de %s %s"), name, tag);
+    char *plain = fs_notes_plain(notes, s->app->lang);
+    bool yes = fs_ui_confirm_notes(s->ui, &s->model, title, lines, n, danger, heading, plain);
+    free(plain);
+    return yes;
+}
+
 static void ui_luma(session *s, bool auto_yes)
 {
     fs_app *app = s->app;
@@ -744,7 +759,7 @@ static void ui_luma(session *s, bool auto_yes)
     bool go = auto_yes;
     if (!go) {
         build_model(s);
-        go = fs_ui_confirm(s->ui, &s->model, title, shown, n, job->plan.not_luma_forced);
+        go = ask_install(s, title, shown, n, job->plan.not_luma_forced, app->comps[0].name, app->comps[0].latest.tag, job->have_sd ? &app->comps[0].notes : NULL);
     }
     if (go && job->plan.ask != FS_LUMA_ASK_NONE && !auto_yes) {
         char question[256];
@@ -836,7 +851,7 @@ static void ui_gm9(session *s, bool auto_yes)
     bool go = auto_yes;
     if (!go) {
         build_model(s);
-        go = fs_ui_confirm(s->ui, &s->model, title, shown, n, job->plan.not_gm9_forced);
+        go = ask_install(s, title, shown, n, job->plan.not_gm9_forced, app->comps[1].name, app->comps[1].latest.tag, job->have_sd ? &app->comps[1].notes : NULL);
     }
     if (go && job->plan.ask != FS_GM9_ASK_NONE && !auto_yes) {
         char question[256];
@@ -1100,7 +1115,7 @@ static inst_result ui_install_zip(session *s, int i)
         shown[k] = lines[k];
     }
     build_model(s);
-    if (fs_ui_confirm(s->ui, &s->model, title, shown, n, false)) {
+    if (ask_install(s, title, shown, n, false, e->name, s->app->apps[i].latest.tag, c.update ? &s->app->apps[i].notes : NULL)) {
         inst_result r = ui_install(s, i);
         if (r != INST_DONE && r != INST_PARTIAL) {
             drop_cia(s, i);
@@ -1176,7 +1191,7 @@ static inst_result ui_install_app(session *s, int i, bool ask)
         shown[k] = lines[k];
     }
     build_model(s);
-    if (fs_ui_confirm(s->ui, &s->model, title, shown, n, false)) {
+    if (ask_install(s, title, shown, n, false, e->name, s->app->apps[i].latest.tag, c.update ? &s->app->apps[i].notes : NULL)) {
         inst_result r = ui_install(s, i);
         if (r != INST_DONE && r != INST_PARTIAL) {
             drop_cia(s, i);

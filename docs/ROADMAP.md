@@ -103,3 +103,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 27. **Update all** (user, 2026-12-30: "me parece bien"). On `feat/update-all`: L on the Apps page updates every installed app that has an update; with none
     it installs what is missing, as before. Design `docs/superpowers/specs/2026-12-30-update-all-notes-design.md`; console steps `docs/TESTING.md`
     § Apps — update all.
+28. **Release notes** (user, 2026-12-30: "me parece bien"). On `feat/release-notes`: the question before an update of an app, Luma3DS or GodMode9 has
+    a "What's new" button (X). Same design as item 27, section 2; console steps `docs/TESTING.md` § Release notes.

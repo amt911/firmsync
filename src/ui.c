@@ -1417,7 +1417,9 @@ static void show_text(fs_ui *ui, const fs_ui_model *m, const char *title, const 
 static void show_notes(fs_ui *ui, const fs_ui_model *m, const char *heading, const char *notes)
 {
     static const char *lines[FS_WRAP_MAX_ROWS + 1];
-    char *copy = notes != NULL ? strdup(notes) : NULL;
+    char *copy = notes != NULL ? malloc(strlen(notes) + 1) : NULL;
+    if (copy != NULL)
+        strcpy(copy, notes);
     int n = 0;
     if (copy == NULL) {
         lines[n++] = fs_ui_text(m->lang, notes != NULL ? FS_STR_LOG_NO_MEMORY : FS_STR_NOTES_NONE);

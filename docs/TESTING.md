@@ -486,6 +486,19 @@ enough: FirmSync compares the file itself with the release.
 4. With no updates left, L reads `Install all` / `missing apps` again (dimmed if nothing is missing).
 5. **R**: `Actualizar todo` / `lo instalado`, `¿Actualizar 2 apps?`.
 
+### Release notes
+
+You need an update pending in Luma3DS, GodMode9 or an app (see the previous section for an app).
+
+1. Start that update (**X**, or **L** for GodMode9). PASS: the question has three buttons: `Yes (A)`, `What's new (X)`, `No (B)`.
+2. **X**, or touch it. PASS: the top screen shows the author's text from its beginning and the bottom one `What's new in <name> <version>`. The D-pad, the
+   stick and the stylus scroll. The text is in the author's language. A very long one ends with `(The text goes on: see the release's page.)`; with no
+   text the page says `The author wrote no notes for this version.`
+3. **B**. PASS: the same question is back, nothing was written, and `Yes` stays dimmed for half a second. **A** then updates; **B** cancels.
+4. Keep **A** pressed while you leave the notes with **B**. PASS: it does not count as yes.
+5. A first install, `Update 2 apps?` and FirmSync's own update have no such button. With 3D on, the page looks flat, like the log.
+6. **R** (before the question): `Novedades`, `Novedades de <name> <version>`.
+
 ### Self-update (4g)
 
 **Since v0.6.0 FirmSync checks itself when it opens, not with A.** On opening it shows `Checking FirmSync…` (B cancels). If there is a

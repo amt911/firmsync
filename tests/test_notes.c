@@ -50,6 +50,15 @@ static void test_lines(void)
     CHECK_EQ_STR(plain("a\n<p>\n \n</p>\nb"), "a\n\nb");
 }
 
+/* One character the bundled font lacks sends its whole row to the system font, so common typography becomes ASCII. */
+static void test_typography(void)
+{
+    CHECK_EQ_STR(plain("Settings \xe2\x86\x92 Start, `a\xe2\x86\x92" "b`"), "Settings -> Start, a->b");
+    CHECK_EQ_STR(plain("\xe2\x80\x9cit\xe2\x80\x99s\xe2\x80\x9d \xe2\x80\x94 ok"), "\"it's\" - ok");
+    CHECK_EQ_STR(plain("\xe2\x80\xa2 x"), "- x");
+    CHECK_EQ_STR(plain("\xc3\xb1 \xd0\xb0 \xe2"), "\xc3\xb1 \xd0\xb0 \xe2"); /* the rest stays, a broken end too */
+}
+
 /* Nothing is read past the end, whatever is left open. */
 static void test_unclosed(void)
 {
@@ -124,6 +133,7 @@ int main(void)
     test_marks();
     test_links_and_html();
     test_lines();
+    test_typography();
     test_unclosed();
     test_nothing();
     test_long_line();
