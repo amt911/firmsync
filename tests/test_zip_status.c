@@ -147,6 +147,10 @@ static void test_zip_head_wanted(void)
     latest.has_size = true;
     latest.asset_size = FS_ZIP_HEAD_MAX;
     CHECK(fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
+    latest.asset_size = 7183395; /* Vapecord: 20 s on a console, in every check */
+    CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
+    latest.asset_size = 1399862; /* Nimbus */
+    CHECK(fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
     latest.asset_size = FS_ZIP_HEAD_MAX + 1; /* too big for a check */
     CHECK(!fs_zip_head_wanted(&e, NULL, NULL, 0, 1, &latest));
     latest.asset_size = 1000;

@@ -81,8 +81,9 @@ typedef struct {
     const fs_cia_head *head;    /* the head of the CIA inside this release's zip; NULL or not known: unknown */
 } fs_zip_installed;
 
-/* A zip is downloaded whole to read the head of the CIA in it, so only up to this size (once per release: it is cached). */
-#define FS_ZIP_HEAD_MAX (8u * 1024u * 1024u)
+/* A zip is downloaded whole to read the head of the CIA in it, so only up to this size: a zip without a CIA leaves nothing to cache,
+ * and every check would download it again until it is installed. Nimbus, the case this is for, is 1.4 MB. */
+#define FS_ZIP_HEAD_MAX (2u * 1024u * 1024u)
 
 /* Is this release's zip worth downloading in a check, to know which title its CIA is? As fs_cia_head_wanted, and only for a
  * zip of a stated size within FS_ZIP_HEAD_MAX; never for a payload app, nor for one whose `nfiles` files FirmSync installed

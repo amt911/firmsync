@@ -52,3 +52,11 @@ void fs_perf_transfer_line(uint64_t bytes, uint32_t ms, uint32_t store_ms, uint3
     snprintf(out, n, "perf download: %llu KiB in %lu ms (%llu KiB/s), %lu ms storing it, %lu screen ticks, socket buffer %d",
              (unsigned long long)(bytes / 1024), (unsigned long)ms, rate, (unsigned long)store_ms, (unsigned long)ticks, rcvbuf);
 }
+
+bool fs_perf_redraw_due(uint64_t now_ms, uint64_t nav_ms, uint64_t last_ms, uint64_t drawn_ms, uint32_t cost_ms)
+{
+    if (now_ms - nav_ms < 300) {
+        return true;
+    }
+    return now_ms - last_ms >= 33 && now_ms - drawn_ms >= cost_ms;
+}

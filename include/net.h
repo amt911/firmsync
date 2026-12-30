@@ -17,7 +17,7 @@ typedef struct {
 
 /* The request runs on the worker (src/work.c); this is called on the main thread about once per frame, from the first moment
  * (name lookup and TLS included), and once more at the end with the final numbers. Returning false cancels: that sticks, and the
- * calls go on until curl has let go. */
+ * calls go on until curl has let go. The HOME button and sleep wait meanwhile (aptCheckHomePressRejected tells of a press). */
 typedef bool (*fs_net_progress)(void *ctx, uint64_t done, uint64_t total);
 
 /* Requests made since the last call, how many opened a connection, and the time those took to connect (name lookup, TCP and TLS). */
@@ -35,6 +35,10 @@ bool fs_net_github_token_refused(void); /* GitHub said 401 to it */
 /* A body of 256 KiB or more leaves a "perf download" line in the log (core/perf.h). */
 bool fs_net_init(fs_lang lang, char *err, size_t errlen);
 void fs_net_exit(void);
+
+/* The first request takes the Wi-Fi for this program alone (StreetPass and the background downloads wait), as other downloaders do;
+ * this gives it back. For when nothing is running; leaving for the HOME Menu, sleep and fs_net_exit do it too. */
+void fs_net_rest(void);
 
 /* GET over https only (redirects too, at most 5). `accept` is the Accept header (NULL for none); `gzip`
  * asks for a compressed answer and unpacks it (when curl was built with zlib). The body, decoded, may

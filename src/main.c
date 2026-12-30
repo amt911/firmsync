@@ -20,6 +20,7 @@
 #include "core/ui_view.h"
 #include "core/ui_view_gm9.h"
 #include "log.h"
+#include "net.h"
 #include "sound.h"
 #include "ui/ui.h"
 #include "version.h"
@@ -246,6 +247,10 @@ typedef struct {
     char hint[24];  /* "B: cancel" */
     u64 check_ms;   /* last redraw from the net callback */
     u64 nav_ms;     /* last page or selection move made while busy (redraws faster for a moment) */
+    u64 drawn_ms;   /* when the last frame ended, and how long it took */
+    u32 draw_cost;
+    bool go_home;   /* HOME was pressed during a request, which it cancels: leave once the operation has ended */
+    bool cancelled; /* the user cancelled the download of the operation that is running */
     fs_perf perf;   /* the check that is running: its time and longest pause go to the log */
     bool ptmu; /* ptmuInit worked */
     int battery;
@@ -395,7 +400,7 @@ static void build_model(session *s)
     v->progress_permille = s->busy ? s->permille : -1;
     v->progress_label = s->label;
     v->progress_spinner = s->busy && s->spinner;
-    v->progress_hint = s->busy && s->spinner ? s->hint : NULL;
+    v->progress_hint = s->busy && s->hint[0] != '\0' ? s->hint : NULL;
     fs_ui_build_model(v, &s->model);
     s->selected = s->model.app_selected; /* the builder clamps and scrolls */
     s->scroll = s->model.app_scroll;
@@ -403,9 +408,12 @@ static void build_model(session *s)
 
 static void present(session *s)
 {
+    const u64 from = osGetTime();
     build_model(s);
     fs_ui_draw(s->ui, &s->model);
-    fs_perf_frame(&s->perf, osGetTime());
+    s->drawn_ms = osGetTime();
+    s->draw_cost = (u32)(s->drawn_ms - from);
+    fs_perf_frame(&s->perf, s->drawn_ms);
 }
 
 static void perf_begin(session *s, const char *step)
@@ -429,6 +437,8 @@ static void perf_end(session *s, const char *what)
 static void begin_busy(session *s, const char *msg, int permille)
 {
     s->busy = true;
+    s->cancelled = false;
+    (void)aptCheckHomePressRejected(); /* libctru keeps a press refused during an earlier write: not meant for this operation */
     s->busy_msg = msg;
     s->permille = permille;
     present(s); /* the caller sets s->label first, so this first frame is not empty */
@@ -448,6 +458,7 @@ typedef struct {
     session *s;
     const char *name;
     u64 last_ms;
+    bool cancelled;
 } progress_ctx;
 
 /* Megabytes with one decimal, in the language's own separator. */
@@ -491,19 +502,42 @@ static u32 busy_nav(session *s)
     return down;
 }
 
-/* Redraw rate while busy: every frame for 300 ms after a move, so the slide and glide animate; otherwise every 33 ms, which
- * leaves the processor to the worker on an Old 3DS. */
+/* The redraw rate while busy leaves at least half of the processor to the worker, except for a moment after a move. */
 static bool busy_redraw_due(const session *s, u64 last_ms)
 {
-    u64 now = osGetTime();
-    return now - s->nav_ms < 300 || now - last_ms >= 33;
+    return fs_perf_redraw_due(osGetTime(), s->nav_ms, last_ms, s->drawn_ms, s->draw_cost);
+}
+
+/* During a request: B, HOME (refused by the system meanwhile, src/net.c) or the system closing the app. `keys`: this scan's. */
+static bool wants_out(session *s, u32 keys)
+{
+    if (aptCheckHomePressRejected()) {
+        s->go_home = true;
+    }
+    return !aptMainLoop() || s->go_home || (keys & KEY_B) != 0;
+}
+
+/* Gone to the HOME Menu, by this or another press: not again on the way back. */
+static void on_apt_home(APT_HookType what, void *ctx)
+{
+    if (what == APTHOOK_ONSUSPEND) {
+        ((session *)ctx)->go_home = false;
+    }
 }
 
 static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
 {
     progress_ctx *p = ctx;
     session *s = p->s;
-    (void)busy_nav(s);
+    if (p->cancelled || wants_out(s, busy_nav(s))) { /* it sticks: the next file of the same operation does not start either */
+        if (!p->cancelled) {
+            p->cancelled = s->cancelled = true;
+            snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Cancelling…", "Cancelando…"));
+            s->hint[0] = '\0';
+            present(s);
+        }
+        return false;
+    }
     u64 now = osGetTime();
     if (busy_redraw_due(s, p->last_ms) || (total > 0 && done >= total)) { /* bounded redraw rate */
         char a[16], b[16];
@@ -514,21 +548,25 @@ static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
         if (total > 0) {
             snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s… %s / %s MB", "Descargando %s… %s / %s MB"),
                      p->name, a, b);
-        } else {
+        } else { /* (the size is not known) */
             snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s… %s MB", "Descargando %s… %s MB"), p->name, a);
         }
+        snprintf(s->hint, sizeof(s->hint), "%s", FS_TR(s->app->lang, "B: cancel", "B: cancelar"));
         present(s);
     }
-    return aptMainLoop();
+    if (total > 0 && done >= total) {
+        s->hint[0] = '\0'; /* what follows is not a request: B does nothing */
+    }
+    return true;
 }
 
 /* B or closing during a check: read the keys now (the main loop is not running). True from then on. */
 static bool check_wants_cancel(session *s)
 {
-    bool cancel = (busy_nav(s) & KEY_B) != 0;
-    if ((!aptMainLoop() || cancel) && !s->app->check_cancelled) {
+    const u32 keys = busy_nav(s);
+    if (wants_out(s, keys) && !s->app->check_cancelled) {
         s->app->check_cancelled = true;
-        fs_sound_play(cancel ? FS_CUE_BACK : FS_CUE_NONE);
+        fs_sound_play((keys & KEY_B) != 0 ? FS_CUE_BACK : FS_CUE_NONE);
         snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Cancelling…", "Cancelando…"));
         s->hint[0] = '\0';
     }
@@ -598,9 +636,9 @@ static bool on_added_net(void *ctx, uint64_t done, uint64_t total)
     (void)done;
     (void)total;
     session *s = ctx;
-    (void)busy_nav(s);
+    const bool out = wants_out(s, busy_nav(s) & ~KEY_B);
     present_waiting(s);
-    return aptMainLoop();
+    return !out;
 }
 
 static void ui_keep_questions(session *s, int only);
@@ -643,7 +681,7 @@ static void ui_sync_ctrnand(session *s)
 
 static void ui_download(session *s, int i)
 {
-    progress_ctx p = {s, s->app->comps[i].name, 0};
+    progress_ctx p = {s, s->app->comps[i].name, 0, false};
     snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
     begin_busy(s, FS_TR(s->app->lang, "Downloading from GitHub. Do not turn off the console.",
                         "Descargando de GitHub. No apagues la consola."), 0);
@@ -849,7 +887,7 @@ static void ui_download_pending(session *s)
 /* Downloads the app's CIA to tmp/ and validates it, so the confirmation can name the title. */
 static void ui_prepare_cia(session *s, int i)
 {
-    progress_ctx p = {s, s->app->cfg.apps[i].name, 0};
+    progress_ctx p = {s, s->app->cfg.apps[i].name, 0, false};
     snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s (CIA)…", "Descargando %s (CIA)…"), p.name);
     begin_busy(s, FS_TR(s->app->lang, "Downloading the CIA. Do not turn off the console.",
                         "Descargando el CIA. No apagues la consola."), 0);
@@ -929,7 +967,7 @@ static void ui_ask_reinstall(session *s, int i)
  * version is already installed, the second question. */
 static bool ui_install(session *s, int i)
 {
-    progress_ctx p = {s, s->app->cfg.apps[i].name, 0};
+    progress_ctx p = {s, s->app->cfg.apps[i].name, 0, false};
     snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
     begin_busy(s, FS_TR(s->app->lang, "Installing from GitHub. Do not turn off the console.",
                         "Instalando desde GitHub. No apagues la consola."), 0);
@@ -1025,7 +1063,7 @@ static void keep_join(const fs_app_entry_t *e, char *out, size_t cap)
 static inst_result ui_install_zip(session *s, int i)
 {
     const fs_app_entry_t *e = &s->app->cfg.apps[i];
-    progress_ctx p = {s, e->name, 0};
+    progress_ctx p = {s, e->name, 0, false};
     snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s (zip)…", "Descargando %s (zip)…"), p.name);
     begin_busy(s, FS_TR(s->app->lang, "Downloading the zip. Do not turn off the console.", "Descargando el zip. No apagues la consola."), 0);
     bool ok = fs_app_prepare_zip(s->app, i, on_ui_progress, &p);
@@ -1221,7 +1259,7 @@ static void ui_search(session *s)
     if (!fs_ui_text_input(s->ui, FS_TR(app->lang, "Search Universal-DB", "Buscar en Universal-DB"), query, sizeof(query))) {
         return;
     }
-    progress_ctx p = {s, "Universal-DB", 0};
+    progress_ctx p = {s, "Universal-DB", 0, false};
     snprintf(s->label, sizeof(s->label), "%s", FS_TR(app->lang, "Downloading Universal-DB…", "Descargando Universal-DB…"));
     begin_busy(s, FS_TR(app->lang, "Downloading the Universal-DB list.", "Descargando la lista de Universal-DB."), -1);
     const fs_udb_t *db = fs_app_udb_open(app, on_ui_progress, &p);
@@ -1374,7 +1412,7 @@ static void ui_install_all(session *s)
             break;
         case INST_STOP:
             stopped_at = nm;
-            stop = app->fail_kind == FS_FAIL_RATE ? FS_ALL_STOP_RATE : app->fail_kind == FS_FAIL_SD ? FS_ALL_STOP_SD
+            stop = s->cancelled ? FS_ALL_STOP_CANCELLED : app->fail_kind == FS_FAIL_RATE ? FS_ALL_STOP_RATE : app->fail_kind == FS_FAIL_SD ? FS_ALL_STOP_SD
                  : app->fail_kind == FS_FAIL_MEMORY ? FS_ALL_STOP_MEMORY : FS_ALL_STOP_NETWORK;
             fs_log(FS_TR(app->lang, "Install everything missing: stopped at %s: %s", "Instalar lo que falta: parada en %s: %s"), nm, app->message);
             break;
@@ -1408,7 +1446,7 @@ static void ui_self_update(session *s)
     if (!fs_ui_confirm(s->ui, &s->model, title, shown, n, true)) {
         return;
     }
-    progress_ctx p = {s, "FirmSync", 0};
+    progress_ctx p = {s, "FirmSync", 0, false};
     snprintf(s->label, sizeof(s->label), FS_TR(app->lang, "Downloading %s…", "Descargando %s…"), p.name);
     begin_busy(s, FS_TR(app->lang, "Updating FirmSync. Do not turn off the console.", "Actualizando FirmSync. No apagues la consola."), 0);
     fs_app_self_update(app, on_ui_progress, &p);
@@ -1512,6 +1550,8 @@ static void run_ui(fs_ui *ui, fs_app *app)
     begin_busy(&s, FS_TR(app->lang, "Reading the SD and CTRNAND…", "Leyendo la SD y la CTRNAND…"), -1);
     fs_app_cn_check(app); /* read-only: the cards say how CTRNAND compares with the SD from the start */
     end_busy(&s);
+    aptHookCookie home_hook;
+    aptHook(&home_hook, on_apt_home, &s);
     present(&s);
     show_long_error(&s); /* a config.ini or apps.ini error from start-up */
     ui_self_launch(&s);
@@ -1639,7 +1679,12 @@ static void run_ui(fs_ui *ui, fs_app *app)
         fs_sound_play(fs_cue_after(act, s.page != page || s.selected != selected));
         show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
+        fs_net_rest(); /* no operation is running here */
+        if (s.go_home && !aptShouldClose()) { /* (closed meanwhile: nobody would wake us up) */
+            aptJumpToHomeMenu(); /* returns when the user comes back or closes the app: aptMainLoop tells */
+        }
     }
+    aptUnhook(&home_hook);
     app->busy_tick = NULL; /* its session ends with this function */
     app->busy_ctx = NULL;
     if (s.ptmu) {
