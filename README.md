@@ -192,6 +192,8 @@ app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre
   FirmSync escribió y no has tocado se reemplaza dejando `.bak`; uno que cambiaste tú, o que ya estaba antes, se queda y el nuevo
   va a `<archivo>.new`. En `gm9/` nunca se reemplaza. `state.json` guarda el hash de cada archivo escrito (hasta 1024 entre todas
   las apps). `format = zip` no admite `asset`, `path` ni `cia_asset`, y `zip_asset` no vale con otro formato.
+- **Solo el CIA de un zip** (`only_cia = true`, solo con `format = zip`): no copia a la SD los demás archivos. Es para mGBA, que mete todo en una
+  carpeta con el nombre de la versión: sin esto, cada versión dejaría otra carpeta en la SD. No vale junto con `payload`.
 - **Programas que arranca Luma** (`payload = <archivo>.firm`, solo con `format = zip`): para open_agb_firm (juegos de GBA), cuya
   versión es un `.7z` con el `.firm` y su base de juegos. El `.firm` va a `sdmc:/luma/payloads/`, **solo en la SD, nunca en la
   CTRNAND**, y solo si es un FIRM válido; si ya había otro distinto con ese nombre, queda como `.bak`. No se copian los textos sueltos del

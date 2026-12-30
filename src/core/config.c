@@ -73,6 +73,7 @@ static const key_def KEYS[] = {
     {SEC_APP, "cia_asset", T_ASSET, F(cia_asset), R_CIA},
     {SEC_APP, "zip_asset", T_ASSET, F(zip_asset), R_ZIP},
     {SEC_APP, "payload", T_ASSET, F(payload), R_PAYLOAD},
+    {SEC_APP, "only_cia", T_BOOL, F(only_cia), 0},
     {SEC_APP, "keep", T_KEEP, F(nkeep), 0}, /* offset of the count: the list is read into nkeep and keep[] */
 };
 #undef F
@@ -689,13 +690,17 @@ static bool close_app(fs_config_t *cfg, const bool *seen_key, int line, fs_lang 
         bool zip_ignored = is_zip && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0 || strcmp(KEYS[k].key, "cia_asset") == 0);
         bool cia_only_ignored = app->format == FS_APP_FMT_CIA && (strcmp(KEYS[k].key, "asset") == 0 || strcmp(KEYS[k].key, "path") == 0);
         bool dsx_only_ignored = app->format == FS_APP_FMT_3DSX && strcmp(KEYS[k].key, "cia_asset") == 0;
-        bool zip_key_ignored = !is_zip && (strcmp(KEYS[k].key, "zip_asset") == 0 || strcmp(KEYS[k].key, "payload") == 0);
+        bool zip_key_ignored = !is_zip && (strcmp(KEYS[k].key, "zip_asset") == 0 || strcmp(KEYS[k].key, "payload") == 0 || strcmp(KEYS[k].key, "only_cia") == 0);
         if (zip_ignored || cia_only_ignored || dsx_only_ignored || zip_key_ignored) {
             const char *fmt = is_zip ? "zip" : app->format == FS_APP_FMT_CIA ? "cia" : app->format == FS_APP_FMT_3DSX ? "3dsx" : "both";
             return fail(err, line, FS_TR(lang, "[%s]: format = %s ignores %s; remove it or change the format",
                                          "[%s]: format = %s ignora %s; quítala o cambia el formato"),
                         app->name, fmt, KEYS[k].key);
         }
+    }
+    if (app->only_cia && app->payload[0] != '\0') {
+        return fail(err, line, FS_TR(lang, "[%s]: only_cia leaves out the file that payload names; remove one of them",
+                                     "[%s]: only_cia deja fuera el archivo que nombra payload; quita una de las dos"), app->name);
     }
     fs_source_parse(app->repo, lang, &app->source, NULL, 0); /* repo was checked when it was read */
     if (app->path[0] == '\0' && app->format != FS_APP_FMT_ZIP) {
