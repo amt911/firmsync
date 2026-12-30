@@ -559,3 +559,14 @@ first and creates the database only when AM says it is not available; never with
   saved, nothing is installed. The key is absent when empty, so v0.10.0 can read the file except while an install is half-done.
 - `files_tag` is the tag of an app's first record, and a record of a file the new release dropped kept its old tag: a successful update was
   offered again for ever. A whole install now drops those records (the file stays on the SD) and gives one tag to the rest.
+
+## 3D and the 800 px mode are switched between frames (2026-12-30)
+
+- They exclude each other (libctru has one `gfxTopMode`), and citro3d links one target per screen side. `stereo_update` (`src/ui.c`) waits for the GPU, sets the
+  mode and links the left side's target again. The right eye's target stays linked: one that was not drawn is neither copied nor shown.
+- **Each new screen target takes its side over**, so the eyes' targets are made before the 800 px one.
+- The top screen is drawn twice: everything it animates has to use `ui->frame_ms`, not `osGetTime()`, or the eyes show two moments.
+- citro2d drops shapes over its object limit without a word; the limit is 1.5 times the default for the second picture.
+- A flat background cannot be "sunk": without detail there is nothing for the eyes to compare.
+- Azahar: `render_3d` and `factor_3d` go in `[Layout]`, not `[Renderer]` (`tools/azahar/run.sh --3d N`). Side by side halves each picture across, so
+  one pixel of the picture is two of the screen.

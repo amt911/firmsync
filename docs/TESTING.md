@@ -679,3 +679,16 @@ volumen de la consola subido.
 2. Crea el token (README, «Consultas a GitHub y token»), guárdalo en `sdmc:/3ds/firmsync/github-token.txt`, reinicia y pulsa **A**: N ronda las 5.000.
    En `log.txt`: `GitHub: se usa el token de …`, y el token no aparece en ninguna línea.
 3. Cambia una letra del token, reinicia y pulsa **A**: todo se comprueba igual y sale «Comprobado, pero el token de GitHub no sirve».
+
+## Menús en 3D
+
+No escribe en la NAND. Hace falta una consola con pantalla 3D (3DS, 3DS XL, New 3DS o New 3DS XL).
+
+1. Con el deslizador 3D abajo, abre FirmSync. PASS: igual que la versión anterior, con el texto nítido.
+2. En la página Apps, sube el deslizador poco a poco. PASS: la fila elegida sobresale, cada vez más; el resto queda en la pantalla. El texto se ve menos
+   nítido que sin 3D: es lo esperado. Di si al cambiar de modo hay un parpadeo molesto.
+3. Mueve la selección con la cruceta, también manteniéndola pulsada. PASS: una fila baja mientras la otra sube, sin verse doble.
+4. En la página Firmware: las dos tarjetas sobresalen un poco y sus etiquetas de estado algo más.
+5. Sube y baja el deslizador con el registro abierto (SELECT), con una pregunta en pantalla y durante una descarga. PASS: nada se corta ni se cuelga.
+6. Con el deslizador arriba, pulsa HOME, vuelve, y sal con START. PASS: el menú HOME y la app se ven bien.
+7. En una Old 2DS o una New 2DS XL no cambia nada.
