@@ -31,6 +31,7 @@ typedef enum {
     FS_STR_LOG_CUT_NEWER, /* row shown when the end of a text does not fit (the notes page) */
     FS_STR_NOTES_BTN,     /* two rows, "|" between them */
     FS_STR_NOTES_NONE,
+    FS_STR_NOTES_NO_TEXT, /* there are notes, but only pictures (or no memory to read them) */
     FS_STR_LOG_CUT_REST,  /* row shown when the rest of a very long log line does not fit */
     FS_STR_LOG_NO_MEMORY, /* the log page's one row when its buffers cannot be allocated */
     FS_STR_CHARGING,    /* printf: "%d" = percent */

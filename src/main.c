@@ -690,10 +690,6 @@ static void ui_download(session *s, int i)
     end_busy(s);
 }
 
-/* "Download Luma3DS": download, then (when everything validated) one confirmation and the install on the SD. A second
- * question follows when the release is older, the same version with other bytes, or its version is not understood; a
- * boot.firm on the SD that is not Luma is refused unless the user says "replace anyway" (then the install confirmation is a
- * danger one: two questions). `auto_yes` (test builds only) answers the install questions itself, never the refusal. */
 /* The main question before installing `tag` of `name`. For an update it also offers the author's notes (`notes`; NULL: a first install). */
 static bool ask_install(session *s, const char *title, const char *const *lines, int n, bool danger, const char *name, const char *tag,
                         const fs_notes *notes)
@@ -703,12 +699,13 @@ static bool ask_install(session *s, const char *title, const char *const *lines,
     }
     char heading[FS_APP_NAME_MAX + FS_TAG_MAX + 32];
     snprintf(heading, sizeof(heading), FS_TR(s->app->lang, "What's new in %s %s", "Novedades de %s %s"), name, tag);
-    char *plain = fs_notes_plain(notes, s->app->lang);
-    bool yes = fs_ui_confirm_notes(s->ui, &s->model, title, lines, n, danger, heading, plain);
-    free(plain);
-    return yes;
+    return fs_ui_confirm_notes(s->ui, &s->model, title, lines, n, danger, heading, notes);
 }
 
+/* "Download Luma3DS": download, then (when everything validated) one confirmation and the install on the SD. A second
+ * question follows when the release is older, the same version with other bytes, or its version is not understood; a
+ * boot.firm on the SD that is not Luma is refused unless the user says "replace anyway" (then the install confirmation is a
+ * danger one: two questions). `auto_yes` (test builds only) answers the install questions itself, never the refusal. */
 static void ui_luma(session *s, bool auto_yes)
 {
     fs_app *app = s->app;

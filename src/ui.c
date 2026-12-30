@@ -1413,18 +1413,15 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
 
 static void show_text(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines, bool from_start);
 
-/* The page behind "What's new": `notes` split into its lines. No more lines than rows fit, plus one, so that the viewer says it is cut. */
-static void show_notes(fs_ui *ui, const fs_ui_model *m, const char *heading, const char *notes)
+/* The page behind "What's new": the lines of `notes`. No more lines than rows fit, plus one, so that the viewer says it is cut. */
+static void show_notes(fs_ui *ui, const fs_ui_model *m, const char *heading, const fs_notes *notes)
 {
     static const char *lines[FS_WRAP_MAX_ROWS + 1];
-    char *copy = notes != NULL ? malloc(strlen(notes) + 1) : NULL;
-    if (copy != NULL)
-        strcpy(copy, notes);
+    char *plain = fs_notes_plain(notes, m->lang == 1 ? FS_LANG_ES : FS_LANG_EN);
     int n = 0;
-    if (copy == NULL) {
-        lines[n++] = fs_ui_text(m->lang, notes != NULL ? FS_STR_LOG_NO_MEMORY : FS_STR_NOTES_NONE);
-    }
-    for (char *p = copy; p != NULL && n < FS_WRAP_MAX_ROWS + 1;) {
+    if (plain == NULL)
+        lines[n++] = fs_ui_text(m->lang, notes->text != NULL ? FS_STR_NOTES_NO_TEXT : FS_STR_NOTES_NONE);
+    for (char *p = plain; p != NULL && n < FS_WRAP_MAX_ROWS + 1;) {
         char *end = strchr(p, '\n');
         if (end != NULL)
             *end++ = '\0';
@@ -1432,12 +1429,12 @@ static void show_notes(fs_ui *ui, const fs_ui_model *m, const char *heading, con
         p = end;
     }
     show_text(ui, m, heading, lines, n, true);
-    free(copy);
+    free(plain);
 }
 
 /* The one confirmation loop. `heading` not NULL: with the "What's new" button. */
 static bool confirm_loop(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines, bool danger,
-                         const fs_ui_icon *icon, const char *heading, const char *notes)
+                         const fs_ui_icon *icon, const char *heading, const fs_notes *notes)
 {
     fs_ui_confirm_state st;
     volatile bool resumed = false;
@@ -1492,7 +1489,7 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
 }
 
 bool fs_ui_confirm_notes(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines, bool danger,
-                         const char *heading, const char *notes)
+                         const char *heading, const fs_notes *notes)
 {
     return confirm_loop(ui, m, title, lines, nlines, danger, NULL, heading, notes);
 }
@@ -1566,7 +1563,7 @@ static void show_text(fs_ui *ui, const fs_ui_model *m, const char *title, const 
             free(clean);
             store = NULL;
             clean = NULL;
-            oom[0] = fs_ui_text(m->lang, FS_STR_LOG_NO_MEMORY);
+            oom[0] = fs_ui_text(m->lang, from_start ? FS_STR_NOTES_NO_TEXT : FS_STR_LOG_NO_MEMORY); /* the notes are not in the log */
             src = oom;
             nlines = 1;
             v.nlines = 1;

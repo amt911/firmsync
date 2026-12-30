@@ -22,7 +22,7 @@ void fs_notes_free(fs_notes *n);
 fs_notes fs_notes_copy(const char *text);
 
 /* Plain lines separated by '\n' (malloc'd): headings, emphasis, code marks, link targets, images, HTML and repeated blank lines go; bullets
- * become "- "; a line of more than FS_NOTES_LINE_MAX bytes is split. Cut notes end with a line that says so. NULL when nothing
+ * become "- "; a code block stays as it is; a line of more than FS_NOTES_LINE_MAX bytes is split. Cut notes end with a line that says so. NULL when nothing
  * is left to show or there is no memory. */
 char *fs_notes_plain(const fs_notes *n, fs_lang lang);
 

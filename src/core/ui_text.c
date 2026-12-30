@@ -26,6 +26,7 @@ static const char *const TABLE[FS_STR_COUNT][2] = {
     [FS_STR_LOG_CUT_OLDER] = {"… older lines not shown", "… líneas anteriores sin mostrar"},
     [FS_STR_LOG_CUT_NEWER] = {"… the rest is not shown", "… el resto no se muestra"},
     [FS_STR_NOTES_BTN] = {"What's new|(X)", "Novedades|(X)"},
+    [FS_STR_NOTES_NO_TEXT] = {"No text to show here: see the release's page.", "Sin texto que mostrar: mira la página de la versión."},
     [FS_STR_NOTES_NONE] = {"The author wrote no notes for this version.", "El autor no escribió novedades para esta versión."},
     [FS_STR_LOG_CUT_REST] = {"… rest of the line not shown", "… resto de la línea sin mostrar"},
     [FS_STR_LOG_NO_MEMORY] = {"Not enough memory: read 3ds/firmsync/log.txt on a PC",

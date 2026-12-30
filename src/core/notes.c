@@ -104,12 +104,17 @@ static bool space(char c)
     return c == '\0' || c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-/* s[0] opens a bracket: the index of the one that closes it on this line, 0 when none does. */
+/* How far a link's parts and an HTML tag are looked for. A text full of open brackets must not cost the square of its length. */
+#define SCAN_MAX 400
+
+/* s[0] opens a bracket: the index of the one that closes it on this line, 0 when none does (or it is too far). */
 static size_t closing(const char *s, char open, char close)
 {
     int depth = 0;
-    for (size_t i = 0; s[i] != '\0' && s[i] != '\n'; i++) {
-        if (s[i] == open) {
+    for (size_t i = 0; i < SCAN_MAX && s[i] != '\0' && s[i] != '\n'; i++) {
+        if (s[i] == '\\' && ispunct((unsigned char)s[i + 1])) {
+            i++;
+        } else if (s[i] == open) {
             depth++;
         } else if (s[i] == close && --depth == 0) {
             return i;
@@ -130,13 +135,10 @@ static size_t link_len(const char *s, size_t *label_end)
     return p == 0 ? 0 : b + 1 + p + 1;
 }
 
-/* A line of three or more of the same -, * or _ (a rule), or a ``` fence: nothing of it is shown. */
-static bool rule_or_fence(const char *s)
+/* A line of three or more of the same -, * or _: a rule, not shown. */
+static bool rule(const char *s)
 {
     char c = *s;
-    if (strncmp(s, "```", 3) == 0) {
-        return true;
-    }
     int n = 0;
     for (; *s != '\0' && *s != '\n'; s++) {
         if (*s == c) {
@@ -156,7 +158,7 @@ static size_t line_start(sink *k, const char *s)
         put(k, ' ');
         i++;
     }
-    if (rule_or_fence(s + i)) {
+    if (rule(s + i)) {
         return i + strcspn(s + i, "\n");
     }
     size_t h = strspn(s + i, "#");
@@ -195,47 +197,95 @@ static size_t html(const char *s)
         return e != NULL ? (size_t)(e - s) + 3 : strlen(s);
     }
     if (isalpha((unsigned char)s[1]) || s[1] == '/') {
-        size_t e = strcspn(s, ">\n");
-        return s[e] == '>' ? e + 1 : 0;
-    }
-    return 0;
-}
-
-/* A character the bundled font lacks sends its whole row to the system font: these, common in notes, become ASCII. All of them are
- * three bytes and none becomes longer. Returns the bytes read, 0 when s starts with anything else. */
-static size_t typography(sink *k, const char *s)
-{
-    static const struct {
-        char from[4], to[3];
-    } map[] = {{"\xe2\x86\x92", "->"}, {"\xe2\x86\x90", "<-"}, {"\xe2\x80\x98", "'"},  {"\xe2\x80\x99", "'"}, {"\xe2\x80\x9c", "\""},
-               {"\xe2\x80\x9d", "\""}, {"\xe2\x80\x93", "-"},  {"\xe2\x80\x94", "-"}, {"\xe2\x80\xa2", "-"}};
-    for (size_t m = 0; m < sizeof(map) / sizeof(map[0]); m++) {
-        if (strncmp(s, map[m].from, 3) == 0) {
-            for (const char *t = map[m].to; *t != '\0'; t++) {
-                put(k, *t);
+        for (size_t i = 1; i < SCAN_MAX && s[i] != '\0' && !(s[i] == '\n' && s[i + 1] == '\n'); i++) {
+            if (s[i] == '>') {
+                return i + 1;
             }
-            return 3;
         }
     }
     return 0;
 }
 
+static bool line_break_tag(const char *s)
+{
+    return (s[1] == 'b' || s[1] == 'B') && (s[2] == 'r' || s[2] == 'R') && (s[3] == '>' || s[3] == '/' || s[3] == ' ');
+}
+
+/* A character the bundled font lacks sends its whole row to the system font: these, common in notes, become ASCII. */
+static const char *const TYPOGRAPHY[][2] = {{"\xe2\x86\x92", "->"}, {"\xe2\x86\x90", "<-"}, {"\xe2\x80\x98", "'"},  {"\xe2\x80\x99", "'"}, {"\xe2\x80\x9c", "\""},
+                                            {"\xe2\x80\x9d", "\""}, {"\xe2\x80\x93", "-"},  {"\xe2\x80\x94", "-"}, {"\xe2\x80\xa2", "-"}};
+static const char *const ENTITIES[][2] = {{"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&#39;", "'"}, {"&nbsp;", " "}};
+
+/* s starts with a row's first text: puts the second one (never longer) and returns the bytes read; 0 = none of them. */
+static size_t swap(sink *k, const char *s, const char *const (*map)[2], size_t rows)
+{
+    for (size_t m = 0; m < rows; m++) {
+        size_t n = strlen(map[m][0]);
+        if (strncmp(s, map[m][0], n) == 0) {
+            for (const char *t = map[m][1]; *t != '\0'; t++) {
+                put(k, *t);
+            }
+            return n;
+        }
+    }
+    return 0;
+}
+
+#define SWAP(k, s, map) swap((k), (s), (map), sizeof(map) / sizeof((map)[0]))
+
+/* The line at s is a ``` fence: its length, else 0. */
+static size_t fence_len(const char *s)
+{
+    size_t i = strspn(s, " \t");
+    return strncmp(s + i, "```", 3) == 0 ? i + strcspn(s + i, "\n") : 0;
+}
+
+/* The lines of a code block, as they are, up to its closing fence (or the end). s is after the opening one. Returns the bytes read. */
+static size_t code_block(sink *k, const char *s)
+{
+    size_t i = 0, n;
+    while (s[i] == '\n') {
+        end_line(k);
+        i++;
+        if ((n = fence_len(s + i)) > 0) {
+            return i + n;
+        }
+        while (s[i] != '\0' && s[i] != '\n') {
+            if ((n = SWAP(k, s + i, TYPOGRAPHY)) == 0) {
+                if (s[i] != '\r') {
+                    put(k, s[i] == '\t' ? ' ' : s[i]);
+                }
+                n = 1;
+            }
+            i += n;
+        }
+    }
+    return i;
+}
+
+/* The start of a line at s: a whole code block, or the marks of a line of text. Returns the bytes read. */
+static size_t begin_line(sink *k, const char *s)
+{
+    size_t f = fence_len(s);
+    return f > 0 ? f + code_block(k, s + f) : line_start(k, s);
+}
+
 static void convert(sink *k, const char *s)
 {
-    size_t label_end = 0, link_end = 0; /* of the link being read: its label is shown, the rest skipped */
+    size_t label_end = 0, link_end = 0; /* of the link being read (link_end 0: none): its label is shown, the rest skipped */
     bool code = false;
-    for (size_t i = line_start(k, s); s[i] != '\0';) {
+    for (size_t i = begin_line(k, s); s[i] != '\0';) {
         char c = s[i];
         size_t end = 0, n;
-        if (c == '\n') {
+        if (link_end > 0 && i >= label_end) { /* (a tag inside the label may have gone past its end) */
+            i = i > link_end ? i : link_end;
+            link_end = 0;
+        } else if (c == '\n') {
             end_line(k);
             code = false;
             i++;
-            i += line_start(k, s + i);
-        } else if (link_end > 0 && i == label_end) {
-            i = link_end;
-            link_end = 0;
-        } else if ((n = typography(k, s + i)) > 0) {
+            i += begin_line(k, s + i);
+        } else if ((n = SWAP(k, s + i, TYPOGRAPHY)) > 0) {
             i += n;
         } else if (c == '`') {
             code = !code;
@@ -248,19 +298,22 @@ static void convert(sink *k, const char *s)
         } else if (c == '\\' && ispunct((unsigned char)s[i + 1])) {
             put(k, s[i + 1]);
             i += 2;
+        } else if (c == '&' && (n = SWAP(k, s + i, ENTITIES)) > 0) {
+            i += n;
         } else if (c == '!' && s[i + 1] == '[' && (n = link_len(s + i + 1, &end)) > 0) {
             i += 1 + n;
         } else if (c == '[' && link_end == 0 && (n = link_len(s + i, &end)) > 0) {
             label_end = i + end;
             link_end = i + n;
             i++;
-        } else if (c == '<' && (strncmp(s + i, "<http://", 8) == 0 || strncmp(s + i, "<https://", 9) == 0) && html(s + i) > 0) {
-            size_t e = i + html(s + i) - 1;
-            for (i++; i < e; i++) {
-                put(k, s[i]);
-            }
-            i++;
         } else if (c == '<' && (n = html(s + i)) > 0) {
+            if (strncmp(s + i, "<http://", 8) == 0 || strncmp(s + i, "<https://", 9) == 0) {
+                for (size_t u = i + 1; u < i + n - 1; u++) {
+                    put(k, s[u]);
+                }
+            } else if (line_break_tag(s + i)) {
+                end_line(k);
+            }
             i += n;
         } else if ((n = emphasis(s, i)) > 0) {
             i += n;
