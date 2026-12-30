@@ -1509,6 +1509,9 @@ static void discard_input(void)
  * full, wrapped, on the log screen (B returns). Once per message: fs_msg_show_long decides from the message sequence number. */
 static void show_long_error(session *s)
 {
+    if (s->go_home) {
+        return; /* HOME was pressed: leave first, the message waits for the way back */
+    }
     const fs_app *app = s->app;
     if (fs_cue_new_error(&s->cues, app->message_is_error, app->message_seq)) {
         fs_sound_play(FS_CUE_ERROR);
