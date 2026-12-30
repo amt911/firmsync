@@ -104,7 +104,7 @@ static void test_is_rate_limited(void)
     CHECK(!fs_rate_limit_hit(500, "0", false));
 }
 
-/* The real headers of each site (docs/RESEARCH.md § Apps: fuentes). */
+/* The real headers of each site (docs/RESEARCH.md § Apps: sources). */
 static void test_per_source_headers(void)
 {
     fs_rate_info i;
