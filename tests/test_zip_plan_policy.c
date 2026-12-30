@@ -26,6 +26,10 @@ static bool disk_fn(const char *path, bool want_hash, fs_extras_disk_info *info,
     const fake_sd *d = ctx;
     memset(info, 0, sizeof(*info));
     for (size_t i = 0; i < d->n; i++) {
+        const size_t n = strlen(path);
+        if (strncmp(d->files[i].path, path, n) == 0 && d->files[i].path[n] == '/') { /* a folder of a file that exists exists */
+            info->exists = info->is_dir = true;
+        }
         if (strcmp(d->files[i].path, path) == 0) {
             info->exists = true;
             if (want_hash) {

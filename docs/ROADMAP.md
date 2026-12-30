@@ -83,3 +83,6 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
    versión"). Done on `fix/zip-installed-elsewhere` (`docs/FINDINGS.md`); console step `docs/TESTING.md` § Apps — zip instalado por otra herramienta.
 18. **Faster downloads** (user, 2026-12-29: "la velocidad de descarga es insufrible"). On `fix/download-speed` (`docs/FINDINGS.md`); how
    much it gains is only known on a console: `docs/TESTING.md` § Velocidad de descarga.
+19. **Large zips: Vapecord** (user, 2026-12-29: "venga vale"). On `feat/large-zips`, with the larger receive buffer of item 18: a zip app may
+   have 480 files, 8 MiB each, 32 MiB together. Design `docs/superpowers/specs/2026-12-29-large-zips-design.md`; console steps
+   `docs/TESTING.md` § Apps — un zip grande.

@@ -141,11 +141,11 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
             out->nleft_out++;
             continue;
         }
-        if (nfiles == FS_EXTRAS_MAX_FILES) {
+        if (nfiles == FS_ZIPAPP_MAX_FILES) {
             return refuse(out, FS_ZIPAPP_TOO_MANY, entries[i].name);
         }
         total += entries[i].size;
-        if (entries[i].size > FS_EXTRAS_MAX_FILE_BYTES || total > FS_EXTRAS_MAX_BYTES) {
+        if (entries[i].size > FS_ZIPAPP_MAX_FILE_BYTES || total > FS_ZIPAPP_MAX_BYTES) {
             return refuse(out, FS_ZIPAPP_TOO_BIG, entries[i].name);
         }
         out->file_index[nfiles] = i;
@@ -188,11 +188,11 @@ const char *fs_zipapp_result_message(fs_zipapp_result r, fs_lang lang)
         return FS_TR(lang, "The .cia inside the zip is over 16 MiB, more than FirmSync unpacks.",
                      "El .cia del zip pasa de 16 MiB, más de lo que FirmSync descomprime.");
     case FS_ZIPAPP_TOO_MANY:
-        return FS_TR(lang, "The zip has too many files (at most 64 besides the .cia).",
-                     "El zip trae demasiados archivos (64 como máximo además del .cia).");
+        return FS_TR(lang, "The zip has too many files (at most 480 besides the .cia).",
+                     "El zip trae demasiados archivos (480 como máximo además del .cia).");
     case FS_ZIPAPP_TOO_BIG:
-        return FS_TR(lang, "The zip has a file over 4 MiB, or its files together are over 16 MiB.",
-                     "El zip trae un archivo de más de 4 MiB, o sus archivos juntos pasan de 16 MiB.");
+        return FS_TR(lang, "The zip has a file over 8 MiB, or its files together are over 32 MiB.",
+                     "El zip trae un archivo de más de 8 MiB, o sus archivos juntos pasan de 32 MiB.");
     case FS_ZIPAPP_NO_PAYLOAD:
         return FS_TR(lang, "The file named by payload in apps.ini is not at the top of the archive; nothing was written.",
                      "El archivo que nombra payload en apps.ini no está en la raíz del archivo descargado; no se escribió nada.");

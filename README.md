@@ -188,9 +188,9 @@ app, con `repo` (obligatorio) de dónde salen las versiones: `propietario/nombre
   `..`, absoluta, con `\` o `:`, dos entradas con el mismo nombre o un archivo que también es carpeta se rechazan enteros. Solo
   se admite **un** `.cia` por zip (más de uno: se rechaza, no se elige). El CIA se saca a `tmp/`, se valida como cualquier otro
   y pasa por el instalador del sistema; el resto de archivos van a la raíz de la SD con las mismas reglas que los extras
-  (64 archivos, 4 MiB cada uno, 16 MiB en total; nunca `boot.firm`, `luma/config.ini`, `3ds/firmsync/`...). Un archivo que
+  (480 archivos, 8 MiB cada uno, 32 MiB en total; nunca `boot.firm`, `luma/config.ini`, `3ds/firmsync/`...). Un archivo que
   FirmSync escribió y no has tocado se reemplaza dejando `.bak`; uno que cambiaste tú, o que ya estaba antes, se queda y el nuevo
-  va a `<archivo>.new`. En `gm9/` nunca se reemplaza. `state.json` guarda el hash de cada archivo escrito (hasta 256 entre todas
+  va a `<archivo>.new`. En `gm9/` nunca se reemplaza. `state.json` guarda el hash de cada archivo escrito (hasta 1024 entre todas
   las apps). `format = zip` no admite `asset`, `path` ni `cia_asset`, y `zip_asset` no vale con otro formato.
 - **Programas que arranca Luma** (`payload = <archivo>.firm`, solo con `format = zip`): para open_agb_firm (juegos de GBA), cuya
   versión es un `.7z` con el `.firm` y su base de juegos. El `.firm` va a `sdmc:/luma/payloads/`, **solo en la SD, nunca en la

@@ -150,14 +150,58 @@ static void test_json_rejections(void)
         CHECK_EQ_INT(s2.nzip, 0); /* the state is left as init */
     }
     /* too many records */
-    static char big[300000];
+    static char big[1200000];
     size_t n = (size_t)snprintf(big, sizeof(big), "{\"schema\":1,\"zip_files\":[");
     for (int i = 0; i <= FS_STATE_MAX_ZIPFILES; i++) {
         n += (size_t)snprintf(big + n, sizeof(big) - n, "%s{\"app\":\"N\",\"path\":\"sdmc:/f%d\",\"sha256\":" HX ",\"tag\":\"v\"}", i ? "," : "", i);
     }
     snprintf(big + n, sizeof(big) - n, "]}");
     CHECK(!fs_state_parse(big, FS_LANG_EN, &st, err, sizeof(err)));
-    CHECK(strstr(err, "256") != NULL);
+    CHECK(strstr(err, "1024") != NULL);
+}
+
+/* A state.json with every zip record taken, at the longest path, tag and `updated`, is still read back. */
+static void test_a_full_state_can_be_read(void)
+{
+    static fs_state_t st, back;
+    fs_state_init(&st);
+    char path[256], err[200];
+    for (int i = 0; i < FS_STATE_MAX_ZIPFILES; i++) {
+        memset(path, 'p', sizeof(path));
+        int n = snprintf(path, sizeof(path), "sdmc:/%04d", i);
+        path[n] = 'p';
+        path[255] = '\0';
+        CHECK(fs_state_set_zip_file(&st, "012345678901234567890123", path, H1, "0123456789012345678901234567890", "0123456789012345678901234567890"));
+    }
+    char *json = fs_state_serialize(&st);
+    CHECK(json != NULL);
+    CHECK(strlen(json) < FS_STATE_FILE_MAX / 4 * 3); /* room for the other lists */
+    CHECK(fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    CHECK_EQ_INT(back.nzip, 1024);
+    free(json);
+}
+
+/* A half-done install is known as such, also after a reload, until a whole one ends. */
+static void test_partial(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    CHECK(fs_state_set_zip_file(&st, "Other", "sdmc:/o", H1, "", ""));
+    CHECK(fs_state_set_zip_file(&st, "Vape", "sdmc:/a", H1, "v1", ""));
+    CHECK(!fs_state_zip_partial(&st, "Vape"));
+    CHECK(fs_state_set_zip_file(&st, "Vape", "sdmc:/b", H1, "", ""));
+    CHECK(fs_state_zip_partial(&st, "vape"));
+    char *json = fs_state_serialize(&st);
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    free(json);
+    CHECK(fs_state_zip_partial(&back, "Vape"));
+    fs_state_zip_complete(&back, "Vape", "v2", "2026-12-29");
+    CHECK(!fs_state_zip_partial(&back, "Vape"));
+    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/b")->tag, "v2");
+    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/b")->updated, "2026-12-29");
+    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/a")->tag, "v1");
+    CHECK(fs_state_zip_partial(&back, "Other"));
 }
 
 static void test_prune(void)
@@ -263,6 +307,8 @@ int main(void)
     test_cap_and_fits();
     test_json_round_trip_and_old_files();
     test_json_rejections();
+    test_a_full_state_can_be_read();
+    test_partial();
     test_prune();
     test_cia_asset();
     test_set_cia_for_keeps_other_files_records();

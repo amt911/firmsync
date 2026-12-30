@@ -514,3 +514,22 @@ first and creates the database only when AM says it is not available; never with
   200 ms per MiB of the "storing" (measured in Azahar); the rest is the SD.
 - Tried and dropped: an unrolled SHA-256, 5 % faster in Azahar (200 -> 189 ms per MiB), not worth new code in a checked function. Raising
   `CURLOPT_BUFFERSIZE` was not tried: a TLS record is 16 KiB at most.
+
+## Downloads were slow, the real cause: an 8 KiB receive buffer (2026-12-29)
+
+- The user's console with v0.9.1: five downloads at 311-449 KiB/s, storing 0.4-11 % of the time, `socket buffer 8192`. So neither the SD nor the
+  processor: the server may send only 8 KiB per round trip, and 8 KiB each 25 ms is about 330 KiB/s. v0.9.1's two changes were not the cause.
+- `on_socket` (`src/net.c`) raises `SO_RCVBUF` to 64 KiB, or 32 KiB if that is refused, before the connection opens. ftpd uses 32 KiB on the 3DS
+  (`include/ftpSession.h`). Azahar cannot show the gain (its sockets are the PC's); the log's `socket buffer` says what the console took.
+
+## A plan of hundreds of files: count the trips to the card (2026-12-29)
+
+- Vapecord's zip (364 files) took 33 s to plan in Azahar: 1550 looks at the SD at about 12 ms each, most of them at the folders of each path and
+  at files inside folders that did not exist. `fs_extras_plan_build_ex` now keeps what it knows of the last folder, and skips everything
+  inside a missing one: 9 s. Writing is about 0.2 s per file (safe write: temporary file, re-read, rename, log), and stays so.
+- The check of an installed Vapecord stopped the screen for 12 s even without hashes: one `lstat` per file is about 33 ms. Listing each folder
+  once (`fs_files_in_folder`) takes 0.2 s for the 364 files.
+- The fake SDs of the tests had files whose folders did not "exist", which no card has: they now report the folders too.
+- A UTF-8 name (`Pavé`) reaches the SD intact through libarchive and newlib in Azahar.
+- An install that stops half-way (closing the app does it now, between two files) used to leave records with the new tag: the next check
+  said "Up to date". Those records have an empty tag now, and the app shows as an unknown version until an install ends.

@@ -76,6 +76,13 @@ static void test_zip_status(void)
     CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UP_TO_DATE);
     in.files_tag = "nightly"; /* a tag that cannot be ordered: offered */
     CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UPDATE);
+    in.files_tag = "v2.2.0";
+    in.files_partial = true; /* an install of it stopped half-way */
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UNKNOWN_VERSION);
+    CHECK_EQ_STR(tag, "");
+    in.files_tag = "v2.1.0"; /* an update stays an update */
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UPDATE);
+    in.files_partial = false;
     in.files_intact = false; /* the user changed a recorded file */
     in.files_tag = "v2.2.0";
     CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UNKNOWN_VERSION);

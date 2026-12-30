@@ -174,10 +174,15 @@ size_t fs_extras_to_write(const fs_extras_plan *plan)
 }
 
 /* FAT's own quirks that would make two names one, or a name vanish: why `rel` is refused, or NULL. */
-static const char *name_problem(const char *rel, fs_lang lang)
+static const char *name_problem(const char *rel, bool zip, fs_lang lang)
 {
     bool start = true;
     for (const unsigned char *p = (const unsigned char *)rel; *p != '\0'; p++) {
+        if (zip && p[0] == 0xC3 && p[1] >= 0xA0 && p[1] <= 0xBE && p[1] != 0xB7) { /* U+00E0..U+00FE but the division sign */
+            p++;
+            start = false;
+            continue;
+        }
         if (*p >= 0x80) {
             return FS_TR(lang, "Only plain ASCII names are copied (FAT folds other letters its own way).",
                          "Solo se copian nombres ASCII sencillos (FAT trata las demás letras a su manera).");
@@ -266,12 +271,26 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
         return refuse(plan, FS_EXTRAS_ODD_ENTRY, shortmsg, FS_TR(lang, "Links and special entries are never followed or copied.", "Los enlaces y entradas especiales no se siguen ni se copian."));
     }
     /* Limits first: nothing is looked at beyond them. */
-    if (scan->truncated || scan->n > FS_EXTRAS_MAX_FILES) {
+    const bool zip = prev != NULL;
+    if (zip) {
+        uint64_t sum = 0;
+        bool over = scan->truncated || scan->n > FS_ZIPAPP_MAX_FILES;
+        for (size_t i = 0; i < scan->n && !over; i++) {
+            over = scan->files[i].size > FS_ZIPAPP_MAX_FILE_BYTES;
+            sum += scan->files[i].size;
+        }
+        if (over || sum > FS_ZIPAPP_MAX_BYTES) {
+            return refuse(plan, scan->truncated || scan->n > FS_ZIPAPP_MAX_FILES ? FS_EXTRAS_TOO_MANY : FS_EXTRAS_TOO_BIG,
+                          FS_TR(lang, "Zip: over the limits; none copied.", "Zip: pasa de los límites; no se copia nada."),
+                          FS_TR(lang, "At most 480 files, 8 MiB each and 32 MiB together.", "Como máximo 480 archivos, 8 MiB cada uno y 32 MiB en total."));
+        }
+    }
+    if (!zip && (scan->truncated || scan->n > FS_EXTRAS_MAX_FILES)) {
         return refuse(plan, FS_EXTRAS_TOO_MANY, FS_TR(lang, "Extras: more than 64 files; none copied.", "Extras: más de 64 archivos; no se copia nada."),
                       FS_TR(lang, "An app's extras are at most 64 files.", "Los extras de una app son 64 archivos como máximo."));
     }
     uint64_t total = 0;
-    for (size_t i = 0; i < scan->n; i++) {
+    for (size_t i = 0; i < scan->n && !zip; i++) {
         if (scan->files[i].size > FS_EXTRAS_MAX_FILE_BYTES) {
             return refuse(plan, FS_EXTRAS_TOO_BIG, FS_TR(lang, "Extras: a file is over 4 MiB; none copied.", "Extras: un archivo pasa de 4 MiB; no se copia nada."),
                           FS_TR(lang, "Each extra is read into memory to be written: at most 4 MiB.", "Cada extra se lee en memoria para escribirlo: 4 MiB como máximo."));
@@ -308,7 +327,7 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
             why = fs_path_result_message(pr, lang);
         }
         if (pr == FS_PATH_OK) {
-            why = name_problem(f->rel, lang);
+            why = name_problem(f->rel, zip, lang);
             if (why != NULL) {
                 pr = FS_PATH_BAD_CHAR;
             }
@@ -353,14 +372,18 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
     }
 
     /* The plan itself, with what the SD has at every place it will touch. */
+    bool no_dir = false; /* the folder of this file does not exist: neither does anything in it (each look costs about 12 ms) */
     for (size_t i = 0; i < scan->n; i++) {
         fs_extra_item *it = &plan->items[i];
         const char *rel = scan->files[i].rel;
         it->size = scan->files[i].size;
         memcpy(it->sha256, scan->files[i].sha256, FS_SHA256_SIZE);
 
-        /* a file where a folder of the path should be */
-        for (const char *slash = strchr(it->dest + SD_PREFIX_LEN, '/'); slash != NULL; slash = strchr(slash + 1, '/')) {
+        /* a file where a folder of the path should be (the previous file's folder has just been looked at) */
+        const size_t dirlen = (size_t)(strrchr(it->dest, '/') - it->dest);
+        const bool same_dir = i > 0 && strncmp(plan->items[i - 1].dest, it->dest, dirlen + 1) == 0 && strchr(plan->items[i - 1].dest + dirlen + 1, '/') == NULL;
+        no_dir = same_dir && no_dir;
+        for (const char *slash = same_dir ? NULL : strchr(it->dest + SD_PREFIX_LEN, '/'); slash != NULL; slash = strchr(slash + 1, '/')) {
             char parent[FS_PATH_MAX];
             size_t n = (size_t)(slash - it->dest);
             memcpy(parent, it->dest, n);
@@ -373,10 +396,15 @@ fs_extras_result fs_extras_plan_build_ex(const fs_config_t *cfg, const fs_state_
             if (pinfo.exists && !pinfo.is_dir) {
                 return blocked(plan, rel, lang, FS_TR(lang, "A file is where a folder of this path should be.", "Hay un archivo donde debería haber una carpeta de esta ruta."));
             }
+            if (!pinfo.exists) {
+                no_dir = true;
+                break;
+            }
         }
 
         fs_extras_disk_info dinfo;
-        fs_extras_result r = probe_target(it->dest, rel, disk, ctx, lang, plan, &dinfo);
+        memset(&dinfo, 0, sizeof(dinfo));
+        fs_extras_result r = no_dir ? FS_EXTRAS_OK : probe_target(it->dest, rel, disk, ctx, lang, plan, &dinfo);
         if (r != FS_EXTRAS_OK) {
             return r;
         }

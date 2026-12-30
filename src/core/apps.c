@@ -176,6 +176,10 @@ fs_app_status fs_zip_status_of(const fs_app_entry_t *app, const fs_zip_installed
         tag = in->files_tag != NULL ? in->files_tag : "";
         s = release_vs_record(app, tag, in->files_updated != NULL ? in->files_updated : "", latest, false);
     }
+    if (in->files_partial && s == FS_APP_UP_TO_DATE) {
+        s = FS_APP_UNKNOWN_VERSION;
+        tag = "";
+    }
     if (installed_tag != NULL) {
         *installed_tag = tag;
     }
