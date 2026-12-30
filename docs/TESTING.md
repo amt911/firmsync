@@ -656,6 +656,8 @@ No escribe en la NAND. Usa la misma consola, la misma Wi-Fi y la misma app en la
 5. En `sdmc:/3ds/firmsync/log.txt` (con la v0.9.1: 311-449 KiB/s y `socket buffer 8192`) busca `perf download:`. Manda esas líneas y di si es una Old o una New 3DS: dicen los KiB/s y
    cuánto tiempo se fue en guardar. Ahora debe decir `socket buffer 32768`.
 6. Si sale el error 28 (tiempo agotado), manda la línea `perf request failed:`: dice en qué fase se quedó.
+7. Pulsa **B** a mitad de la descarga de GodMode9. PASS: su tarjeta sigue diciendo que hay actualización y el botón vuelve a descargarla sin
+   comprobar otra vez. Con HOME: sale al menú sin que aparezca antes ningún diálogo.
 
 ## Sonidos del menú
 

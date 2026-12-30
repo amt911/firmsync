@@ -90,3 +90,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
 21. **3D menus** (user, 2026-12-30: "ponte con el 3d"). On `feat/menu-3d`: with the 3D slider up the selected row stands out, and the text goes back to
     400 px (the console has one or the other). Design `docs/superpowers/specs/2026-12-30-menu-3d-design.md`; how the depth looks is the user's to
     say: `docs/TESTING.md` § Menús en 3D.
+22. **What a cancel leaves behind** (user, 2026-12-30: "arregla los detalles menores"). On `fix/cancel-details`: a cancelled Luma3DS or GodMode9
+    download can be started again at once, no dialog opens after a HOME press, and a reinstall that changed nothing leaves no mark.
