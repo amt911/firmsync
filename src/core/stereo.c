@@ -24,6 +24,15 @@ float fs_stereo_follow(float depth, float slider, unsigned dt_ms)
     return depth - step > slider ? depth - step : slider;
 }
 
+bool fs_stereo_step(bool on, float *depth, float slider, unsigned dt_ms)
+{
+    *depth = on ? fs_stereo_follow(*depth, slider, dt_ms) : 0.0f;
+    bool next = fs_stereo_next(on, *depth > slider ? *depth : slider);
+    if (!next)
+        *depth = 0.0f;
+    return next;
+}
+
 float fs_stereo_dx(float level, float slider, fs_eye eye)
 {
     float s = slider < 0.0f ? 0.0f : slider > 1.0f ? 1.0f : slider;

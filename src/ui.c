@@ -944,29 +944,32 @@ static void draw_app_list(fs_ui *ui, const fs_ui_app_row *rows, int n, float sel
         if (fs_stereo_row_lift(sel_px, (float)(LIST_ROW_PITCH * i), (float)LIST_ROW_PITCH) == 0.0f)
             draw_app_row(ui, &rows[i], fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px), in);
     list_scissor(ui, false, top, bottom);
+    lift(ui, 0);
     if (n > FS_UI_APPS_VISIBLE) { /* scroll position */
+        const float bx = ui->stereo ? 396 : 394; /* in 3D, clear of the selected row in both eyes */
         float th = 188.0f * FS_UI_APPS_VISIBLE / (float)n;
         float ty = 36.0f + (188.0f - th) * scroll_px / (float)(LIST_ROW_PITCH * (n - FS_UI_APPS_VISIBLE));
-        rrect(ui, 394, 36, 3, 188, 1.5f, C_CARD_LINE);
-        rrect(ui, 394, ty, 3, th, 1.5f, C_OK); /* rrect snaps the edges: the thumb moves in whole pixels, its height may change by 1 px while it moves */
+        rrect(ui, bx, 36, 3, 188, 1.5f, C_CARD_LINE);
+        rrect(ui, bx, ty, 3, th, 1.5f, C_OK); /* rrect snaps the edges: the thumb moves in whole pixels, its height may change by 1 px while it moves */
     }
-    lift(ui, 0);
     if (n <= 0)
         return; /* an empty list has no row to frame */
     /* The selected row (two of them while the frame moves) last: in 3D it is in front of everything else. */
     const int over = grow > 0.0f ? 1 : 0; /* it grows by less than a pixel above and below */
     list_scissor(ui, true, top - over, bottom + over);
+    float most = 0.0f; /* the frame goes with the row that is further out */
     for (int i = first; i <= first + FS_UI_APPS_VISIBLE && i < n; i++) {
         float out = fs_stereo_row_lift(sel_px, (float)(LIST_ROW_PITCH * i), (float)LIST_ROW_PITCH);
         if (out > 0.0f) {
+            most = out > most ? out : most;
             const float y = fs_shape_snap((float)(top + LIST_ROW_PITCH * i) - scroll_px);
             lift(ui, FS_STEREO_ROW + (FS_STEREO_SELECTED - FS_STEREO_ROW) * out);
             zoom(ui, 1.0f + grow * out, 200, y + 17);
             draw_app_row(ui, &rows[i], y, in);
         }
     }
-    lift(ui, FS_STEREO_SELECTED);
-    zoom(ui, 1.0f + grow, 200, (float)top + sel_px - scroll_px + 17);
+    lift(ui, FS_STEREO_ROW + (FS_STEREO_SELECTED - FS_STEREO_ROW) * most);
+    zoom(ui, 1.0f + grow * most, 200, (float)top + sel_px - scroll_px + 17);
     ring(ui, 8 + in, (float)top + sel_px - scroll_px, 384 - 2 * in, 34, C_OK);
     zoom(ui, 1, 0, 0);
     lift(ui, 0);
@@ -1317,12 +1320,10 @@ static void stereo_update(fs_ui *ui)
         return;
     const uint64_t now = (uint64_t)osGetTime();
     const float slider = osGet3DSliderState();
-    if (ui->stereo && now > ui->frame_ms)
-        ui->depth = fs_stereo_follow(ui->depth, slider, now - ui->frame_ms > 1000 ? 1000u : (unsigned)(now - ui->frame_ms));
-    bool on = fs_stereo_next(ui->stereo, ui->stereo && ui->depth > slider ? ui->depth : slider); /* off only once everything is flat again */
+    const uint64_t dt = now > ui->frame_ms ? now - ui->frame_ms : 0;
+    bool on = fs_stereo_step(ui->stereo, &ui->depth, slider, dt > 1000 ? 1000u : (unsigned)dt);
     if (on == ui->stereo)
         return;
-    ui->depth = 0.0f;
     gpu_idle();
     ui->stereo = on;
     if (on)

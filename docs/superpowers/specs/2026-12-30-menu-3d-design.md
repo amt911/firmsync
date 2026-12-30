@@ -29,4 +29,4 @@ fondo y que sobresalga más… cuando seleccionas una la sensación es que se le
   texels averaged into one pixel, so no letter changes shape or moves; and the depth follows the slider over 250 ms, both ways, before 3D goes off.
 - **Depth**, in px at full slider: background -10, rows -6, header, footer and log 0, cards 5, pills 9, selected row 10 (16 from the others, it was 6).
 - **A background to sink**: faint scattered dots, only in 3D. Not a grid: the eyes can match a regular pattern with itself, at a wrong depth.
-- **The selected row grows 4.5 % as it rises.** Coming nearer without growing reads as shrinking. The other rows are 6 px narrower on each side, to leave room.
+- **The selected row grows 4.5 % as it rises.** Coming nearer without growing reads as shrinking. The rows are 10 px narrower on each side, to leave room.

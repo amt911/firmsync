@@ -688,7 +688,7 @@ No escribe en la NAND. Hace falta una consola con pantalla 3D (3DS, 3DS XL, New 
 
 1. Con el deslizador 3D abajo, abre FirmSync. PASS: igual que la versión anterior, con el texto nítido.
 2. En la página Apps, sube el deslizador poco a poco. PASS: la fila elegida sobresale, las demás se hunden y detrás hay puntos tenues. Las letras se
-   suavizan, pero no cambian de forma ni de sitio. Di si el cambio sigue siendo molesto.
+   suavizan, pero conservan su forma; las filas se estrechan un poco al hundirse. Di si el cambio sigue siendo molesto.
 3. Mueve la selección con la cruceta, también manteniéndola pulsada. PASS: una fila baja mientras la otra sube, sin verse doble, y la que sube no parece encoger.
 4. En la página Firmware: las dos tarjetas sobresalen un poco y sus etiquetas de estado algo más.
 5. Sube y baja el deslizador con el registro abierto (SELECT), con una pregunta en pantalla y durante una descarga. PASS: nada se corta ni se cuelga.

@@ -55,6 +55,21 @@ static void test_follow(void)
     CHECK(fs_stereo_follow(0.25f, 1.0f, 0) == 0.25f);
 }
 
+static void test_step(void)
+{
+    float d = 0.7f;
+    CHECK(!fs_stereo_step(false, &d, 0.05f, 16)); /* off: the slider alone decides, and nothing is deep */
+    CHECK(d == 0.0f);
+    CHECK(fs_stereo_step(false, &d, 1.0f, 5000)); /* it turns on flat, however long the last frame took */
+    CHECK(d == 0.0f);
+    CHECK(fs_stereo_step(true, &d, 1.0f, 125));
+    CHECK(d == 0.5f);
+    CHECK(fs_stereo_step(true, &d, 0.0f, 50)); /* slider down: still on while there is depth to take away */
+    CHECK(d > 0.29f && d < 0.31f);
+    CHECK(!fs_stereo_step(true, &d, 0.0f, 250));
+    CHECK(d == 0.0f);
+}
+
 static void test_row_lift(void)
 {
     CHECK(fs_stereo_row_lift(76, 76, 38) == 1.0f);
@@ -71,6 +86,7 @@ int main(void)
     test_next();
     test_dx();
     test_follow();
+    test_step();
     test_row_lift();
     return CHECK_DONE();
 }
