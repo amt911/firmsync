@@ -96,3 +96,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
     behind, and 3D keeps the 800 px mode's letters. Replaces item 21's depths and its "text goes back to 400 px". Pending: the user's console.
 24. **mGBA** (user, 2026-12-30: "también quiero que añadas mgba"). On `feat/zip-only-cia`: `only_cia = true` installs an archive's CIA and leaves its
     files out. Real release installed in the emulator. Pending: the user's console.
+25. **3D without dots or narrow rows** (user, 2026-12-30, after v0.12.0 on a console). On `fix/3d-rework`: last section of the 3D design. The
+    user tried two test builds on a console and chose the softer one (B).

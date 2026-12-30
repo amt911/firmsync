@@ -76,7 +76,7 @@ FONT_OFL	:=	romfs/OFL-NotoSans.txt
 FONT_CHARS	:=	$(BUILD)/font-chars.txt
 
 APP_TITLE	:=	FirmSync
-APP_DESCRIPTION	:=	Actualiza Luma3DS y GodMode9
+APP_DESCRIPTION	:=	Updates Luma3DS and GodMode9
 APP_AUTHOR	:=	amt911
 ICON		:=	resources/icon.png
 
