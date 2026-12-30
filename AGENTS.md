@@ -6,7 +6,7 @@ folder), and **keeps the CTRNAND `boot.firm` in sync with the SD one** so the co
 without an SD card — the two things Universal-Updater leaves to be done by hand (Luma ≥ 12.0 copies
 itself to CTRNAND on its first boot; FirmSync detects and fixes any remaining mismatch). It writes
 to the console's NAND, so **safety has priority over features**. Public repo (GPLv3) by Andrés;
-interface in English by default, switchable to Spanish; docs for the user in Spanish.
+interface in English by default, switchable to Spanish; everything else in English.
 
 **This file is `AGENTS.md`, read by every agent.** Codex reads it directly; Claude Code reads
 `CLAUDE.md`, which only imports it. Edit rules here (or in their `docs/agents/` document), never in
@@ -337,8 +337,8 @@ Detail: `~/.claude/lessons/decomp-recomp-projects.md` (user scope).
   its code.
 - **Language:** the app's interface is **English by default and switchable to Spanish** (user,
   2026-12-09) — every on-screen string exists in both: UI labels in `src/core/ui_text.c`, messages
-  through `FS_TR(lang, en, es)` (`include/core/i18n.h`). Docs for the user (README, `docs/TESTING.md`,
-  `docs/RESEARCH.md`) in Spanish; code, identifiers, comments, commits and this file in English.
+  through `FS_TR(lang, en, es)` (`include/core/i18n.h`). Everything else is in English (user,
+  2026-12-30): README, docs, release notes, code, comments, commits.
 - **Keep ROADMAP, FACTS, FINDINGS and RESEARCH current in the same change** — a milestone finished,
   a fact verified, a gotcha paid for. A *(planned)* command that starts existing moves to the
   runnable list in the same change.

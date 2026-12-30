@@ -1,5 +1,5 @@
 /* Release parsers for Codeberg, GitLab and Universal-DB, against trimmed real responses
- * (tests/fixtures/, docs/RESEARCH.md § Apps: fuentes) plus hand-made variants. */
+ * (tests/fixtures/, docs/RESEARCH.md § Apps: sources) plus hand-made variants. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

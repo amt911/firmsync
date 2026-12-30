@@ -418,7 +418,7 @@ first and creates the database only when AM says it is not available; never with
 - `tools/sharpen-fonts.py` (run by the font rules, self-test in `make test`) maps every 4-bit alpha value through a contrast
   curve: <= 3 transparent, >= 12 opaque, the rest stretched. It works on each value alone, so the sheets' tile order does not
   matter. Measured on the same shot: 1261 -> 1467 fully lit pixels, 4356 -> 4101 mid-tones; the stems look harder, curves stay
-  smooth. *(Azahar; the console look is the user's check, `docs/TESTING.md` § Texto nítido step 7)*
+  smooth. *(Azahar; the console look is the user's check, `docs/TESTING.md` § Crisp text step 7)*
 
 ## UI demo in Azahar: which button opens a dialog (ui-polish, 2026-12-11)
 

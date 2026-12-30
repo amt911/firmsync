@@ -1,41 +1,41 @@
-# Entrada de FirmSync en Universal-DB (preparada, NO enviada)
+# FirmSync's Universal-DB entry (prepared, NOT submitted)
 
-`firmsync.json` es el borrador de la entrada de FirmSync para [Universal-DB](https://db.universal-team.net) (base de datos de
-Universal-Updater). **Nadie ha abierto nada en su repositorio**: enviarla es decisión tuya.
+`firmsync.json` is the draft of FirmSync's entry for [Universal-DB](https://db.universal-team.net) (Universal-Updater's
+database). **Nobody has opened anything in their repository**: submitting it is the maintainer's decision.
 
-## Antes de enviar (requisitos, en este orden)
+## Before submitting (requirements, in this order)
 
-1. **OBLIGATORIO — prueba en una 3DS real.** Las reglas de Universal-DB exigen pruebas en hardware original; un emulador como Azahar no basta.
-   Hasta que pruebes FirmSync en tu consola (ver [`docs/TESTING.md`](../TESTING.md)), no la envíes.
-2. **El texto del PR o de la issue lo escribes tú.** Su política prohíbe usar un LLM para redactar las descripciones de PRs e
-   issues. También prohíbe usar un LLM para generar código u otros recursos *de la propia Universal-DB*: este `firmsync.json` lo
-   redactó un asistente, así que **reescríbelo tú a mano** (son 7 líneas) y no copies el archivo tal cual.
-3. **Declara el uso de LLM como `"yes"`** (`llm_generation`). FirmSync tiene commits atribuidos a Claude, así que `"minor"` no
-   es válido: esa categoría exige que no haya commits atribuidos a un LLM. Declarar mal el uso puede hacer que quiten la app.
-4. Comprueba que hay una release publicada con `FirmSync.3dsx` y `FirmSync.cia` (Universal-DB lee las descargas de GitHub Releases).
+1. **REQUIRED — a test on a real 3DS.** Universal-DB's rules demand tests on original hardware; an emulator such as Azahar is not enough.
+   Do not submit it until you have tested FirmSync on your console (see [`docs/TESTING.md`](../TESTING.md)).
+2. **You write the text of the PR or issue.** Their policy forbids using an LLM to write the descriptions of PRs and
+   issues. It also forbids using an LLM to generate code or other assets *of Universal-DB itself*: this `firmsync.json` was
+   written by an assistant, so **rewrite it by hand** (it is 7 lines) and do not copy the file as it is.
+3. **Declare the use of an LLM as `"yes"`** (`llm_generation`). FirmSync has commits attributed to Claude, so `"minor"` is not
+   valid: that category requires that no commit is attributed to an LLM. A wrong declaration can get the app removed.
+4. Check that there is a published release with `FirmSync.3dsx` and `FirmSync.cia` (Universal-DB reads the downloads from GitHub Releases).
 
-## Qué lleva la entrada
+## What the entry holds
 
-| Campo | Valor | De dónde sale |
+| Field | Value | Where it comes from |
 | --- | --- | --- |
-| `github` | `amt911/firmsync` | el repositorio; el resto (título, autor, descripción, licencia, versión, descargas) lo rellena su script desde la API de GitHub |
-| `systems` | `["3DS"]` | solo 3DS |
-| `categories` | `["utility"]` | herramienta |
-| `unique_ids` | `[1006871]` | `APP_UNIQUE_ID` 0xF5D17 del `Makefile` (el ID único del CIA) |
-| `llm_generation` | `"yes"` | regla de LLM de arriba |
-| `icon` | `resources/icon.png` (48x48) | URL raw de GitHub |
-| `image` | `resources/banner.png` (256x128) | URL raw de GitHub |
+| `github` | `amt911/firmsync` | the repository; their script fills in the rest (title, author, description, licence, version, downloads) from the GitHub API |
+| `systems` | `["3DS"]` | 3DS only |
+| `categories` | `["utility"]` | a tool |
+| `unique_ids` | `[1006871]` | `APP_UNIQUE_ID` 0xF5D17 in the `Makefile` (the CIA's unique ID) |
+| `llm_generation` | `"yes"` | the LLM rule above |
+| `icon` | `resources/icon.png` (48x48) | GitHub raw URL |
+| `image` | `resources/banner.png` (256x128) | GitHub raw URL |
 
-Las URL `raw.githubusercontent.com/.../main/resources/...` apuntan a `main` del repositorio, así que solo funcionan cuando esos
-archivos estén en `main`.
+The `raw.githubusercontent.com/.../main/resources/...` URLs point to the repository's `main`, so they only work once those
+files are in `main`.
 
-## Cómo enviarla (dos caminos)
+## How to submit it (two ways)
 
-- **Issue** de petición de app en `Universal-Team/db`, con la plantilla que ofrecen; es lo más corto.
-- **Pull request** que añade `source/apps/firmsync.json` (el nombre del archivo es el del título, en minúsculas) con el JSON, tras
-  hacer un fork del repositorio. Sigue su `CONTRIBUTING.md`.
+- **An issue** requesting the app in `Universal-Team/db`, with the template they offer; it is the shortest way.
+- **A pull request** that adds `source/apps/firmsync.json` (the file is named after the title, in lower case) with the JSON, after
+  forking the repository. Follow their `CONTRIBUTING.md`.
 
-Fuentes: `CONTRIBUTING.md` y `README.md` de `Universal-Team/db`; las citas exactas están en `docs/FACTS.md` § Universal-DB entry.
+Sources: `CONTRIBUTING.md` and `README.md` of `Universal-Team/db`; the exact quotes are in `docs/FACTS.md` § Universal-DB entry.
 
-El campo `llm_generation` y sus valores (`no`, `minor`, `yes`) están comprobados en entradas actuales de `Universal-Team/db`
-(`source/apps/universal-updater.json:14`, `3dbbs.json:9`); ver `docs/FACTS.md`.
+The `llm_generation` field and its values (`no`, `minor`, `yes`) were checked against current entries of `Universal-Team/db`
+(`source/apps/universal-updater.json:14`, `3dbbs.json:9`); see `docs/FACTS.md`.
