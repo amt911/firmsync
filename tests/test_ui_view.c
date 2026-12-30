@@ -1188,6 +1188,14 @@ static void test_update_all_texts(void)
     CHECK_EQ_STR(msg, "2 of 3 updated; failed: A.");
     fs_ui_build_install_all_result(FS_LANG_ES, 2, 3, NULL, 0, 0, NULL, FS_ALL_STOP_NONE, msg, sizeof(msg), true);
     CHECK_EQ_STR(msg, "2 de 3 actualizadas.");
+    char name[40];
+    fs_ui_update_name("ftpd", "v3.1", "v3.2.1", name, sizeof(name));
+    CHECK_EQ_STR(name, "ftpd: v3.1 -> v3.2.1");
+    fs_ui_update_name("ftpd", "", "v3.2.1", name, sizeof(name)); /* no tag recorded */
+    CHECK_EQ_STR(name, "ftpd: v3.2.1");
+    char small[10];
+    fs_ui_update_name("ftpd", "v3.1", "v3.2.1", small, sizeof(small));
+    CHECK_EQ_STR(small, "ftpd: v3.");
 }
 
 static void test_self_pill_and_chip(void)

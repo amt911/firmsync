@@ -139,6 +139,9 @@ bool fs_app_part_offered(fs_part_status part, fs_part_status other);
  * past outmax. */
 size_t fs_apps_with_status(const fs_app_status *status, const bool *eligible, size_t n, fs_app_status want, size_t *out, size_t outmax);
 
+/* Can "Update all" take an app of these two parts? Not when a part it would write has an unknown version. */
+bool fs_app_update_all_ok(fs_part_status dsx, fs_part_status cia);
+
 const char *fs_app_status_message(fs_app_status s, fs_lang lang);
 
 #endif

@@ -583,6 +583,19 @@ static void test_with_update(void)
     CHECK_EQ_INT(out[0], 1);
 }
 
+/* An app of two formats is "Update available" when one part has an update, even if the other part's version is unknown (a file
+ * the user changed, say): "Update all" would replace that part without a word, so it leaves the app to X. */
+static void test_update_all_ok(void)
+{
+    const fs_part_status up = {true, FS_APP_UPDATE}, same = {true, FS_APP_UP_TO_DATE}, unk = {true, FS_APP_UNKNOWN_VERSION},
+                         absent = {false, FS_APP_UNKNOWN_VERSION};
+    CHECK(fs_app_update_all_ok(up, same));
+    CHECK(fs_app_update_all_ok(up, absent)); /* a part the release lacks is not written */
+    CHECK(fs_app_update_all_ok(absent, up));
+    CHECK(!fs_app_update_all_ok(unk, up));
+    CHECK(!fs_app_update_all_ok(up, unk));
+}
+
 int main(void)
 {
     test_not_installed();
@@ -601,5 +614,6 @@ int main(void)
     test_installed_title();
     test_with_status();
     test_with_update();
+    test_update_all_ok();
     return CHECK_DONE();
 }

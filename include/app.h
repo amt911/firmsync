@@ -394,7 +394,7 @@ void fs_app_hash(fs_app *app, const void *data, size_t len, uint8_t out[FS_SHA25
 /* Indices of the apps "Install everything missing" would install (checked, not installed, offered), in file order;
  * the return value is the count, even past outmax. */
 size_t fs_app_missing(const fs_app *app, size_t *out, size_t outmax);
-/* The same for "Update all": the installed apps with an update. Not the ones whose version is unknown. */
+/* The same for "Update all": the installed apps with an update. Not the ones whose version, or that of one of their parts, is unknown. */
 size_t fs_app_updates(const fs_app *app, size_t *out, size_t outmax);
 
 /* ===== CTRNAND sync (milestone 6, src/app_ctrnand.c) ===================================================== */

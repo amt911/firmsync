@@ -945,8 +945,22 @@ static void ui_keep_questions(session *s, int only)
     }
 }
 
+/* How installing one app ended. */
+typedef enum {
+    INST_DONE,     /* installed */
+    INST_PARTIAL,  /* installed, but not all of it: its extra files or its record failed (said on screen and in the log) */
+    INST_DECLINED, /* the user said No / B */
+    INST_FAILED,   /* it failed for a reason that only concerns this app */
+    INST_STOP,     /* it failed for a reason every other app would hit too: see app->fail_kind */
+} inst_result;
+
+static inst_result failed_result(const fs_app *app)
+{
+    return app->fail_kind == FS_FAIL_NONE || app->fail_kind == FS_FAIL_APP ? INST_FAILED : INST_STOP;
+}
+
 /* The second question: AM refused because that version (or a newer one) is installed. */
-static void ui_ask_reinstall(session *s, int i)
+static inst_result ui_ask_reinstall(session *s, int i)
 {
     const fs_app_entry_t *e = &s->app->cfg.apps[i];
     const fs_app_rt *rt = &s->app->apps[i];
@@ -956,26 +970,32 @@ static void ui_ask_reinstall(session *s, int i)
     build_model(s);
     if (fs_ui_confirm(s->ui, &s->model, title, shown, 5, true)) {
         begin_busy(s, FS_TR(s->app->lang, "Reinstalling. Do not turn off the console.", "Reinstalando. No apagues la consola."), -1);
+        inst_result r;
         if (fs_app_cia_reinstall(s->app, i)) {
+            r = s->app->message_is_error ? INST_PARTIAL : INST_DONE;
             fs_app_keep_sync(s->app, i);
+        } else {
+            r = failed_result(s->app);
         }
         end_busy(s);
         ui_keep_questions(s, i);
-    } else {
-        fs_app_cia_discard(s->app, i);
-        fs_app_notice(s->app, false, FS_TR(s->app->lang, "Reinstall cancelled: nothing was removed.", "Reinstalación cancelada: no se quitó nada."));
+        return r;
     }
+    fs_app_cia_discard(s->app, i);
+    fs_app_notice(s->app, false, FS_TR(s->app->lang, "Reinstall cancelled: nothing was removed.", "Reinstalación cancelada: no se quitó nada."));
+    return INST_DECLINED;
 }
 
 /* Downloads and writes app `i` (the confirmation, when there is one, came before); then, if AM said that
- * version is already installed, the second question. */
-static bool ui_install(session *s, int i)
+ * version is already installed, the second question, whose answer is then the result. */
+static inst_result ui_install(session *s, int i)
 {
     progress_ctx p = {s, s->app->cfg.apps[i].name, 0, false};
     snprintf(s->label, sizeof(s->label), FS_TR(s->app->lang, "Downloading %s…", "Descargando %s…"), p.name);
     begin_busy(s, FS_TR(s->app->lang, "Installing from GitHub. Do not turn off the console.",
                         "Instalando desde GitHub. No apagues la consola."), 0);
     bool ok = fs_app_install_app(s->app, i, on_ui_progress, &p);
+    inst_result r = !ok ? failed_result(s->app) : s->app->message_is_error ? INST_PARTIAL : INST_DONE;
     if (ok) {
         fs_app_keep_sync(s->app, i); /* the settings kept for this app go back (or are saved) right away */
     }
@@ -984,23 +1004,9 @@ static bool ui_install(session *s, int i)
         ui_keep_questions(s, i);
     }
     if (fs_app_cia_needs_reinstall(s->app, i)) {
-        ui_ask_reinstall(s, i); /* never skipped, not even in an autorun build: it waits for a button */
+        r = ui_ask_reinstall(s, i); /* never skipped, not even in an autorun build: it waits for a button */
     }
-    return ok;
-}
-
-/* X on the Apps page: ask first (app, tag, path, title, checksum), then install or update. An app with a CIA is
- * downloaded and validated before the question, so that it can show what the CIA is. */
-typedef enum {
-    INST_DONE,     /* installed (or the second question was answered) */
-    INST_DECLINED, /* the user said No / B */
-    INST_FAILED,   /* it failed for a reason that only concerns this app */
-    INST_STOP,     /* it failed for a reason every other app would hit too: see app->fail_kind */
-} inst_result;
-
-static inst_result failed_result(const fs_app *app)
-{
-    return app->fail_kind == FS_FAIL_NONE || app->fail_kind == FS_FAIL_APP ? INST_FAILED : INST_STOP;
+    return r;
 }
 
 /* The CIA left in tmp after an app ended without installing it goes away (except the one kept on purpose for a retry). */
@@ -1091,11 +1097,11 @@ static inst_result ui_install_zip(session *s, int i)
     }
     build_model(s);
     if (fs_ui_confirm(s->ui, &s->model, title, shown, n, false)) {
-        if (ui_install(s, i)) {
-            return INST_DONE;
+        inst_result r = ui_install(s, i);
+        if (r != INST_DONE && r != INST_PARTIAL) {
+            drop_cia(s, i);
         }
-        drop_cia(s, i);
-        return failed_result(s->app);
+        return r;
     }
     fs_app_cia_discard(s->app, i);
     return INST_DECLINED;
@@ -1134,7 +1140,7 @@ static inst_result ui_install_app(session *s, int i, bool ask)
         ask = true; /* a CIA writes a ticket to NAND: always its own question */
     }
     if (!ask) {
-        return ui_install(s, i) ? INST_DONE : failed_result(s->app);
+        return ui_install(s, i);
     }
     char title[48], lines[FS_UI_CONFIRM_MAX_LINES][FS_UI_CONFIRM_LINE_MAX];
     const char *shown[FS_UI_CONFIRM_MAX_LINES];
@@ -1167,11 +1173,11 @@ static inst_result ui_install_app(session *s, int i, bool ask)
     }
     build_model(s);
     if (fs_ui_confirm(s->ui, &s->model, title, shown, n, false)) {
-        if (ui_install(s, i)) {
-            return INST_DONE;
+        inst_result r = ui_install(s, i);
+        if (r != INST_DONE && r != INST_PARTIAL) {
+            drop_cia(s, i);
         }
-        drop_cia(s, i);
-        return failed_result(s->app);
+        return r;
     }
     if (with_cia) {
         fs_app_cia_discard(s->app, i);
@@ -1357,10 +1363,15 @@ static void ui_install_all(session *s)
         return;
     }
     fs_app_udb_close(app); /* nothing here needs the Universal-DB tree */
+    static char named[FS_APPS_MAX][FS_UI_CONFIRM_LINE_MAX];
     const char *names[FS_APPS_MAX];
     for (size_t k = 0; k < n; k++) {
         int i = (int)idx[k];
         names[k] = app->cfg.apps[i].name;
+        if (update) { /* the versions too: a tag that cannot be ordered also counts as an update, and the user decides */
+            fs_ui_update_name(names[k], app->apps[i].installed_tag, app->apps[i].latest.tag, named[k], sizeof(named[k]));
+            names[k] = named[k];
+        }
         flags[k] = 0;
         if (fs_app_cia_offered(app, i) || app->cfg.apps[i].format == FS_APP_FMT_ZIP) { /* a zip may hold a CIA: it asks its own question too */
             flags[k] |= FS_UI_ALL_CIA;
@@ -1412,6 +1423,14 @@ static void ui_install_all(session *s)
             ok++;
             fs_log(update ? FS_TR(app->lang, "%s: %s updated", "%s: %s actualizada") : FS_TR(app->lang, "%s: %s installed", "%s: %s instalada"), what, nm);
             break;
+        case INST_PARTIAL: /* not a success: the summary names it, the log has the reason */
+            failed[nfailed++] = nm;
+            fs_log(FS_TR(app->lang, "%s: %s installed with problems (see the lines above)", "%s: %s instalada con problemas (mira las líneas de arriba)"), what, nm);
+            if (failed_result(app) == INST_STOP) {
+                stopped_at = nm;
+                stop = app->fail_kind == FS_FAIL_SD ? FS_ALL_STOP_SD : app->fail_kind == FS_FAIL_MEMORY ? FS_ALL_STOP_MEMORY : app->fail_kind == FS_FAIL_RATE ? FS_ALL_STOP_RATE : FS_ALL_STOP_NETWORK;
+            }
+            break;
         case INST_DECLINED:
             skipped++;
             fs_log(FS_TR(app->lang, "%s: %s skipped by the user", "%s: %s omitida por el usuario"), what, nm);
@@ -1434,6 +1453,9 @@ static void ui_install_all(session *s)
     }
     char msg[240];
     fs_ui_build_install_all_result(app->lang, ok, (unsigned)n, failed, nfailed, skipped, stopped_at, stop, msg, sizeof(msg), update);
+    if (n == 1 && nfailed == 1) {
+        return; /* the app's own message, already on screen and in the log, says more than "0 of 1" */
+    }
     fs_app_notice(app, nfailed > 0 || stop != FS_ALL_STOP_NONE, msg); /* says it on screen and in the log */
 }
 
@@ -1580,7 +1602,7 @@ static void run_ui(fs_ui *ui, fs_app *app)
             s.selected = (int)i;
             ui_install_selected(&s);
 #else
-            ui_install(&s, (int)i); /* NO confirmation in an autorun build: never ship one */
+            (void)ui_install(&s, (int)i); /* NO confirmation in an autorun build: never ship one */
 #endif
             break;
         }

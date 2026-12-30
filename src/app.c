@@ -3611,7 +3611,11 @@ static size_t apps_with(const fs_app *app, fs_app_status want, size_t *out, size
     size_t n = app->cfg.napps < FS_APPS_MAX ? app->cfg.napps : FS_APPS_MAX;
     for (size_t i = 0; i < n; i++) {
         status[i] = app->apps[i].status;
-        eligible[i] = app->cfg.apps[i].enabled && !app->apps[i].blocked && app->apps[i].checked && !app->apps[i].failed;
+        const fs_app_rt *rt = &app->apps[i];
+        eligible[i] = app->cfg.apps[i].enabled && !rt->blocked && rt->checked && !rt->failed;
+        if (want == FS_APP_UPDATE && app->cfg.apps[i].format != FS_APP_FMT_ZIP && !fs_app_update_all_ok(rt->part3, rt->part_cia)) {
+            eligible[i] = false;
+        }
     }
     return fs_apps_with_status(status, eligible, n, want, out, outmax);
 }

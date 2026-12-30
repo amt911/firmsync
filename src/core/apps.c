@@ -312,6 +312,11 @@ size_t fs_apps_with_status(const fs_app_status *status, const bool *eligible, si
     return count;
 }
 
+bool fs_app_update_all_ok(fs_part_status dsx, fs_part_status cia)
+{
+    return !(dsx.present && dsx.status == FS_APP_UNKNOWN_VERSION) && !(cia.present && cia.status == FS_APP_UNKNOWN_VERSION);
+}
+
 const char *fs_app_status_message(fs_app_status s, fs_lang lang)
 {
     switch (s) {
