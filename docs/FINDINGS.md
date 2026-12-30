@@ -577,7 +577,8 @@ first and creates the database only when AM says it is not available; never with
 - The top screen is drawn twice: everything it animates has to use `ui->frame_ms`, not `osGetTime()`, or the eyes show two moments.
 - citro2d drops shapes over its object limit without a word; the limit is 1.5 times the default for the second picture.
 - A flat background cannot be "sunk": without detail there is nothing for the eyes to compare.
-- **Something that comes nearer without growing looks smaller** (the user saw it on a console): the row has to grow by about parallax / distance between the eyes.
+- **Something that comes nearer without growing looks smaller** (the user saw it on a console): the row has to grow by about parallax / distance between the eyes
+  (a pixel is 0.19 mm on a 3DS and 0.27 mm on an XL: the same pixels give 38 % more depth there). Compare with its size without 3D too.
 - The 800 px fonts serve 3D as they are: at half scale and on half pixels, the linear filter averages whole texels. With the 400 px set every
   letter changed when the slider moved, and the log had to be wrapped again.
 - Azahar: `render_3d` and `factor_3d` go in `[Layout]`, not `[Renderer]` (`tools/azahar/run.sh --3d N`). Side by side halves each picture across, so

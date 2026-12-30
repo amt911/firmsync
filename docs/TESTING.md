@@ -687,10 +687,10 @@ volumen de la consola subido.
 No escribe en la NAND. Hace falta una consola con pantalla 3D (3DS, 3DS XL, New 3DS o New 3DS XL).
 
 1. Con el deslizador 3D abajo, abre FirmSync. PASS: igual que la versión anterior, con el texto nítido.
-2. En la página Apps, sube el deslizador poco a poco. PASS: la fila elegida sobresale, las demás se hunden y detrás hay puntos tenues. Las letras se
-   suavizan, pero conservan su forma; las filas se estrechan un poco al hundirse. Di si el cambio sigue siendo molesto.
+2. En la página Apps, sube el deslizador poco a poco. PASS: las filas se hunden un poco, sin estrecharse, y la elegida queda delante, algo más alta y más clara.
+   El fondo sigue liso. Las letras se suavizan, pero conservan su forma. Di si el cambio es molesto.
 3. Mueve la selección con la cruceta, también manteniéndola pulsada. PASS: una fila baja mientras la otra sube, sin verse doble, y la que sube no parece encoger.
-4. En la página Firmware: las dos tarjetas sobresalen un poco y sus etiquetas de estado algo más.
+4. En la página Firmware: las dos tarjetas se hunden un poco y sus etiquetas de estado quedan delante.
 5. Sube y baja el deslizador con el registro abierto (SELECT), con una pregunta en pantalla y durante una descarga. PASS: nada se corta ni se cuelga.
 6. Con el deslizador arriba, pulsa HOME, vuelve, y sal con START. PASS: el menú HOME y la app se ven bien.
 7. En una Old 2DS o una New 2DS XL no cambia nada.

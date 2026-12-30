@@ -30,3 +30,15 @@ fondo y que sobresalga más… cuando seleccionas una la sensación es que se le
 - **Depth**, in px at full slider: background -10, rows -6, header, footer and log 0, cards 5, pills 9, selected row 10 (16 from the others, it was 6).
 - **A background to sink**: faint scattered dots, only in 3D. Not a grid: the eyes can match a regular pattern with itself, at a wrong depth.
 - **The selected row grows 4.5 % as it rises.** Coming nearer without growing reads as shrinking. The rows are 10 px narrower on each side, to leave room.
+
+## After v0.12.0 on a console (2026-12-30)
+
+"Se hacen más estrechas las opciones de apps y en el fondo hay residuos como estrellas… cuando seleccionas uno todavía se ve raro, como muy para arriba, demasiado,
+y se ve que es más pequeño". The dots and the narrower rows are gone. This replaces the depths, the growth and the background above; the softer change stays.
+
+- **Why it looked smaller**: the rows went from 384 to 364 px, so 4.5 % more was still less than without 3D; and 16 px of parallax need 5 % (3DS) to 7 % (XL).
+- **Why it was too much**: 16 px put the row 2.6 times its own height in front of the others.
+- **Depth**, px at full slider: rows -6, selected row 2 (8 apart), Firmware cards -4, pills 0, header, footer, log and scroll bar 0.
+- **The selected row** is the same width as the others plus 1 px each side, 4 px taller, and lighter. Its contents are not scaled. There is no room to make up for all
+  of the width (it would take 10 to 13 px); height, frame and brightness carry it.
+- **Fallback** if a console still says smaller or too far: rows -4, selected 0, 2 px each side.
