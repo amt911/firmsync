@@ -533,3 +533,12 @@ first and creates the database only when AM says it is not available; never with
 - A UTF-8 name (`Pavé`) reaches the SD intact through libarchive and newlib in Azahar.
 - An install that stops half-way (closing the app does it now, between two files) used to leave records with the new tag: the next check
   said "Up to date". Those records have an empty tag now, and the app shows as an unknown version until an install ends.
+
+## Marking a half-done install after it failed is too late (2026-12-30)
+
+- The empty tag above is written when the install fails, so it missed whatever leaves no time for it (the power, a crash, a full card) and an
+  install that stopped after the CIA and before the first file: AM and the CIA record then said "Up to date". Now `zip_mark` saves the
+  section's name in `zip_pending` (state.json) **before** the CIA and the files, and only a whole install takes it off. If the mark cannot be
+  saved, nothing is installed. The key is absent when empty, so v0.10.0 can read the file except while an install is half-done.
+- `files_tag` is the tag of an app's first record, and a record of a file the new release dropped kept its old tag: a successful update was
+  offered again for ever. A whole install now drops those records (the file stays on the SD) and gives one tag to the rest.

@@ -84,6 +84,8 @@ typedef struct {
     fs_cia_record_t cias[FS_APPS_MAX]; /* "cias" in state.json; files from before CIAs have none */
     size_t nzip;
     fs_zip_file_record_t zip[FS_STATE_MAX_ZIPFILES]; /* "zip_files": what zip apps wrote; older files have none */
+    size_t nzip_pending;
+    char zip_pending[FS_APPS_MAX][FS_APP_NAME_MAX]; /* "zip_pending": sections whose install started and did not end; absent when empty */
     size_t nkept;
     fs_file_hash_t kept[FS_STATE_MAX_KEPT]; /* "kept": the SHA-256 both sides had when a kept file was last synced; absolute SD paths */
     size_t ncia_heads;
@@ -168,14 +170,20 @@ bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, co
 /* How many records `app` (compared without case) has. */
 size_t fs_state_zip_count(const fs_state_t *st, const char *app);
 
-/* An install that stopped half-way records what it wrote with the tag "" (FirmSync cannot say which release is installed).
- * fs_state_zip_partial: has `app` such a record? fs_state_zip_complete: after a whole install, gives them `tag`: also those of
- * files the new release no longer has, which no later install would write again. */
+/* An install marks its section before it changes anything (the mark goes to disk first, so a power cut leaves it there) and
+ * unmarks it at the end; one that fails also records what it wrote with the tag "" (v0.10.0 knew only that).
+ * fs_state_zip_begin: marks `app` (compared without case); true too when it is marked already, false for an invalid name or no room.
+ * fs_state_zip_cancel: takes the mark off, for an install that ended with nothing changed.
+ * fs_state_zip_partial: is `app` marked, or has it a record without a tag?
+ * fs_state_zip_complete: after a whole install of `tag`: takes the mark off, drops the records of `app` whose file is not one of
+ * the `n` `paths` of that release (nothing will ever write them again), and gives `tag` to the rest. */
+bool fs_state_zip_begin(fs_state_t *st, const char *app);
+void fs_state_zip_cancel(fs_state_t *st, const char *app);
 bool fs_state_zip_partial(const fs_state_t *st, const char *app);
-void fs_state_zip_complete(fs_state_t *st, const char *app, const char *tag, const char *updated);
+void fs_state_zip_complete(fs_state_t *st, const char *app, const char *tag, const char *updated, const char *const *paths, size_t n);
 /* Would recording these `n` paths fit? A path that has a record already needs no room. */
 bool fs_state_zip_fits(const fs_state_t *st, const char *const *paths, size_t n);
-/* Drops the records of apps that are not a section with format = zip in `cfg` any more (order kept, freed slots zeroed). */
+/* Drops the records and marks of apps that are not a section with format = zip in `cfg` any more (order kept, freed slots zeroed). */
 void fs_state_prune_zip(fs_state_t *st, const fs_config_t *cfg);
 
 /* Drops the CIA records no app of `cfg` that installs CIAs names by repo any more. */
