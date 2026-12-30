@@ -130,6 +130,13 @@ static void test_the_file_ending_and_line_endings(void)
     CHECK(load(in2));
     CHECK(apply(in2, "A", m, 2));
     CHECK_EQ_STR(out, "[A]\nrepo = a/b\nformat = zip\nzip_asset = a-1.zip\n\n[a-2]\nrepo = a/b\nformat = zip\nzip_asset = a-2.zip\n");
+    /* only_cia holds for the new section too: its files would go to the SD otherwise */
+    const char *in3 = "[A]\nrepo = a/b\nformat = zip\nonly_cia = true\n";
+    CHECK(load(in3));
+    CHECK(apply(in3, "A", m, 2));
+    CHECK(strstr(out, "\n[a-2]\nrepo = a/b\nformat = zip\nzip_asset = a-2.zip\nonly_cia = true\n") != NULL);
+    CHECK(load(out));
+    CHECK(cfg.napps == 2 && cfg.apps[0].only_cia && cfg.apps[1].only_cia);
 }
 
 static void test_a_universal_db_repo_is_copied_as_written(void)

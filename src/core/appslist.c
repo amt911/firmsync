@@ -457,6 +457,9 @@ bool fs_appslist_apply_picks(const fs_config_t *cfg, const char *apps_text, size
                 bn += snprintf(block + bn, sizeof(block) - (size_t)bn, "%s = %s%s", KIND_KEY[k], marks[member[k]].name, eol);
             }
         }
+        if (app->only_cia && member[FS_CHOICE_ZIP] >= 0 && bn >= 0 && (size_t)bn < sizeof(block)) {
+            bn += snprintf(block + bn, sizeof(block) - (size_t)bn, "only_cia = true%s", eol);
+        }
         if (bn < 0 || (size_t)bn >= sizeof(block)) {
             return too_small(lang, err);
         }
