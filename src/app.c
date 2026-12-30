@@ -2533,6 +2533,10 @@ bool fs_app_prepare_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
         return app_fail(app, e, err);
     }
     fs_zipapp_result zres = fs_zipapp_list_build(list.entries, list.n, e->payload, &job->zl);
+    if (zres == FS_ZIPAPP_OK && e->only_cia) {
+        zres = fs_zipapp_only_cia(&job->zl);
+        fs_log(FS_TR(app->lang, "%s: only_cia: %zu files of the archive are not installed", "%s: only_cia: %zu archivos del archivo descargado no se instalan"), e->name, job->zl.nleft_out);
+    }
     if (zres != FS_ZIPAPP_OK) {
         fs_log("%s: %s %s", e->name, fs_zipapp_result_message(zres, app->lang), job->zl.detail);
         snprintf(err, sizeof(err), "%s", fs_zipapp_result_message(zres, app->lang));

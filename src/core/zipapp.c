@@ -167,6 +167,14 @@ fs_zipapp_result fs_zipapp_list_build(const fs_archive_entry *entries, size_t n,
     return FS_ZIPAPP_OK;
 }
 
+fs_zipapp_result fs_zipapp_only_cia(fs_zipapp_list *list)
+{
+    list->nleft_out += list->nfiles;
+    list->nfiles = 0;
+    list->payload = -1;
+    return list->cia_index >= 0 ? FS_ZIPAPP_OK : FS_ZIPAPP_NO_CIA;
+}
+
 const char *fs_zipapp_result_message(fs_zipapp_result r, fs_lang lang)
 {
     switch (r) {
@@ -175,6 +183,9 @@ const char *fs_zipapp_result_message(fs_zipapp_result r, fs_lang lang)
     case FS_ZIPAPP_UNSAFE_ENTRY:
         return FS_TR(lang, "The zip has an entry whose path is not safe (zip slip); nothing was written.",
                      "El zip trae una entrada con una ruta no segura (zip slip); no se escribió nada.");
+    case FS_ZIPAPP_NO_CIA:
+        return FS_TR(lang, "The archive has no .cia, and only_cia leaves the rest out; nothing was written.",
+                     "El archivo descargado no trae ningún .cia y only_cia deja fuera el resto; no se escribió nada.");
     case FS_ZIPAPP_DUPLICATE:
         return FS_TR(lang, "The zip has two entries with the same name; nothing was written.",
                      "El zip trae dos entradas con el mismo nombre; no se escribió nada.");

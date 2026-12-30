@@ -36,6 +36,7 @@ typedef struct {
     char cia_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .cia; default "*.cia" */
     char zip_asset[FS_ASSET_NAME_MAX]; /* asset name pattern, ends in .zip or .7z; default "*.zip"; only with format = zip */
     char payload[FS_ASSET_NAME_MAX];   /* the archive's .firm that goes to sdmc:/luma/payloads/, exact name; "" = none; only with format = zip */
+    bool only_cia;                  /* of the archive, install the .cia and leave its files out; only with format = zip */
     size_t nkeep;                   /* `keep`: paths relative to the SD root, a trailing '/' = a folder (core/keep.h) */
     char keep[FS_KEEP_MAX_PATHS][FS_PATH_MAX];
 } fs_app_entry_t;

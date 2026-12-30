@@ -94,3 +94,5 @@ The user asked for a release at every step ("en cada paso genera versión"). Eac
     download can be started again at once, no dialog opens after a HOME press, and a reinstall that changed nothing leaves no mark.
 23. **Deeper 3D** (user, 2026-12-30, after trying it on a console). On `feat/deeper-3d`: rows sink, the selected one comes out further and grows, dots
     behind, and 3D keeps the 800 px mode's letters. Replaces item 21's depths and its "text goes back to 400 px". Pending: the user's console.
+24. **mGBA** (user, 2026-12-30: "también quiero que añadas mgba"). On `feat/zip-only-cia`: `only_cia = true` installs an archive's CIA and leaves its
+    files out. Real release installed in the emulator. Pending: the user's console.

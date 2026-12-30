@@ -850,7 +850,12 @@ static void test_apps_example(void)
         fprintf(stderr, "  docs/apps.ini: line %d: %s\n", err.line, err.message);
     }
     CHECK(ok);
-    CHECK_EQ_INT(cfg.napps, 8);
+    CHECK_EQ_INT(cfg.napps, 9);
+    CHECK_EQ_STR(cfg.apps[8].name, "mGBA"); /* the only_cia example */
+    CHECK_EQ_STR(cfg.apps[8].repo, "mgba-emu/mgba");
+    CHECK_EQ_STR(cfg.apps[8].zip_asset, "mGBA-*-3ds.7z");
+    CHECK(cfg.apps[8].only_cia);
+    CHECK(!cfg.apps[7].only_cia);
     CHECK_EQ_STR(cfg.apps[7].name, "Vapecord");
     CHECK_EQ_INT(cfg.apps[7].format, FS_APP_FMT_ZIP);
     CHECK_EQ_STR(cfg.apps[7].zip_asset, "Vapecord.Public.zip");

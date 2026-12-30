@@ -53,6 +53,15 @@ like a good score.
 
 Found: 2026-12-09 · area: tests
 
+### universalmutator: `{-1` in C opens a Haskell comment and hides the rest of the file
+
+**Symptom.** `tools/mutation.sh` with `MUTATION_BASE`: "no valid mutant was analysed" for lines that clearly have mutants. A run over the whole file
+gives a score without saying that it stopped halfway.
+**Cause.** `mutator.py` takes `{-` as the start of a block comment in every language and skips all lines up to a `-}`.
+**Fix / workaround.** Write `{ -1, ...}` with a space in `src/core/`.
+
+Found: 2026-12-30 · area: tests
+
 ### gcovr `--fail-under-*` gates the total of the filter, not each file
 
 **Symptom.** A filter over `firm|paths|gm9_policy` passed the 90 % branch gate while

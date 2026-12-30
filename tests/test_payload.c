@@ -64,6 +64,33 @@ static const fs_archive_entry AGB_7Z[] = {
     F("LICENSE_libn3ds.txt", 35141), F("LICENSE_FatFs.txt", 1913), F("open_agb_firm.firm", 112128),
 };
 
+/* mGBA-0.11.0-3ds.7z (some of its entries): one folder named after the version, and a CIA in it */
+static const fs_archive_entry MGBA_7Z[] = {
+    F("mGBA-0.11.0-3ds/3dsx/mgba.3dsx", 1542176), F("mGBA-0.11.0-3ds/README.md", 12571), F("mGBA-0.11.0-3ds/cia/mgba.cia", 1285056),
+};
+
+static void test_only_cia(void)
+{
+    CHECK_EQ_INT(fs_zipapp_list_build(MGBA_7Z, 3, "", &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(list.nfiles, 2);
+    CHECK_EQ_INT(fs_zipapp_only_cia(&list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(list.nfiles, 0);
+    CHECK_EQ_INT(list.nleft_out, 2);
+    CHECK_EQ_INT(list.cia_index, 2);
+    /* no CIA in the archive: refused, not an install of nothing */
+    CHECK_EQ_INT(fs_zipapp_list_build(MGBA_7Z, 2, "", &list), FS_ZIPAPP_OK);
+    CHECK_EQ_INT(fs_zipapp_only_cia(&list), FS_ZIPAPP_NO_CIA);
+    CHECK_EQ_INT(list.nfiles, 0);
+    CHECK(strcmp(fs_zipapp_result_message(FS_ZIPAPP_NO_CIA, FS_LANG_EN), fs_zipapp_result_message(FS_ZIPAPP_NOTHING, FS_LANG_EN)) != 0);
+
+    CHECK(parse("[m]\nrepo = a/b\nformat = zip\n"));
+    CHECK(!cfg.apps[0].only_cia);
+    CHECK(parse("[m]\nrepo = a/b\nformat = zip\nonly_cia = true\n"));
+    CHECK(cfg.apps[0].only_cia);
+    bad("[m]\nrepo = a/b\nformat = cia\nonly_cia = true\n", "only_cia");
+    bad("[m]\nrepo = a/b\nformat = zip\nonly_cia = true\npayload = x.firm\n", "only_cia");
+}
+
 static void test_entries(void)
 {
     CHECK_EQ_INT(fs_zipapp_list_build(AGB_7Z, 7, "open_agb_firm.firm", &list), FS_ZIPAPP_OK);
@@ -225,6 +252,7 @@ int main(void)
 {
     test_config();
     test_entries();
+    test_only_cia();
     test_destination();
     test_plan();
     test_confirm();

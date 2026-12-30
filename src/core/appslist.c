@@ -355,7 +355,7 @@ bool fs_appslist_apply_picks(const fs_config_t *cfg, const char *apps_text, size
     size_t eoln = strlen(eol);
 
     /* the first mark of each kind pins the section */
-    int first[3] = {-1, -1, -1};
+    int first[3] = { -1, -1, -1};
     for (size_t i = 0; i < n; i++) {
         if (first[marks[i].kind] < 0) {
             first[marks[i].kind] = (int)i;
@@ -434,7 +434,7 @@ bool fs_appslist_apply_picks(const fs_config_t *cfg, const char *apps_text, size
         size_t sl = strlen(marks[i].name) - strlen(KIND_EXT[marks[i].kind]);
         memcpy(stem, marks[i].name, sl);
         stem[sl] = '\0';
-        int member[3] = {-1, -1, -1};
+        int member[3] = { -1, -1, -1};
         member[marks[i].kind] = (int)i;
         done[i] = true;
         for (size_t j = i + 1; j < nm; j++) {
@@ -451,7 +451,8 @@ bool fs_appslist_apply_picks(const fs_config_t *cfg, const char *apps_text, size
         }
         const char *fmt = member[FS_CHOICE_3DSX] >= 0 && member[FS_CHOICE_CIA] >= 0 ? "both" : member[FS_CHOICE_3DSX] >= 0 ? KIND_FORMAT[0] : member[FS_CHOICE_CIA] >= 0 ? KIND_FORMAT[1] : KIND_FORMAT[2];
         char block[FS_APP_NAME_MAX + FS_REPO_MAX + 3 * FS_ASSET_NAME_MAX + 120];
-        int bn = snprintf(block, sizeof(block), "[%s]%srepo = %s%sformat = %s%s", name, eol, app->repo, eol, fmt, eol);
+        int bn = snprintf(block, sizeof(block), "[%s]%srepo = %s%sformat = %s%s%s%s", name, eol, app->repo, eol, fmt, eol,
+                          app->only_cia ? "only_cia = true" : "", app->only_cia ? eol : ""); /* (a section with only_cia takes archives only) */
         for (int k = 0; k < 3 && bn >= 0 && (size_t)bn < sizeof(block); k++) {
             if (member[k] >= 0) {
                 bn += snprintf(block + bn, sizeof(block) - (size_t)bn, "%s = %s%s", KIND_KEY[k], marks[member[k]].name, eol);
