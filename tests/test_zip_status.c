@@ -54,6 +54,10 @@ static void test_zip_status(void)
     CHECK_EQ_STR(tag, "v2.1.0");
     snprintf(rec.tag, sizeof(rec.tag), "v2.2.0");
     CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UP_TO_DATE);
+    in.files_partial = true; /* the CIA went in, the files did not (none is recorded) */
+    CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_UNKNOWN_VERSION);
+    CHECK_EQ_STR(tag, "");
+    in.files_partial = false;
     in.am = &am_out; /* uninstalled behind FirmSync's back */
     CHECK_EQ_INT(fs_zip_status_of(&e, &in, &latest, &tag), FS_APP_NOT_INSTALLED);
     in.am = &am_none; /* AM could not be asked */

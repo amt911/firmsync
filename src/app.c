@@ -2747,10 +2747,52 @@ static bool zip_record(fs_app *app, int i, const struct fs_zip_job *job, bool co
         }
     }
     if (complete) {
-        fs_state_zip_complete(&app->state, e->name, rt->latest.tag, rt->latest.updated);
+        static const char *paths[FS_ZIPAPP_MAX_FILES]; /* off the stack */
+        for (size_t k = 0; k < job->plan.n; k++) {
+            paths[k] = job->plan.items[k].dest;
+        }
+        fs_state_zip_complete(&app->state, e->name, rt->latest.tag, rt->latest.updated, paths, job->plan.n);
     }
     fs_state_prune_zip(&app->state, &app->cfg);
     return save_state(app, err, errlen);
+}
+
+/* Marks the install as started in state.json, on the SD before anything changes: whatever stops it (closing the app, a full card, the
+ * power), the app is not "up to date" until one ends. *marked: the mark is this install's own, so zip_unmark may take it off.
+ * With an unreadable state.json there is nothing to mark, and the install says at the end that it is not recorded. */
+static bool zip_mark(fs_app *app, int i, bool *marked)
+{
+    const fs_app_entry_t *e = &app->cfg.apps[i];
+    *marked = false;
+    if (app->cfg.dry_run || !app->state_ok) {
+        return true;
+    }
+    char err[FS_MSG_MAX];
+    fs_state_prune_zip(&app->state, &app->cfg);
+    const size_t had = app->state.nzip_pending;
+    if (!fs_state_zip_begin(&app->state, e->name)) {
+        return app_fail(app, e, FS_TR(app->lang, "no room for the record in state.json.", "no hay sitio para el registro en state.json."));
+    }
+    *marked = app->state.nzip_pending > had;
+    if (*marked && !save_state(app, err, sizeof(err))) {
+        fs_state_zip_cancel(&app->state, e->name);
+        *marked = false;
+        return app_fail_k(app, e, FS_FAIL_SD, err);
+    }
+    return true;
+}
+
+/* The install ended before it changed anything. */
+static void zip_unmark(fs_app *app, int i, bool marked)
+{
+    char err[FS_MSG_MAX];
+    if (!marked) {
+        return;
+    }
+    fs_state_zip_cancel(&app->state, app->cfg.apps[i].name);
+    if (!save_state(app, err, sizeof(err))) {
+        fs_log("%s: %s", app->cfg.apps[i].name, err);
+    }
 }
 
 /* After the CIA (or alone, for a zip without one): the files through the extras' apply. Adds a line to `notes`; false when
@@ -2763,7 +2805,11 @@ static bool zip_apply_files(fs_app *app, int i, bool *recorded, char *notes, siz
     const char *sep = n > 0 ? "; " : "";
     char err[FS_MSG_MAX];
     *recorded = true;
-    if (job->plan.n == 0) {
+    if (job->plan.n == 0) { /* only its CIA: still recorded, an earlier release may have left files or a half-done install */
+        *recorded = app->cfg.dry_run || zip_record(app, i, job, true, err, sizeof(err));
+        if (!*recorded) {
+            snprintf(notes + n, cap - n, FS_TR(app->lang, "%snot recorded in state.json: %s", "%ssin anotar en state.json: %s"), sep, err);
+        }
         return true;
     }
     fs_extras_apply_result r;
@@ -2832,10 +2878,17 @@ static bool install_zip(fs_app *app, int i, fs_net_progress progress, void *ctx)
     }
     const struct fs_zip_job *job = app->zjob;
     char notes[700] = "", note[200];
-    bool recorded = true, failed = false;
+    bool recorded = true, failed = false, marked = false;
+    if (!zip_mark(app, i, &marked)) {
+        fs_app_cia_discard(app, i);
+        return false;
+    }
     rt->extras_fresh = rt->status == FS_APP_NOT_INSTALLED;
     if (job->has_cia) {
         part_result r = install_cia(app, i, false, false, &recorded, note, sizeof(note));
+        if (r == PART_FAILED) {
+            zip_unmark(app, i, marked);
+        }
         if (r == PART_FAILED && rt->cia_needs_reinstall) {
             /* Nothing is installed yet: fs_app_cia_reinstall finishes it. AM has that title, so the status says so already: a
              * decline must not leave "Not installed" on screen. */
@@ -3043,8 +3096,13 @@ bool fs_app_cia_reinstall(fs_app *app, int i)
         if (!fs_app_zip_ready(app, i)) {
             return false;
         }
+        bool marked;
+        if (!zip_mark(app, i, &marked)) {
+            fs_app_cia_discard(app, i);
+            return false;
+        }
         part_result zr = install_cia(app, i, true, false, &recorded, note, sizeof(note));
-        if (zr == PART_FAILED) {
+        if (zr == PART_FAILED) { /* the mark stays: the old copy may be gone already */
             fs_app_cia_discard(app, i);
             return false;
         }

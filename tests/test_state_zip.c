@@ -196,12 +196,97 @@ static void test_partial(void)
     CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
     free(json);
     CHECK(fs_state_zip_partial(&back, "Vape"));
-    fs_state_zip_complete(&back, "Vape", "v2", "2026-12-29");
+    const char *const shipped[] = {"sdmc:/A", "sdmc:/b"}; /* FAT: no case */
+    fs_state_zip_complete(&back, "vape", "v2", "2026-12-29", shipped, 2);
     CHECK(!fs_state_zip_partial(&back, "Vape"));
+    CHECK_EQ_INT(back.nzip, 3);
     CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/b")->tag, "v2");
     CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/b")->updated, "2026-12-29");
-    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/a")->tag, "v1");
+    CHECK_EQ_STR(fs_state_find_zip_file(&back, "sdmc:/a")->tag, "v2"); /* one release per app, also for a file left as the user's */
     CHECK(fs_state_zip_partial(&back, "Other"));
+}
+
+/* A whole install forgets the files its release no longer has: the first record gives the installed release. */
+static void test_complete_drops(void)
+{
+    static fs_state_t st;
+    fs_state_init(&st);
+    CHECK(fs_state_set_zip_file(&st, "Vape", "sdmc:/gone", H1, "v1", ""));
+    CHECK(fs_state_set_zip_file(&st, "Other", "sdmc:/o", H1, "v7", ""));
+    CHECK(fs_state_set_zip_file(&st, "Vape", "sdmc:/b", H2, "v2", ""));
+    const char *const shipped[] = {"sdmc:/b", "sdmc:/o"};
+    fs_state_zip_complete(&st, "Vape", "v2", "", shipped, 2);
+    CHECK_EQ_INT(st.nzip, 2);
+    CHECK(fs_state_find_zip_file(&st, "sdmc:/gone") == NULL);
+    CHECK_EQ_STR(fs_state_find_zip_file(&st, "sdmc:/o")->tag, "v7"); /* another section's: not touched */
+    CHECK_EQ_MEM(fs_state_find_zip_file(&st, "sdmc:/b")->sha256, H2, FS_SHA256_SIZE);
+    CHECK(st.zip[2].path[0] == '\0'); /* the freed slot is zeroed */
+    fs_state_zip_complete(&st, "Vape", "v3", "", NULL, 0); /* a release with nothing but its CIA */
+    CHECK_EQ_INT(st.nzip, 1);
+    CHECK_EQ_STR(st.zip[0].app, "Other");
+}
+
+/* The mark of an install that started: on disk before anything is written, whatever stops it. */
+static void test_begin(void)
+{
+    static fs_state_t st, back;
+    char err[200];
+    fs_state_init(&st);
+    char *json = fs_state_serialize(&st);
+    CHECK(json != NULL && strstr(json, "zip_pending") == NULL); /* absent when empty: v0.10.0 reads the file */
+    free(json);
+    CHECK(fs_state_zip_begin(&st, "Nimbus"));
+    CHECK(fs_state_zip_begin(&st, "nimbus")); /* again: one mark */
+    CHECK(fs_state_zip_begin(&st, "Other"));
+    CHECK_EQ_INT(st.nzip_pending, 2);
+    CHECK(fs_state_zip_partial(&st, "NIMBUS")); /* with no file recorded */
+    json = fs_state_serialize(&st);
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    free(json);
+    CHECK(fs_state_zip_partial(&back, "Nimbus"));
+    fs_state_zip_complete(&back, "nimbus", "v2", "", NULL, 0);
+    CHECK(!fs_state_zip_partial(&back, "Nimbus"));
+    CHECK(fs_state_zip_partial(&back, "Other"));
+    CHECK_EQ_INT(back.nzip_pending, 1);
+    fs_state_zip_cancel(&back, "OTHER"); /* it ended with nothing changed */
+    CHECK_EQ_INT(back.nzip_pending, 0);
+    fs_state_zip_cancel(&back, "Other");
+    CHECK_EQ_INT(back.nzip_pending, 0);
+
+    CHECK(!fs_state_zip_begin(&st, ""));
+    CHECK(!fs_state_zip_begin(&st, NULL));
+    char big[FS_APP_NAME_MAX + 1];
+    memset(big, 'x', sizeof(big) - 1);
+    big[sizeof(big) - 1] = '\0';
+    CHECK(!fs_state_zip_begin(&st, big)); /* one too long */
+    big[FS_APP_NAME_MAX - 1] = '\0';
+    CHECK(fs_state_zip_begin(&st, big));
+    CHECK_EQ_INT(st.nzip_pending, 3);
+    for (int i = 3; i < FS_APPS_MAX; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "a%d", i);
+        CHECK(fs_state_zip_begin(&st, name));
+    }
+    CHECK(!fs_state_zip_begin(&st, "one more"));
+    CHECK(fs_state_zip_begin(&st, "Nimbus")); /* full, but it has its mark */
+    CHECK_EQ_INT(st.nzip_pending, FS_APPS_MAX);
+    json = fs_state_serialize(&st);
+    CHECK(json != NULL && fs_state_parse(json, FS_LANG_EN, &back, err, sizeof(err)));
+    free(json);
+    CHECK_EQ_INT(back.nzip_pending, FS_APPS_MAX);
+
+    static const char *const bad[] = {
+        "{\"schema\": 1, \"zip_pending\": {}}",
+        "{\"schema\": 1, \"zip_pending\": [1]}",
+        "{\"schema\": 1, \"zip_pending\": [\"\"]}",
+        "{\"schema\": 1, \"zip_pending\": [\"a\", \"A\"]}",
+        "{\"schema\": 1, \"zip_pending\": [\"a\"], \"zip_pending\": [\"b\"]}",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        err[0] = '\0';
+        CHECK(!fs_state_parse(bad[i], FS_LANG_EN, &back, err, sizeof(err)));
+        CHECK(strstr(err, "zip_pending") != NULL);
+    }
 }
 
 static void test_prune(void)
@@ -218,7 +303,10 @@ static void test_prune(void)
     cfg.apps[0].format = FS_APP_FMT_ZIP;
     snprintf(cfg.apps[1].name, sizeof(cfg.apps[1].name), "Plain");
     cfg.apps[1].format = FS_APP_FMT_3DSX; /* a section that is not a zip app keeps no zip records */
+    CHECK(fs_state_zip_begin(&st, "Gone") && fs_state_zip_begin(&st, "Nimbus") && fs_state_zip_begin(&st, "Plain"));
     fs_state_prune_zip(&st, &cfg);
+    CHECK_EQ_INT(st.nzip_pending, 1);
+    CHECK(fs_state_zip_partial(&st, "Nimbus"));
     CHECK_EQ_INT(st.nzip, 1);
     CHECK_EQ_STR(st.zip[0].path, "sdmc:/3ds/a");
     CHECK(st.zip[1].path[0] == '\0'); /* the freed slots are zeroed */
@@ -309,6 +397,8 @@ int main(void)
     test_json_rejections();
     test_a_full_state_can_be_read();
     test_partial();
+    test_complete_drops();
+    test_begin();
     test_prune();
     test_cia_asset();
     test_set_cia_for_keeps_other_files_records();

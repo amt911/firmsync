@@ -77,7 +77,7 @@ typedef struct {
     bool files_intact;          /* every one of them still has the hash FirmSync recorded */
     const char *files_tag;      /* the release those records came from ("" or NULL for none) */
     const char *files_updated;  /* Universal-DB: its `updated` ("" or NULL for none) */
-    bool files_partial;         /* an install stopped half-way (fs_state_zip_partial): never "up to date", whatever the CIA says */
+    bool files_partial;         /* an install started and did not end (fs_state_zip_partial): never "up to date", whatever the CIA says */
     const fs_cia_head *head;    /* the head of the CIA inside this release's zip; NULL or not known: unknown */
 } fs_zip_installed;
 
