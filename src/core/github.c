@@ -369,9 +369,9 @@ void fs_udb_free(fs_udb_t *db)
     }
 }
 
-fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const char *asset_pattern, fs_release_t *out)
+/* The entry of `src`. FS_GH_NO_ENTRY; FS_GH_DUP_ENTRY: the whole list is walked, a slug seen twice is an error, whichever copy comes first. */
+static fs_github_result find_entry(const fs_udb_t *db, const fs_source_t *src, const cJSON **out)
 {
-    /* the whole list is walked: a slug seen twice is an error, whichever copy comes first */
     const cJSON *entry = NULL, *e;
     cJSON_ArrayForEach(e, db->root)
     {
@@ -383,7 +383,37 @@ fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const
             entry = e;
         }
     }
-    return entry == NULL ? FS_GH_NO_ENTRY : udb_entry(entry, src, asset_pattern, out);
+    *out = entry;
+    return entry == NULL ? FS_GH_NO_ENTRY : FS_GH_OK;
+}
+
+fs_github_result fs_udb_lookup(const fs_udb_t *db, const fs_source_t *src, const char *asset_pattern, fs_release_t *out)
+{
+    const cJSON *entry = NULL;
+    fs_github_result r = find_entry(db, src, &entry);
+    return r == FS_GH_OK ? udb_entry(entry, src, asset_pattern, out) : r;
+}
+
+static fs_notes notes_field(const cJSON *obj, const char *key)
+{
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(obj, key);
+    return fs_notes_copy(cJSON_IsString(t) ? t->valuestring : NULL);
+}
+
+fs_notes fs_udb_notes(const fs_udb_t *db, const fs_source_t *src)
+{
+    const cJSON *entry = NULL;
+    return notes_field(find_entry(db, src, &entry) == FS_GH_OK ? entry : NULL, "update_notes_md");
+}
+
+fs_notes fs_release_notes(const char *json, const fs_source_t *src, bool list, bool include_prereleases)
+{
+    cJSON *root = json ? cJSON_Parse(json) : NULL;
+    const shape_t shape = src->kind == FS_SRC_GITLAB ? SHAPE_GITLAB : SHAPE_GITHUB;
+    const cJSON *rel = !list ? root : cJSON_IsArray(root) ? choose_release(root, shape, include_prereleases) : NULL;
+    fs_notes n = notes_field(rel, shape == SHAPE_GITLAB ? "description" : "body");
+    cJSON_Delete(root);
+    return n;
 }
 
 /* Appends `name` (when it is a safe asset name) to `out`; a 17th match only sets `more`. */

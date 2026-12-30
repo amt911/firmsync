@@ -267,6 +267,42 @@ static void test_repo_equal(void)
     CHECK(!fs_github_repo_equal("a/b", NULL));
 }
 
+static void notes_are(fs_notes n, const char *expect)
+{
+    CHECK_EQ_STR(n.text != NULL ? n.text : "(none)", expect);
+    fs_notes_free(&n);
+}
+
+static void test_notes(void)
+{
+    const fs_source_t gh = {FS_SRC_GITHUB, "a/b"}, gl = {FS_SRC_GITLAB, "a/b"}, cb = {FS_SRC_CODEBERG, "a/b"}, udb = {FS_SRC_UDB, "x"},
+                      other = {FS_SRC_UDB, "none"};
+    notes_are(fs_release_notes("{\"tag_name\":\"v1\",\"body\":\"one\"}", &gh, false, false), "one");
+    notes_are(fs_release_notes("{\"tag_name\":\"v1\",\"body\":null}", &gh, false, false), "(none)");
+    notes_are(fs_release_notes("{\"tag_name\":\"v1\",\"body\":\"\"}", &gh, false, false), "(none)");
+    notes_are(fs_release_notes("{\"tag_name\":\"v1\"}", &gh, false, false), "(none)");
+    /* the notes of the release that would be installed: the newest tag, not the first of the list, and a prerelease only when asked for */
+    const char *list = "[{\"tag_name\":\"v1.0\",\"body\":\"old\"},{\"tag_name\":\"v3.0\",\"prerelease\":true,\"body\":\"pre\"},"
+                       "{\"tag_name\":\"v2.0\",\"body\":\"new\"}]";
+    notes_are(fs_release_notes(list, &gh, true, false), "new");
+    notes_are(fs_release_notes(list, &gh, true, true), "pre");
+    notes_are(fs_release_notes(list, &cb, true, false), "new");
+    notes_are(fs_release_notes("[{\"tag_name\":\"v1\",\"body\":\"no\",\"description\":\"lab\"}]", &gl, true, false), "lab");
+    /* bad answers */
+    notes_are(fs_release_notes(NULL, &gh, true, false), "(none)");
+    notes_are(fs_release_notes("{", &gh, true, false), "(none)");
+    notes_are(fs_release_notes("[]", &gh, true, false), "(none)");
+    notes_are(fs_release_notes("{}", &gh, true, false), "(none)");
+    notes_are(fs_release_notes(list, &gh, false, false), "(none)");
+    fs_udb_t *db = fs_udb_parse("[{\"slug\":\"y\",\"update_notes_md\":\"other\"},{\"slug\":\"x\",\"update_notes_md\":\"mine\"}]");
+    CHECK(db != NULL);
+    if (db != NULL) {
+        notes_are(fs_udb_notes(db, &udb), "mine");
+        notes_are(fs_udb_notes(db, &other), "(none)");
+    }
+    fs_udb_free(db);
+}
+
 int main(void)
 {
     test_real_latest();
@@ -277,5 +313,6 @@ int main(void)
     test_messages();
     test_repo_and_pattern();
     test_repo_equal();
+    test_notes();
     return CHECK_DONE();
 }

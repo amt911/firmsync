@@ -1,0 +1,132 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "core/notes.h"
+
+/* `md` in plain text, "" when nothing is left. */
+static const char *plain(const char *md)
+{
+    static char b[20000];
+    fs_notes n = fs_notes_copy(md);
+    char *p = fs_notes_plain(&n, FS_LANG_EN);
+    snprintf(b, sizeof(b), "%s", p != NULL ? p : "");
+    free(p);
+    fs_notes_free(&n);
+    CHECK(n.text == NULL);
+    return b;
+}
+
+static void test_marks(void)
+{
+    CHECK_EQ_STR(plain("## Title"), "Title");
+    CHECK_EQ_STR(plain("#hashtag, #2245"), "#hashtag, #2245");
+    CHECK_EQ_STR(plain("**a** and `b`"), "a and b");
+    CHECK_EQ_STR(plain("__a__ and _b_, *c*."), "a and b, c.");
+    CHECK_EQ_STR(plain("snake_case_name and a__b"), "snake_case_name and a__b");
+    CHECK_EQ_STR(plain("2 * 3 _ 4"), "2 * 3 _ 4");
+    CHECK_EQ_STR(plain("`_nds/**/x_`"), "_nds/**/x_");
+    CHECK_EQ_STR(plain("a \\*b\\* c\\d"), "a *b* c\\d");
+    CHECK_EQ_STR(plain("a\n---\nb\n* * *\nc"), "a\n\nb\n\nc");
+    CHECK_EQ_STR(plain("```c\nint x;\n```"), "int x;");
+}
+
+static void test_links_and_html(void)
+{
+    CHECK_EQ_STR(plain("see [the **text**](https://x/a(b)) now"), "see the text now");
+    CHECK_EQ_STR(plain("a ![i](u) b"), "a  b");
+    CHECK_EQ_STR(plain("[![badge](u)](v)end"), "end");
+    CHECK_EQ_STR(plain("[fixed] it (#12)"), "[fixed] it (#12)");
+    CHECK_EQ_STR(plain("a<!-- c\nc2 -->b"), "ab");
+    CHECK_EQ_STR(plain("a<br>b</p>"), "ab");
+    CHECK_EQ_STR(plain("<https://x.y>"), "https://x.y");
+    CHECK_EQ_STR(plain("a < b > c <3"), "a < b > c <3");
+}
+
+static void test_lines(void)
+{
+    CHECK_EQ_STR(plain("* x\n    + y\n- z"), "- x\n    - y\n- z");
+    CHECK_EQ_STR(plain("\r\n\r\na  \r\nb\r\n\r\n\r\n\r\nc\r\n"), "a\nb\n\nc");
+    CHECK_EQ_STR(plain("a\n<p>\n \n</p>\nb"), "a\n\nb");
+}
+
+/* Nothing is read past the end, whatever is left open. */
+static void test_unclosed(void)
+{
+    CHECK_EQ_STR(plain("a **"), "a");
+    CHECK_EQ_STR(plain("a ["), "a [");
+    CHECK_EQ_STR(plain("a [b]("), "a [b](");
+    CHECK_EQ_STR(plain("a !["), "a ![");
+    CHECK_EQ_STR(plain("a <!-- b"), "a");
+    CHECK_EQ_STR(plain("a <b"), "a <b");
+    CHECK_EQ_STR(plain("a `_b"), "a _b");
+    CHECK_EQ_STR(plain("a \\"), "a \\");
+    CHECK_EQ_STR(plain("#"), "#");
+}
+
+static void test_nothing(void)
+{
+    CHECK(fs_notes_copy(NULL).text == NULL);
+    CHECK(fs_notes_copy("").text == NULL);
+    CHECK(fs_notes_copy(" \r\n\t").text == NULL);
+    CHECK_EQ_STR(plain("![only](an-image)"), "");
+    fs_notes none = {NULL, false};
+    CHECK(fs_notes_plain(&none, FS_LANG_EN) == NULL);
+}
+
+static void test_long_line(void)
+{
+    char md[2001];
+    memset(md, 'a', 2000);
+    md[2000] = '\0';
+    md[500] = ' '; /* the first piece ends at the space, the next ones have none */
+    const char *p = plain(md);
+    CHECK_EQ_INT(strcspn(p, "\n"), 500);
+    CHECK_EQ_INT(strcspn(p + 501, "\n"), 600);
+    CHECK_EQ_INT(strcspn(p + 1102, "\n"), 600);
+    CHECK_EQ_INT(strlen(p + 1703), 299);
+    /* a character is never split: 'a' and then two-byte ones, so byte 600 falls inside one */
+    strcpy(md, "a");
+    for (int i = 0; i < 400; i++) {
+        strcat(md, "\xc3\xa9");
+    }
+    p = plain(md);
+    CHECK_EQ_INT(strcspn(p, "\n"), 599);
+    CHECK_EQ_INT(strlen(p + 600), 202);
+}
+
+static void test_cut(void)
+{
+    static char big[FS_NOTES_MAX + 100];
+    memset(big, 'x', FS_NOTES_MAX);
+    big[FS_NOTES_MAX] = '\0';
+    fs_notes n = fs_notes_copy(big);
+    CHECK(!n.cut); /* exactly the limit fits */
+    CHECK_EQ_INT(strlen(n.text), FS_NOTES_MAX);
+    fs_notes_free(&n);
+    memcpy(big + FS_NOTES_MAX - 1, "\xc3\xa9z", 4); /* the limit falls inside this character */
+    n = fs_notes_copy(big);
+    CHECK(n.cut);
+    CHECK_EQ_INT(strlen(n.text), FS_NOTES_MAX - 1);
+    char *p = fs_notes_plain(&n, FS_LANG_EN), *q = fs_notes_plain(&n, FS_LANG_ES);
+    CHECK(p != NULL && q != NULL);
+    if (p != NULL && q != NULL) {
+        CHECK_EQ_STR(strrchr(p, '\n') + 1, "(The text goes on: see the release's page.)");
+        CHECK_EQ_STR(strrchr(q, '\n') + 1, "(El texto sigue: mira la página de la versión.)");
+    }
+    free(p);
+    free(q);
+    fs_notes_free(&n);
+}
+
+int main(void)
+{
+    test_marks();
+    test_links_and_html();
+    test_lines();
+    test_unclosed();
+    test_nothing();
+    test_long_line();
+    test_cut();
+    return CHECK_DONE();
+}
