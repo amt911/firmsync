@@ -1167,22 +1167,6 @@ static void draw_confirm_panel(fs_ui *ui, const char *title, const char *const *
              ALIGN_LEFT, false, (float)p.w - 32 - (i == 0 ? ix : 0.0f));
 }
 
-static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const char *const *lines,
-                                int nlines, bool danger, bool armed, const fs_ui_icon *icon)
-{
-    u32 accent = danger ? C_WARN : C_OK;
-    u32 on_accent = danger ? C_ON_WARN : C_ON_OK;
-    draw_confirm_panel(ui, title, lines, nlines, danger, icon);
-    fs_ui_rect yes = fs_ui_confirm_button_rect(true), no = fs_ui_confirm_button_rect(false);
-    /* until armed (see fs_ui_confirm_step) "Yes" is dimmed: it does not react yet */
-    rrect(ui, (float)yes.x, (float)yes.y, (float)yes.w, (float)yes.h, 10, armed ? accent : C_CARD_LINE);
-    text(ui, fs_ui_text(lang, FS_STR_YES), (float)yes.x + yes.w / 2.0f, (float)yes.y + yes.h / 2.0f, 14,
-         armed ? on_accent : C_MUTED, ALIGN_CENTER, true, (float)yes.w - 8);
-    rrect_outline(ui, (float)no.x, (float)no.y, (float)no.w, (float)no.h, 10, C_DISABLED, C_CARD_LINE, 2);
-    text(ui, fs_ui_text(lang, FS_STR_NO), (float)no.x + no.w / 2.0f, (float)no.y + no.h / 2.0f, 14, C_TEXT, ALIGN_CENTER,
-         true, 0);
-}
-
 /* A button label "row 1|row 2" drawn on two rows, centred in `r`. */
 static void draw_two_row_label(fs_ui *ui, const char *label, fs_ui_rect r, u32 color)
 {
@@ -1197,6 +1181,28 @@ static void draw_two_row_label(fs_ui *ui, const char *label, fs_ui_rect r, u32 c
     text(ui, top, cx, (float)r.y + (bar != NULL ? 14.0f : r.h / 2.0f), 11, color, ALIGN_CENTER, true, (float)r.w - 6);
     if (bar != NULL)
         text(ui, bar + 1, cx, (float)r.y + 29.0f, 11, color, ALIGN_CENTER, true, (float)r.w - 6);
+}
+
+static void draw_bottom_confirm(fs_ui *ui, int lang, const char *title, const char *const *lines,
+                                int nlines, bool danger, bool armed, const fs_ui_icon *icon, bool notes)
+{
+    u32 accent = danger ? C_WARN : C_OK;
+    u32 on_accent = danger ? C_ON_WARN : C_ON_OK;
+    draw_confirm_panel(ui, title, lines, nlines, danger, icon);
+    fs_ui_rect yes = notes ? fs_ui_choice_button_rect(0) : fs_ui_confirm_button_rect(true);
+    fs_ui_rect no = notes ? fs_ui_choice_button_rect(2) : fs_ui_confirm_button_rect(false);
+    /* until armed (see fs_ui_confirm_step) "Yes" is dimmed: it does not react yet */
+    rrect(ui, (float)yes.x, (float)yes.y, (float)yes.w, (float)yes.h, 10, armed ? accent : C_CARD_LINE);
+    text(ui, fs_ui_text(lang, FS_STR_YES), (float)yes.x + yes.w / 2.0f, (float)yes.y + yes.h / 2.0f, 14,
+         armed ? on_accent : C_MUTED, ALIGN_CENTER, true, (float)yes.w - 8);
+    rrect_outline(ui, (float)no.x, (float)no.y, (float)no.w, (float)no.h, 10, C_DISABLED, C_CARD_LINE, 2);
+    text(ui, fs_ui_text(lang, FS_STR_NO), (float)no.x + no.w / 2.0f, (float)no.y + no.h / 2.0f, 14, C_TEXT, ALIGN_CENTER,
+         true, 0);
+    if (notes) {
+        fs_ui_rect r = fs_ui_choice_button_rect(1);
+        rrect_outline(ui, (float)r.x, (float)r.y, (float)r.w, (float)r.h, 10, C_DISABLED, armed ? accent : C_CARD_LINE, 2);
+        draw_two_row_label(ui, fs_ui_text(lang, FS_STR_NOTES_BTN), r, armed ? C_TEXT : C_MUTED);
+    }
 }
 
 static void draw_bottom_choice(fs_ui *ui, int lang, const char *title, const char *const *lines, int nlines, bool armed)
@@ -1271,7 +1277,7 @@ static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const log_view *v, int
             row[r->len] = '\0';
             text(ui, row, x, y, LOG_TEXT_PX, C_TEXT, ALIGN_LEFT, false, 0);
         } else {
-            int id = r->kind == FS_WRAP_CUT_OLDER ? FS_STR_LOG_CUT_OLDER : FS_STR_LOG_CUT_REST;
+            int id = r->kind == FS_WRAP_CUT_OLDER ? FS_STR_LOG_CUT_OLDER : r->kind == FS_WRAP_CUT_NEWER ? FS_STR_LOG_CUT_NEWER : FS_STR_LOG_CUT_REST;
             text(ui, fs_ui_text(m->lang, id), x, y, LOG_TEXT_PX, C_MUTED, ALIGN_LEFT, false, LOG_ROW_W - (x - 18.0f));
         }
     }
@@ -1284,9 +1290,9 @@ static void draw_top_log(fs_ui *ui, const fs_ui_model *m, const log_view *v, int
     text(ui, buf, 200, 233, 9, C_MUTED, ALIGN_CENTER, false, 0);
 }
 
-static void draw_bottom_log(fs_ui *ui, int lang, int n, int first)
+static void draw_bottom_log(fs_ui *ui, int lang, const char *title, int n, int first)
 {
-    text(ui, fs_ui_text(lang, FS_STR_LOG_TITLE), 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 200);
+    text(ui, title, 12, 16, 13, C_TEXT, ALIGN_LEFT, true, 296);
     rrect(ui, 12, 36, 296, 120, 10, C_CARD);
     text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_SCROLL), 26, 62, 11, C_TEXT, ALIGN_LEFT, false, 270);
     text(ui, fs_ui_text(lang, FS_STR_LOG_HINT_DRAG), 26, 86, 11, C_TEXT, ALIGN_LEFT, false, 270);
@@ -1405,8 +1411,30 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
     return fs_ui_confirm_icon(ui, m, title, lines, nlines, danger, NULL);
 }
 
-bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines,
-                        bool danger, const fs_ui_icon *icon)
+static void show_text(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines, bool from_start);
+
+/* The page behind "What's new": the lines of `notes`. No more lines than rows fit, plus one, so that the viewer says it is cut. */
+static void show_notes(fs_ui *ui, const fs_ui_model *m, const char *heading, const fs_notes *notes)
+{
+    static const char *lines[FS_WRAP_MAX_ROWS + 1];
+    char *plain = fs_notes_plain(notes, m->lang == 1 ? FS_LANG_ES : FS_LANG_EN);
+    int n = 0;
+    if (plain == NULL)
+        lines[n++] = fs_ui_text(m->lang, notes->text != NULL ? FS_STR_NOTES_NO_TEXT : FS_STR_NOTES_NONE);
+    for (char *p = plain; p != NULL && n < FS_WRAP_MAX_ROWS + 1;) {
+        char *end = strchr(p, '\n');
+        if (end != NULL)
+            *end++ = '\0';
+        lines[n++] = p;
+        p = end;
+    }
+    show_text(ui, m, heading, lines, n, true);
+    free(plain);
+}
+
+/* The one confirmation loop. `heading` not NULL: with the "What's new" button. */
+static bool confirm_loop(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines, bool danger,
+                         const fs_ui_icon *icon, const char *heading, const fs_notes *notes)
 {
     fs_ui_confirm_state st;
     volatile bool resumed = false;
@@ -1427,7 +1455,14 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
         touchPosition tp = {0, 0};
         if (touched)
             hidTouchRead(&tp);
-        fs_ui_confirm_result r = fs_ui_confirm_step(&st, hidKeysDown(), held, touched, tp.px, tp.py);
+        fs_ui_confirm_result r = heading != NULL ? fs_ui_confirm_step_notes(&st, hidKeysDown(), held, touched, tp.px, tp.py)
+                                                 : fs_ui_confirm_step(&st, hidKeysDown(), held, touched, tp.px, tp.py);
+        if (r == FS_UI_CONFIRM_NOTES) {
+            fs_sound_play(fs_cue_confirm(r));
+            show_notes(ui, m, heading, notes);
+            fs_ui_confirm_resume(&st); /* a key held in there is no answer here */
+            continue;
+        }
         if (r != FS_UI_CONFIRM_NONE) {
             answer = (r == FS_UI_CONFIRM_YES);
             fs_sound_play(fs_cue_confirm(r));
@@ -1439,12 +1474,24 @@ bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, cons
         scene(ui, ui->bottom);
         float e = entrance_p(open_ms);
         entrance_begin(ui, e);
-        draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st), icon);
+        draw_bottom_confirm(ui, m->lang, title, lines, nlines, danger, fs_ui_confirm_armed(&st), icon, heading != NULL);
         entrance_end(ui, e, 0, 0, FS_UI_BOTTOM_W, 240);
         C3D_FrameEnd(0);
     }
     aptUnhook(&cookie);
     return answer;
+}
+
+bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines,
+                        bool danger, const fs_ui_icon *icon)
+{
+    return confirm_loop(ui, m, title, lines, nlines, danger, icon, NULL, NULL);
+}
+
+bool fs_ui_confirm_notes(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines, bool danger,
+                         const char *heading, const fs_notes *notes)
+{
+    return confirm_loop(ui, m, title, lines, nlines, danger, NULL, heading, notes);
 }
 
 fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines)
@@ -1490,11 +1537,17 @@ fs_ui_choice_result fs_ui_ask_keep(fs_ui *ui, const fs_ui_model *m, const char *
 
 void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, int nlines)
 {
-    static log_view v; /* ~4 KiB of rows; the log page is never re-entered */
+    show_text(ui, m, fs_ui_text(m->lang, FS_STR_LOG_TITLE), lines, nlines, false);
+}
+
+/* The page of the log (its newest lines in view, the oldest dropped when they do not fit) and of the notes (`from_start`). */
+static void show_text(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int nlines, bool from_start)
+{
+    static log_view v; /* ~4 KiB of rows; this page is never re-entered */
     char *store = NULL;
     const char **clean = NULL;
     log_measure_ctx mc = {ui};
-    const fs_wrap_cfg cfg = {LOG_ROW_W, LOG_INDENT, log_measure, &mc};
+    const fs_wrap_cfg cfg = {LOG_ROW_W, LOG_INDENT, log_measure, &mc, from_start};
 
     if (lines == NULL || nlines < 0)
         nlines = 0;
@@ -1510,7 +1563,7 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
             free(clean);
             store = NULL;
             clean = NULL;
-            oom[0] = fs_ui_text(m->lang, FS_STR_LOG_NO_MEMORY);
+            oom[0] = fs_ui_text(m->lang, from_start ? FS_STR_NOTES_NO_TEXT : FS_STR_LOG_NO_MEMORY); /* the notes are not in the log */
             src = oom;
             nlines = 1;
             v.nlines = 1;
@@ -1526,7 +1579,7 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
         v.nrows = fs_wrap_lines(src, nlines, &cfg, v.rows);
     }
     int max_first = v.nrows > LOG_VISIBLE ? v.nrows - LOG_VISIBLE : 0;
-    float pos = (float)max_first; /* newest rows in view */
+    float pos = from_start ? 0.0f : (float)max_first; /* the log: newest rows in view */
     int last_touch_y = -1;
 
     while (aptMainLoop()) {
@@ -1564,7 +1617,7 @@ void fs_ui_show_log(fs_ui *ui, const fs_ui_model *m, const char *const *lines, i
         for (int k = 0; top_scene(ui, k); k++)
             draw_top_log(ui, m, &v, first);
         scene(ui, ui->bottom);
-        draw_bottom_log(ui, m->lang, v.nrows, first);
+        draw_bottom_log(ui, m->lang, title, v.nrows, first);
         C3D_FrameEnd(0);
     }
     free(store);

@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 
+#include "core/notes.h"
 #include "core/i18n.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -109,6 +110,11 @@ fs_github_result fs_release_list_matches(const char *json, const fs_source_t *sr
                                          const char *pattern, fs_asset_choices *out);
 /* The same over Universal-DB's parsed list: the entry of src->path (FS_GH_NO_ENTRY, FS_GH_NOT_3DS, FS_GH_DUP_ENTRY). */
 fs_github_result fs_udb_list_matches(const fs_udb_t *db, const fs_source_t *src, const char *pattern, fs_asset_choices *out);
+
+/* The notes of the release that the same selection as the check chooses (`list` as in fs_release_list_matches): `body`, GitLab's
+ * `description`, Universal-DB's `update_notes_md`. No text, or a bad answer: no notes. The caller frees them. */
+fs_notes fs_release_notes(const char *json, const fs_source_t *src, bool list, bool include_prereleases);
+fs_notes fs_udb_notes(const fs_udb_t *db, const fs_source_t *src);
 
 /* `r` of a check of an app from `kind`, in `lang`. */
 const char *fs_source_result_message(fs_github_result r, fs_source_kind kind, fs_lang lang);

@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/notes.h"
 #include "app.h"
 #include "core/pick.h"
 #include "core/ui_layout.h"
@@ -51,6 +52,11 @@ bool fs_ui_confirm(fs_ui *ui, const fs_ui_model *m, const char *title, const cha
 /* The same, with a 48 px Universal-DB icon left of the title (`icon` NULL or not shown: none). */
 bool fs_ui_confirm_icon(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int n, bool danger,
                         const fs_ui_icon *icon);
+
+/* fs_ui_confirm with a third button, "What's new" (X): `notes` as plain text (without text: that is said) on a page of its own
+ * under `heading`; B comes back to the question, whose guard starts again. Reading them is never an answer. */
+bool fs_ui_confirm_notes(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int n, bool danger,
+                         const char *heading, const fs_notes *notes);
 
 /* The three-answer question for kept settings that differ on the SD and in extras: "Use saved (A)" (FIRST), "Keep this console's
  * (X)" (SECOND), "Later (B)" (LATER). Same guard as fs_ui_confirm (A and X need ~0.5 s and a full release; a touch must begin and

@@ -71,12 +71,12 @@ the check's answer in `src/app.c` and drawn by the log viewer's code in `src/ui.
 - `char *fs_notes_plain(const char *md, bool cut, fs_lang lang)`: malloc'd lines separated by `\n`, none over 600 bytes (a longer one is split at a space); with
   `cut`, a last line `"(The text goes on: see the release's page.)"` / `"(El texto sigue: mira la página de la versión.)"`.
 
-- [ ] **Step 1: failing tests**, one per line: `"## Title"` → `"Title"`; `"**a** and `b`"` → `"a and b"`; `"[text](https://x)"` → `"text"`; `"![i](u)"` → nothing;
+- [x] **Step 1: failing tests**, one per line: `"## Title"` → `"Title"`; `"**a** and `b`"` → `"a and b"`; `"[text](https://x)"` → `"text"`; `"![i](u)"` → nothing;
   `"<!-- c -->"` and `"<br>"` out; `"a < b"` kept; `"* x"` → `"- x"`, indent kept; `"snake_case_name"` unchanged; `"\r\n"` → `"\n"`; three blank lines → one; an
   unclosed `"**"`, `"["` or `"<!--"` ends without reading past the end; a 2000-byte line splits into pieces of 600 at most; a cut never leaves half a UTF-8 character.
   Sources: `body`, `description`, `update_notes_md`; `null`, `""` and missing give NULL; a list with the newest tag second gives the second's notes.
-- [ ] **Step 2:** `make test-notes test-github`: fails. **Step 3:** implement. **Step 4:** passes under ASan.
-- [ ] **Step 5:** commit `feat(core): release notes as plain text`.
+- [x] **Step 2:** `make test-notes test-github`: fails. **Step 3:** implement. **Step 4:** passes under ASan.
+- [x] **Step 5:** commit `feat(core): release notes as plain text`.
 
 ### Task 3: The third button and the viewer
 
@@ -89,11 +89,11 @@ the check's answer in `src/app.c` and drawn by the log viewer's code in `src/ui.
 - `bool fs_ui_confirm_notes(fs_ui *ui, const fs_ui_model *m, const char *title, const char *const *lines, int n, bool danger, const char *heading, const char *notes)`;
   `notes` NULL shows `"The author wrote no notes for this version."` / `"El autor no escribió novedades para esta versión."`.
 
-- [ ] **Step 1: failing tests**: X before arming gives nothing, after arming `NOTES`; X in `fs_ui_confirm_step` still gives nothing; after `NOTES` and a resume, A held gives
+- [x] **Step 1: failing tests**: X before arming gives nothing, after arming `NOTES`; X in `fs_ui_confirm_step` still gives nothing; after `NOTES` and a resume, A held gives
   nothing until released and re-armed; a touch from button 1 to button 0 gives nothing; `keep_first` with 300 one-row lines gives 256 rows, row 0 is line 0, row 255 the marker.
-- [ ] **Step 2:** fails. **Step 3:** implement; the log page and the notes page share one viewer that takes its title and its start (log: end; notes: top).
+- [x] **Step 2:** fails. **Step 3:** implement; the log page and the notes page share one viewer that takes its title and its start (log: end; notes: top).
   Button `{"What's new", "Novedades"}`.
-- [ ] **Step 4:** passes. **Step 5:** commit `feat(ui): a question can show the release notes`.
+- [x] **Step 4:** passes. **Step 5:** commit `feat(ui): a question can show the release notes`.
 
 ### Task 4: Wire it to the check
 
@@ -102,10 +102,10 @@ the check's answer in `src/app.c` and drawn by the log viewer's code in `src/ui.
 **Interfaces:** `char *notes` in `fs_comp` and in `fs_app_rt`, owned by them. Freed when a check of it starts, when the list is reloaded or an app removed, and at exit; kept
 after a check only for `FS_CS_UPDATE`, `FS_APP_UPDATE` and `FS_APP_UNKNOWN_VERSION`.
 
-- [ ] **Step 1:** `fetch_releases` fills a `char **notes` of `fetch_want` on both paths (answer just received, and the picker's kept answer). First list every place
+- [x] **Step 1:** `fetch_releases` fills a `char **notes` of `fetch_want` on both paths (answer just received, and the picker's kept answer). First list every place
   that clears, copies or moves `app->apps[]` (`grep -n "memset\|memmove\|app->apps\[" src/app.c`) and free or move the pointer there.
-- [ ] **Step 2:** `ui_install_app`, `ui_install_zip`, `ui_luma` and `ui_gm9` use `fs_ui_confirm_notes` for their main question when it is an update; the "not Luma", "are you
+- [x] **Step 2:** `ui_install_app`, `ui_install_zip`, `ui_luma` and `ui_gm9` use `fs_ui_confirm_notes` for their main question when it is an update; the "not Luma", "are you
   sure", reinstall and "Update all" questions stay as they are.
-- [ ] **Step 3:** emulator: Luma3DS (long notes), mGBA (none), one Universal-DB app; scroll to the end, back with B, then no. Free memory in the log before and after three checks.
-- [ ] **Step 4:** docs (README, `docs/TESTING.md` § Release notes, ROADMAP 28), commit, and the gates of Task 1 step 6 with mutation of `notes.c`, `github.c`, `logwrap.c`
+- [x] **Step 3:** emulator: Luma3DS (long notes), mGBA (none), one Universal-DB app; scroll to the end, back with B, then no. Free memory in the log before and after three checks.
+- [x] **Step 4:** docs (README, `docs/TESTING.md` § Release notes, ROADMAP 28), commit, and the gates of Task 1 step 6 with mutation of `notes.c`, `github.c`, `logwrap.c`
   and `ui_layout.c`.

@@ -55,6 +55,7 @@ typedef struct {
     bool checked;
     fs_release_t latest;
     fs_comp_status status;
+    fs_notes notes;      /* of `latest`, while it is an update; owned */
     char error[FS_MSG_MAX];
     char tmp_dir[FS_PATH_MAX]; /* where the last download was unpacked */
     int files;                 /* files written there */
@@ -74,6 +75,7 @@ typedef struct {
     bool has_3dsx, has_cia;           /* the app's format wants it and the release has it */
     fs_part_status part3, part_cia;   /* status of each format */
     fs_app_status status;             /* valid when checked: the two combined */
+    fs_notes notes;                   /* of `latest`, while there is an update (or the version is unknown); owned: a copy of the record moves it */
     char error[FS_MSG_MAX];
     /* a CIA downloaded to tmp/ and validated, waiting for the confirmation and the install */
     bool cia_ready;

@@ -305,8 +305,19 @@ static bool save_apps(fs_app *app, const char *out, size_t n);
 static void reset_runtime(fs_app *app);
 static void apply_self(fs_app *app, size_t i);
 
+static void free_app_notes(fs_app *app)
+{
+    for (size_t i = 0; i < FS_APPS_MAX; i++) {
+        fs_notes_free(&app->apps[i].notes);
+    }
+}
+
 void fs_app_exit(fs_app *app)
 {
+    free_app_notes(app);
+    for (size_t i = 0; i < sizeof(app->comps) / sizeof(app->comps[0]); i++) {
+        fs_notes_free(&app->comps[i].notes);
+    }
     free_udb(app);
     free(app->pick);
     app->pick = NULL;
@@ -448,6 +459,7 @@ typedef struct {
     const char *pattern[3];
     fs_release_t *out[3];
     fs_github_result gr[3];
+    fs_notes *notes; /* gets the notes of that release when a pattern matched; may be NULL */
 } fetch_want;
 
 /* The answer's body for every pattern asked. `pick` (may be NULL) also gets the files of each pattern that matched several. */
@@ -462,6 +474,25 @@ static void parse_all(const fs_app *app, const fs_source_t *src, const char *bod
                 fs_pick_set_add(pick, (fs_choice_kind)k, &c);
             }
         }
+    }
+}
+
+static bool any_match(const fetch_want *w)
+{
+    return w->gr[0] == FS_GH_OK || w->gr[1] == FS_GH_OK || w->gr[2] == FS_GH_OK;
+}
+
+static void take_notes(fetch_want *w, fs_notes n)
+{
+    fs_notes_free(w->notes);
+    *w->notes = n;
+}
+
+/* The same answer's notes. */
+static void read_notes(const fs_app *app, const fs_source_t *src, const char *body, bool list, fetch_want *w)
+{
+    if (w->notes != NULL && any_match(w)) {
+        take_notes(w, fs_release_notes(body, src, list, app->cfg.include_prereleases));
     }
 }
 
@@ -489,6 +520,9 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
                 }
             }
         }
+        if (w->notes != NULL && any_match(w)) {
+            take_notes(w, fs_udb_notes(app->udb, src));
+        }
         return FETCH_OK;
     }
     char url[300], neterr[200] = "";
@@ -500,6 +534,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
     }
     if (app->rel_json != NULL && strcmp(app->rel_url, url) == 0) { /* the picker just fetched this answer */
         parse_all(app, src, app->rel_json, list, w, NULL);
+        read_notes(app, src, app->rel_json, list, w);
         return FETCH_OK;
     }
     fs_net_response resp;
@@ -510,6 +545,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
             return FETCH_FAIL;
         }
         parse_all(app, src, (const char *)resp.body, list, w, NULL);
+        read_notes(app, src, (const char *)resp.body, list, w);
         fs_net_free(&resp);
         return FETCH_OK;
     }
@@ -535,6 +571,7 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
         return limited ? FETCH_RATE_LIMITED : FETCH_FAIL;
     }
     parse_all(app, src, (const char *)resp.body, list, w, pick);
+    read_notes(app, src, (const char *)resp.body, list, w);
     if (pick != NULL && strlen(url) < sizeof(app->rel_url)) { /* kept for the re-check once the picker saved */
         free(app->rel_json);
         app->rel_json = malloc(resp.len + 1);
@@ -550,9 +587,9 @@ static fetch_result fetch_releases(fs_app *app, const char *name, const fs_sourc
 
 /* The same for Luma, GodMode9: one pattern, anything but a match is an error. */
 static fetch_result fetch_latest(fs_app *app, const char *name, const fs_source_t *src, const char *pattern, bool list,
-                                 fs_release_t *out, char *err, size_t errlen)
+                                 fs_release_t *out, fs_notes *notes, char *err, size_t errlen)
 {
-    fetch_want w = {{pattern, NULL, NULL}, {out, NULL, NULL}, {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}};
+    fetch_want w = {{pattern, NULL, NULL}, {out, NULL, NULL}, {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}, notes};
     fetch_result r = fetch_releases(app, name, src, list, &w, NULL, err, errlen);
     if (r != FETCH_OK) {
         return r;
@@ -576,15 +613,19 @@ static fetch_result check_one(fs_app *app, fs_comp *c)
 {
     c->checked = false;
     c->status = FS_CS_ERROR;
+    fs_notes_free(&c->notes);
     fs_source_t gh = {FS_SRC_GITHUB, ""};
     snprintf(gh.path, sizeof(gh.path), "%s", c->repo);
-    fetch_result r = fetch_latest(app, c->name, &gh, c->pattern, app->cfg.include_prereleases, &c->latest, c->error,
+    fetch_result r = fetch_latest(app, c->name, &gh, c->pattern, app->cfg.include_prereleases, &c->latest, &c->notes, c->error,
                                   sizeof(c->error));
     if (r != FETCH_OK) {
         return r;
     }
     c->checked = true;
     c->status = checked_status(c);
+    if (c->status != FS_CS_UPDATE) {
+        fs_notes_free(&c->notes); /* only read before an update */
+    }
     c->error[0] = '\0';
     fs_log(FS_TR(app->lang, "%s: latest %s%s, on the SD %s", "%s: última %s%s, en la SD %s"), c->name, c->latest.tag,
            c->latest.version_known ? "" : FS_TR(app->lang, " (unknown)", " (desconocida)"),
@@ -890,7 +931,7 @@ static void zip_set_status(fs_app *app, int i, bool fetch)
     snprintf(rt->installed_tag, sizeof(rt->installed_tag), "%s", tag);
 }
 
-static fetch_result check_app(fs_app *app, int i)
+static fetch_result check_app_release(fs_app *app, int i)
 {
     const fs_app_entry_t *e = &app->cfg.apps[i];
     fs_app_rt *rt = &app->apps[i];
@@ -908,7 +949,7 @@ static fetch_result check_app(fs_app *app, int i)
     memset(&lz, 0, sizeof(lz));
     fetch_want w = {{want3 ? e->asset : NULL, wantc ? e->cia_asset : NULL, wantz ? e->zip_asset : NULL},
                     {&l3, &lc, &lz},
-                    {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}};
+                    {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}, &rt->notes};
     fetch_result r = fetch_releases(app, e->name, &e->source, true, &w, NULL, rt->error, sizeof(rt->error));
     if (r != FETCH_OK) {
         return r;
@@ -1011,6 +1052,17 @@ static fetch_result check_app(fs_app *app, int i)
     fs_log(FS_TR(app->lang, "%s: latest %s, %s%s%s", "%s: última %s, %s%s%s"), e->name, rt->latest.tag, fs_app_status_message(rt->status, app->lang),
            has3 && hasc ? FS_TR(app->lang, " (.3dsx and .cia)", " (.3dsx y .cia)") : "", !has3 ? FS_TR(app->lang, " (.cia)", " (.cia)") : "");
     return FETCH_OK;
+}
+
+static fetch_result check_app(fs_app *app, int i)
+{
+    fs_app_rt *rt = &app->apps[i];
+    fs_notes_free(&rt->notes); /* never the last check's text */
+    fetch_result r = check_app_release(app, i);
+    if (!rt->checked || (rt->status != FS_APP_UPDATE && rt->status != FS_APP_UNKNOWN_VERSION)) {
+        fs_notes_free(&rt->notes); /* only read before an update */
+    }
+    return r;
 }
 
 bool fs_app_install_offered(const fs_app *app, int i)
@@ -2966,7 +3018,7 @@ bool fs_app_pick_prepare(fs_app *app, int i)
     fs_release_t l3, lc, lz;
     fetch_want w = {{want3 ? e->asset : NULL, wantc ? e->cia_asset : NULL, wantz ? e->zip_asset : NULL},
                     {&l3, &lc, &lz},
-                    {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}};
+                    {FS_GH_NO_ASSET, FS_GH_NO_ASSET, FS_GH_NO_ASSET}, NULL};
     char err[FS_MSG_MAX] = "";
     fetch_result r = fetch_releases(app, e->name, &e->source, true, &w, set, err, sizeof(err));
     if (e->source.kind == FS_SRC_UDB) {
@@ -3489,6 +3541,7 @@ static bool read_apps_text(fs_app *app, size_t extra, uint8_t **text, size_t *le
 /* Every entry's runtime state from scratch (after a change that does not map one to one). */
 static void reset_runtime(fs_app *app)
 {
+    free_app_notes(app);
     memset(app->apps, 0, sizeof(app->apps));
     for (size_t i = 0; i < app->cfg.napps; i++) {
         refresh_app_file(app, (int)i);
@@ -3533,6 +3586,7 @@ int fs_app_apps_add(fs_app *app, const char *slug, const char *title, char name[
         size_t old = app->cfg.napps;
         if (save_apps(app, out, outlen)) {
             if (app->apps_error[0] == '\0' && app->cfg.napps == old + 1) {
+                fs_notes_free(&app->apps[old].notes);
                 memset(&app->apps[old], 0, sizeof(app->apps[old]));
                 refresh_app_file(app, (int)old);
                 apply_self(app, old);
@@ -3576,6 +3630,7 @@ bool fs_app_apps_remove(fs_app *app, int i)
         if (save_apps(app, out, outlen)) {
             if (keep != NULL && app->apps_error[0] == '\0' && app->cfg.napps + 1 == old) {
                 memset(app->apps, 0, sizeof(app->apps));
+                fs_notes_free(&keep[i].notes); /* the others move with their records */
                 for (size_t k = 0; k < app->cfg.napps; k++) {
                     app->apps[k] = keep[k < (size_t)i ? k : k + 1];
                 }

@@ -339,3 +339,15 @@ fs_ui_choice_result fs_ui_choice_step(fs_ui_confirm_state *s, uint32_t keys_down
         s->frames++;
     return result;
 }
+
+fs_ui_confirm_result fs_ui_confirm_step_notes(fs_ui_confirm_state *s, uint32_t keys_down, uint32_t keys_held,
+                                              bool touching, int tx, int ty)
+{
+    switch (fs_ui_choice_step(s, keys_down, keys_held, touching, tx, ty)) {
+    case FS_UI_CHOICE_FIRST: return FS_UI_CONFIRM_YES;
+    case FS_UI_CHOICE_SECOND: return FS_UI_CONFIRM_NOTES;
+    case FS_UI_CHOICE_LATER: return FS_UI_CONFIRM_NO;
+    case FS_UI_CHOICE_NONE:
+    default: return FS_UI_CONFIRM_NONE;
+    }
+}

@@ -667,6 +667,46 @@ static void test_choice_touch(void)
     CHECK_EQ_INT(fs_ui_choice_step(&s, 0, 0, false, 0, 0), FS_UI_CHOICE_NONE);
 }
 
+/* The question with "What's new" (X): the notes are never an answer, and the guard is the same. */
+static fs_ui_confirm_result nstep(fs_ui_confirm_state *s, uint32_t down, uint32_t held)
+{
+    return fs_ui_confirm_step_notes(s, down, held, false, 0, 0);
+}
+
+static void test_confirm_notes(void)
+{
+    fs_ui_confirm_state s;
+    fs_ui_confirm_init(&s);
+    CHECK_EQ_INT(nstep(&s, FS_UI_KEY_X, FS_UI_KEY_X), FS_UI_CONFIRM_NONE); /* the X that opened the question */
+    for (int i = 0; i < FS_UI_CONFIRM_ARM_FRAMES; i++)
+        CHECK_EQ_INT(nstep(&s, 0, 0), FS_UI_CONFIRM_NONE);
+    CHECK_EQ_INT(nstep(&s, FS_UI_KEY_X, FS_UI_KEY_X), FS_UI_CONFIRM_NOTES);
+    /* back from the notes: A held through it is not a yes until it is released and pressed again */
+    fs_ui_confirm_resume(&s);
+    for (int i = 0; i < 2 * FS_UI_CONFIRM_ARM_FRAMES; i++)
+        CHECK_EQ_INT(nstep(&s, FS_UI_KEY_A, FS_UI_KEY_A), FS_UI_CONFIRM_NONE);
+    nstep(&s, 0, 0);
+    CHECK_EQ_INT(nstep(&s, FS_UI_KEY_A, FS_UI_KEY_A), FS_UI_CONFIRM_YES);
+    fs_ui_confirm_init(&s);
+    CHECK_EQ_INT(nstep(&s, FS_UI_KEY_B, FS_UI_KEY_B), FS_UI_CONFIRM_NO);
+    /* touch: each button, and a touch that slides from the notes to Yes is nothing */
+    const fs_ui_confirm_result want[3] = {FS_UI_CONFIRM_YES, FS_UI_CONFIRM_NOTES, FS_UI_CONFIRM_NO};
+    for (int from = 0; from < 3; from++)
+        for (int to = 0; to < 3; to++) {
+            fs_ui_rect a = fs_ui_choice_button_rect(from), b = fs_ui_choice_button_rect(to);
+            fs_ui_confirm_init(&s);
+            for (int i = 0; i < FS_UI_CONFIRM_ARM_FRAMES + 2; i++)
+                nstep(&s, 0, 0);
+            CHECK_EQ_INT(fs_ui_confirm_step_notes(&s, 0, 0, true, a.x + 5, a.y + 5), FS_UI_CONFIRM_NONE);
+            CHECK_EQ_INT(fs_ui_confirm_step_notes(&s, 0, 0, true, b.x + 5, b.y + 5), FS_UI_CONFIRM_NONE);
+            CHECK_EQ_INT(nstep(&s, 0, 0), from == to ? want[from] : FS_UI_CONFIRM_NONE);
+        }
+    /* the plain question has no X */
+    fs_ui_confirm_init(&s);
+    idle(&s, FS_UI_CONFIRM_ARM_FRAMES + 2);
+    CHECK_EQ_INT(fs_ui_confirm_step(&s, FS_UI_KEY_X, FS_UI_KEY_X, false, 0, 0), FS_UI_CONFIRM_NONE);
+}
+
 int main(void)
 {
     test_grid_inside_screen_and_disjoint();
@@ -706,5 +746,6 @@ int main(void)
     test_choice_guard();
     test_choice_rects();
     test_choice_touch();
+    test_confirm_notes();
     return CHECK_DONE();
 }
