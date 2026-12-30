@@ -29,6 +29,7 @@ static void test_marks(void)
     CHECK_EQ_STR(plain("`_nds/**/x_`"), "_nds/**/x_");
     CHECK_EQ_STR(plain("a \\*b\\* c\\d"), "a *b* c\\d");
     CHECK_EQ_STR(plain("a\n---\nb\n* * *\nc"), "a\n\nb\n\nc");
+    CHECK_EQ_STR(plain("```foo``` is fixed\n- **b** [x](y)\nend"), "foo is fixed\n- b x\nend"); /* code in a line, not a fence */
     /* a code block is shown as it is, set apart */
     CHECK_EQ_STR(plain("```c\n__init__ *.3dsx a_b* <!-- [x](y)\n---\n# no\n```\n**b**"), "__init__ *.3dsx a_b* <!-- [x](y)\n---\n# no\n\nb");
 }
@@ -44,6 +45,9 @@ static void test_links_and_html(void)
     CHECK_EQ_STR(plain("a <img\n  src=\"u\"> b"), "a  b");
     CHECK_EQ_STR(plain("a <b\n\nc > d"), "a <b\n\nc > d"); /* a tag does not cross a blank line */
     CHECK_EQ_STR(plain("a &amp;&lt;b&gt; &quot;c&#39; &nbsp;&x"), "a &<b> \"c'  &x");
+    CHECK_EQ_STR(plain("- speed <v2\n- second\n  * third\n- menu -> list"), "- speed <v2\n- second\n  - third\n- menu -> list");
+    CHECK_EQ_STR(plain("a <http://x\nb> c"), "a <http://x\nb> c"); /* only a tag's name may be followed by more lines */
+    CHECK_EQ_STR(plain("a<br>\nb<br/> \r\nc"), "a\nb\nc"); /* one break, not two */
     /* a link whose text has an escape or a tag, and the links after it */
     CHECK_EQ_STR(plain("[a\\]b](u) x [c](v)\n[d](w)"), "a]b x c\nd");
     CHECK_EQ_STR(plain("[a\\](u) x [c](v)\n[d](w)"), "[a](u) x c\nd");

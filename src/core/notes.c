@@ -189,6 +189,13 @@ static size_t emphasis(const char *s, size_t i)
     return opens || closes ? n : 0;
 }
 
+/* The line at s is blank or starts a list item: what was open before it is over. */
+static bool ends_paragraph(const char *s)
+{
+    s += strspn(s, " \t\r");
+    return *s == '\n' || ((*s == '-' || *s == '*' || *s == '+') && s[1] == ' ');
+}
+
 /* HTML at s ('<'): the bytes to skip, 0 when it is ordinary text. An unclosed comment hides the rest, as in a browser. */
 static size_t html(const char *s)
 {
@@ -197,9 +204,17 @@ static size_t html(const char *s)
         return e != NULL ? (size_t)(e - s) + 3 : strlen(s);
     }
     if (isalpha((unsigned char)s[1]) || s[1] == '/') {
-        for (size_t i = 1; i < SCAN_MAX && s[i] != '\0' && !(s[i] == '\n' && s[i + 1] == '\n'); i++) {
+        size_t name = 1;
+        while (isalnum((unsigned char)s[name]) || s[name] == '/') {
+            name++;
+        }
+        bool attributes = isspace((unsigned char)s[name]) != 0; /* only these may go on in the next line */
+        for (size_t i = 1; i < SCAN_MAX && s[i] != '\0'; i++) {
             if (s[i] == '>') {
                 return i + 1;
+            }
+            if (s[i] == '\n' && (!attributes || ends_paragraph(s + i + 1))) {
+                return 0;
             }
         }
     }
@@ -233,11 +248,12 @@ static size_t swap(sink *k, const char *s, const char *const (*map)[2], size_t r
 
 #define SWAP(k, s, map) swap((k), (s), (map), sizeof(map) / sizeof((map)[0]))
 
-/* The line at s is a ``` fence: its length, else 0. */
+/* The line at s is a ``` fence: its length, else 0. More backticks after the first run: code inside a line of text. */
 static size_t fence_len(const char *s)
 {
     size_t i = strspn(s, " \t");
-    return strncmp(s + i, "```", 3) == 0 ? i + strcspn(s + i, "\n") : 0;
+    size_t run = strspn(s + i, "`"), end = i + strcspn(s + i, "\n");
+    return run >= 3 && i + run + strcspn(s + i + run, "`\n") == end ? end : 0;
 }
 
 /* The lines of a code block, as they are, up to its closing fence (or the end). s is after the opening one. Returns the bytes read. */
@@ -311,7 +327,7 @@ static void convert(sink *k, const char *s)
                 for (size_t u = i + 1; u < i + n - 1; u++) {
                     put(k, s[u]);
                 }
-            } else if (line_break_tag(s + i)) {
+            } else if (line_break_tag(s + i) && s[i + n + strspn(s + i + n, " \r")] != '\n') { /* (a line that ends there breaks once) */
                 end_line(k);
             }
             i += n;
