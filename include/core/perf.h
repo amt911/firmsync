@@ -2,6 +2,7 @@
 #ifndef FIRMSYNC_CORE_PERF_H
 #define FIRMSYNC_CORE_PERF_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -23,5 +24,10 @@ void fs_perf_line(fs_perf *p, uint64_t now_ms, const char *what, uint32_t reques
 /* "perf download: 3072 KiB in 2000 ms (1536 KiB/s), ...": one large body. `store_ms` is the time spent keeping it (SD, hash),
  * part of `ms`; `ticks` is how often the main thread had its turn; `rcvbuf` is the socket's receive buffer (-1 = not known). */
 void fs_perf_transfer_line(uint64_t bytes, uint32_t ms, uint32_t store_ms, uint32_t ticks, int rcvbuf, char *out, size_t n);
+
+/* While the network or the SD works: is it time for another frame? At most about 30 a second, and never before the work has had as
+ * long as the last frame took (`drawn_ms`: when that ended; `cost_ms`: how long it took), or a slow console spends its time
+ * drawing and a TLS handshake runs out of time. For 300 ms after a move (`nav_ms`) every turn, so the move is smooth. */
+bool fs_perf_redraw_due(uint64_t now_ms, uint64_t nav_ms, uint64_t last_ms, uint64_t drawn_ms, uint32_t cost_ms);
 
 #endif

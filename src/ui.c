@@ -1256,6 +1256,9 @@ static void scene(fs_ui *ui, C3D_RenderTarget *t)
 
 void fs_ui_draw(fs_ui *ui, const fs_ui_model *m)
 {
+    if (aptShouldClose()) {
+        return; /* closed from the HOME Menu: the GPU is not ours any more, and waiting for a frame would never end */
+    }
     motion_update(ui, m);
     frame_begin(ui);
     scene(ui, ui->top);

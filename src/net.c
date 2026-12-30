@@ -56,6 +56,9 @@ static u32 *soc_buffer;
 static fs_net_stats stats;
 static char github_token[FS_GITHUB_TOKEN_MAX]; /* a secret: never in a message or in the log */
 static bool github_token_refused;
+static enum { BUFFER_UNTRIED, BUFFER_WORKS, BUFFER_NEVER } big_buffer; /* does this console connect with a larger receive buffer? */
+static bool wifi_ours; /* NDM's exclusive state is on */
+static aptHookCookie apt_cookie;
 
 void fs_net_set_github_token(const char *token)
 {
@@ -84,6 +87,39 @@ static void stats_add(long connections, curl_off_t connect_us)
     }
 }
 
+static void wifi_take(void)
+{
+    if (wifi_ours || R_FAILED(ndmuInit())) {
+        return;
+    }
+    Result rc = NDMU_EnterExclusiveState(NDM_EXCLUSIVE_STATE_INFRASTRUCTURE);
+    if (R_FAILED(rc)) {
+        fs_log("WARNING the Wi-Fi stays shared (ndm 0x%08lX): only slower", (unsigned long)rc);
+        ndmuExit();
+        return;
+    }
+    NDMU_LockState(); /* refused: another program may take the state back; nothing to do about it */
+    wifi_ours = true;
+}
+
+void fs_net_rest(void)
+{
+    if (wifi_ours) {
+        NDMU_UnlockState();
+        NDMU_LeaveExclusiveState();
+        ndmuExit();
+        wifi_ours = false;
+    }
+}
+
+static void on_apt(APT_HookType what, void *unused)
+{
+    (void)unused;
+    if (what == APTHOOK_ONSUSPEND || what == APTHOOK_ONSLEEP || what == APTHOOK_ONEXIT) {
+        fs_net_rest();
+    }
+}
+
 bool fs_net_init(fs_lang lang, char *err, size_t errlen)
 {
     soc_buffer = memalign(SOC_ALIGN, SOC_BUFFERSIZE);
@@ -108,12 +144,15 @@ bool fs_net_init(fs_lang lang, char *err, size_t errlen)
         snprintf(err, errlen, FS_TR(lang, "Could not start cURL (%d).", "No se pudo iniciar cURL (%d)."), (int)cc);
         return false;
     }
+    aptHook(&apt_cookie, on_apt, NULL);
     return true;
 }
 
 void fs_net_exit(void)
 {
     if (soc_buffer != NULL) {
+        aptUnhook(&apt_cookie);
+        fs_net_rest();
         curl_easy_cleanup(handle); /* closes the kept connections; NULL is fine */
         handle = NULL;
         curl_global_cleanup();
@@ -221,20 +260,17 @@ static int on_progress(void *ud, curl_off_t total, curl_off_t done, curl_off_t u
 }
 
 /* Before the connection opens. The console's own buffer is 8 KiB: the server sends no more than that per round trip, about 330 KiB/s
- * at 25 ms. Only ever raised; a size that is refused leaves it as it was, only slower. */
+ * at 25 ms. 32 KiB is what ftpd uses there; 64 (v0.10.0) does not fit in TCP's 16-bit window, and a
+ * New 2DS XL never got through a TLS handshake with it. Only ever raised; a size that is
+ * refused leaves it as it was, only slower. */
 static int on_socket(void *ud, curl_socket_t fd, curlsocktype purpose)
 {
     (void)ud;
-    static const int sizes[] = {64 * 1024, 32 * 1024};
+    static const int size = 32 * 1024;
     int now = 0;
     socklen_t len = sizeof(now);
-    if (purpose != CURLSOCKTYPE_IPCXN || getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &now, &len) != 0) {
-        return CURL_SOCKOPT_OK;
-    }
-    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]) && now < sizes[i]; i++) {
-        if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &sizes[i], sizeof(sizes[i])) == 0) {
-            break;
-        }
+    if (big_buffer != BUFFER_NEVER && purpose == CURLSOCKTYPE_IPCXN && getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &now, &len) == 0 && now < size) {
+        (void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
     }
     return CURL_SOCKOPT_OK;
 }
@@ -254,14 +290,29 @@ static void transfer_job(void *ud)
     }
 }
 
+/* How far a failed request got, for the log: each time is counted from its start, 0 = that step never ended. */
+static void log_failure(const transfer *t, size_t got)
+{
+    curl_off_t dns = 0, tcp = 0, tls = 0, first = 0, total = 0;
+    curl_easy_getinfo(t->c, CURLINFO_NAMELOOKUP_TIME_T, &dns);
+    curl_easy_getinfo(t->c, CURLINFO_CONNECT_TIME_T, &tcp);
+    curl_easy_getinfo(t->c, CURLINFO_APPCONNECT_TIME_T, &tls);
+    curl_easy_getinfo(t->c, CURLINFO_STARTTRANSFER_TIME_T, &first);
+    curl_easy_getinfo(t->c, CURLINFO_TOTAL_TIME_T, &total);
+    fs_log("perf request failed: curl %d after %ld ms (name %ld, TCP %ld, TLS %ld, first byte %ld), %u KiB received, %lu screen ticks, Wi-Fi %d/3, %s, socket buffer %d",
+           (int)t->cc, (long)(total / 1000), (long)(dns / 1000), (long)(tcp / 1000), (long)(tls / 1000), (long)(first / 1000),
+           (unsigned)(got / 1024), (unsigned long)t->ticks, (int)osGetWifiStrength(), wifi_ours ? "exclusive" : "shared", t->rcvbuf);
+}
+
 static uint32_t ticks_ms(u64 ticks)
 {
     return (uint32_t)((double)ticks / CPU_TICKS_PER_MSEC);
 }
 
-static bool net_perform(const char *url, const char *accept, bool with_token, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
-                        fs_net_chunk chunk, void *chunk_ctx, fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
+static bool net_perform_once(const char *url, const char *accept, bool with_token, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
+                        fs_net_chunk chunk, void *chunk_ctx, bool *stuck, fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
 {
+    *stuck = false;
     memset(resp, 0, sizeof(*resp));
     if (handle == NULL) {
         handle = curl_easy_init();
@@ -306,7 +357,7 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
     curl_easy_setopt(c, CURLOPT_CAINFO, CA_BUNDLE);
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L); /* the default, stated: never 0 */
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
-    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 20L);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, big_buffer == BUFFER_UNTRIED ? 12L : 45L); /* name, TCP and TLS: an Old 3DS computes for seconds */
     curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 512L);
     curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_body);
@@ -320,8 +371,15 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
     curl_easy_setopt(c, CURLOPT_MAXCONNECTS, MAX_KEPT_CONNECTIONS);
     curl_easy_setopt(c, CURLOPT_MAXAGE_CONN, KEPT_SECONDS);
 
+    /* Leaving with a transfer half-way is not safe: a press of HOME is refused here, and the callback may cancel and leave after. */
+    const bool home_was = aptIsHomeAllowed(), sleep_was = aptIsSleepAllowed();
+    aptSetHomeAllowed(false);
+    aptSetSleepAllowed(false);
+    wifi_take();
     fs_work_run(transfer_job, &t, show_progress, &t);
     show_progress(&t); /* the final numbers */
+    aptSetSleepAllowed(sleep_was);
+    aptSetHomeAllowed(home_was);
     CURLcode cc = t.cc;
     resp->status = t.status;
     stats_add(t.connections, t.connect_us);
@@ -329,6 +387,15 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
         char line[200];
         fs_perf_transfer_line(body.len, ticks_ms(body.last - body.first), ticks_ms(body.storing), t.ticks, t.rcvbuf, line, sizeof(line));
         fs_log("%s", line);
+    }
+    if (cc != CURLE_OK && cc != CURLE_ABORTED_BY_CALLBACK) {
+        log_failure(&t, body.len);
+    }
+    if (cc == CURLE_OK && big_buffer == BUFFER_UNTRIED) {
+        big_buffer = BUFFER_WORKS;
+    } else if (cc == CURLE_OPERATION_TIMEDOUT && big_buffer == BUFFER_UNTRIED && body.len == 0) {
+        big_buffer = BUFFER_NEVER;
+        *stuck = true;
     }
     curl_easy_reset(c); /* no option outlives its request (they point into this stack frame); the connections stay */
     curl_slist_free_all(hdrs);
@@ -340,6 +407,8 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
             snprintf(err, errlen, FS_TR(lang, "The download answered HTTP %ld.", "La descarga respondió HTTP %ld."), resp->status);
         } else if (cc == CURLE_WRITE_ERROR && chunk != NULL) {
             snprintf(err, errlen, FS_TR(lang, "Could not write the download to the SD card (curl %d). Is it full or locked?", "No se pudo escribir la descarga en la tarjeta SD (curl %d). ¿Está llena o bloqueada?"), (int)cc);
+        } else if (cc == CURLE_OPERATION_TIMEDOUT) {
+            snprintf(err, errlen, FS_TR(lang, "The server took too long to answer (curl %d). Try again, nearer to the router.", "El servidor tardó demasiado en responder (curl %d). Prueba otra vez, más cerca del router."), (int)cc);
         } else if (cc == CURLE_ABORTED_BY_CALLBACK) {
             snprintf(err, errlen, "%s", FS_TR(lang, "Cancelled.", "Cancelado."));
         } else if (cc == CURLE_PEER_FAILED_VERIFICATION || cc == CURLE_SSL_CACERT_BADFILE) {
@@ -366,6 +435,19 @@ static bool net_perform(const char *url, const char *accept, bool with_token, bo
     resp->len = body.len;
     resp->headers = (char *)head.data;
     return true;
+}
+
+/* The first connection that times out may do so because of the larger receive buffer: it is made once more, with the console's own. */
+static bool net_perform(const char *url, const char *accept, bool with_token, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,
+                        fs_net_chunk chunk, void *chunk_ctx, fs_net_response *resp, fs_lang lang, char *err, size_t errlen)
+{
+    bool stuck;
+    bool ok = net_perform_once(url, accept, with_token, gzip, max_len, progress, ctx, chunk, chunk_ctx, &stuck, resp, lang, err, errlen);
+    if (!ok && stuck) {
+        fs_log("the first connection timed out: once more with the console's own receive buffer");
+        ok = net_perform_once(url, accept, with_token, gzip, max_len, progress, ctx, chunk, chunk_ctx, &stuck, resp, lang, err, errlen);
+    }
+    return ok;
 }
 
 bool fs_net_get(const char *url, const char *accept, bool gzip, size_t max_len, fs_net_progress progress, void *ctx,

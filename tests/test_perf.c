@@ -78,8 +78,23 @@ static void test_transfer_line(void)
     CHECK_EQ_STR(b, "perf download: 4882812 KiB in 1000000 ms (4882 KiB/s), 1 ms storing it, 2 screen ticks, socket buffer 3");
 }
 
+static void test_redraw_due(void)
+{
+    /* a quick frame (5 ms): 30 a second */
+    CHECK(!fs_perf_redraw_due(1032, 0, 1000, 1005, 5));
+    CHECK(fs_perf_redraw_due(1033, 0, 1000, 1005, 5));
+    /* a slow one (45 ms): as long again for the work */
+    CHECK(!fs_perf_redraw_due(1045, 0, 1000, 1045, 45));
+    CHECK(!fs_perf_redraw_due(1089, 0, 1000, 1045, 45));
+    CHECK(fs_perf_redraw_due(1090, 0, 1000, 1045, 45));
+    /* just after a move: always, for 300 ms */
+    CHECK(fs_perf_redraw_due(1045, 746, 1000, 1045, 45));
+    CHECK(!fs_perf_redraw_due(1045, 745, 1000, 1045, 45));
+}
+
 int main(void)
 {
+    test_redraw_due();
     test_transfer_line();
     test_line_names_the_longest_gap();
     test_the_end_is_the_last_gap();

@@ -492,7 +492,7 @@ first and creates the database only when AM says it is not available; never with
 - User report: Nimbus said "Not installed", installing it said "that version is already installed", and it stayed "Not installed".
   A zip app's status came only from FirmSync's own records in `state.json`; with none, AM was never asked, because nothing said which
   title the CIA inside the zip is. Declining the reinstall left no record either.
-- A check now reads the head of that CIA: the zip is downloaded to memory (only up to `FS_ZIP_HEAD_MAX`, 8 MiB, of a stated size),
+- A check now reads the head of that CIA: the zip is downloaded to memory (only up to `FS_ZIP_HEAD_MAX`, 2 MiB since 2026-12-30, of a stated size),
   checked against GitHub's digest and listed with the install's own rules, and the title goes to `cia_heads` under the zip's name, so
   it happens once per release. A bigger zip, or one of two sections on one repo, is learnt when the user presses install.
 - Reproduced and checked in Azahar with the real Nimbus 2.2.0: installed, `state.json` removed, `v0.8.0` says "No instalada", this one "Al día".
@@ -533,3 +533,21 @@ first and creates the database only when AM says it is not available; never with
 - A UTF-8 name (`Pavé`) reaches the SD intact through libarchive and newlib in Azahar.
 - An install that stops half-way (closing the app does it now, between two files) used to leave records with the new tag: the next check
   said "Up to date". Those records have an empty tag now, and the app shows as an unknown version until an install ends.
+
+## Leaving during a download hung the console; error 28; still slow (2026-12-30)
+
+- User reports on consoles with v0.10.0. Only the cause of error 28 is backed by a console's log; the others are read from the code (Azahar has no HOME Menu to close from).
+- **Hang.** Closing an app from the HOME Menu wakes it with `APTCMD_WAKEUP_CANCEL`, and libctru then does not take the GPU back
+  (`aptWaitForWakeUp`). The check's callback did not draw after that, but the download's did, once more per frame until curl let go, and
+  so did the main loop after the action. `fs_ui_draw` now returns when `aptShouldClose()`. HOME and sleep are refused during a request, as Universal-Updater
+  does; a refused HOME cancels it and goes to the menu once the operation has ended. B cancels downloads too.
+- **Error 28: v0.10.0's 64 KiB receive buffer.** The user's New 2DS XL connected in 1.9 s with v0.9.0, and one minute later, same Wi-Fi, every request of
+  v0.10.0 ran out of its 20 s with TCP open and the TLS handshake never done. The buffer was the only network change. Likely reason: 65536 is 0 in TCP's
+  16-bit window, so the server may send nothing. Now 32 KiB, as ftpd asks for; and if the first connection times out it is made again
+  with the console's own buffer. The emulator could not show this: its sockets are the PC's. **A socket option needs a console before a release.**
+- The drawing also has priority over the handshake. `fs_perf_redraw_due` leaves the work at least as long as the last frame took, and connecting has
+  45 s after the first try. `perf request failed:` in the log says which step did not end.
+- **Speed.** Universal-Updater never touches the receive buffer, so the 8 KiB one cannot be the whole story of "The real cause" above. What it does and we
+  did not: `NDMU_EnterExclusiveState` (`exclusiveMode.cpp`), which stops StreetPass and the background downloads from sharing the Wi-Fi.
+- **Every check downloaded Vapecord's whole zip** (7 MB) while it was not installed, to look for a CIA it does not have. Seen with a download slowed to
+  250 KiB/s: 29 s per check. `FS_ZIP_HEAD_MAX` is 2 MiB now.
