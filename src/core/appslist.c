@@ -355,7 +355,7 @@ bool fs_appslist_apply_picks(const fs_config_t *cfg, const char *apps_text, size
     size_t eoln = strlen(eol);
 
     /* the first mark of each kind pins the section */
-    int first[3] = {-1, -1, -1};
+    int first[3] = { -1, -1, -1};
     for (size_t i = 0; i < n; i++) {
         if (first[marks[i].kind] < 0) {
             first[marks[i].kind] = (int)i;
@@ -434,7 +434,7 @@ bool fs_appslist_apply_picks(const fs_config_t *cfg, const char *apps_text, size
         size_t sl = strlen(marks[i].name) - strlen(KIND_EXT[marks[i].kind]);
         memcpy(stem, marks[i].name, sl);
         stem[sl] = '\0';
-        int member[3] = {-1, -1, -1};
+        int member[3] = { -1, -1, -1};
         member[marks[i].kind] = (int)i;
         done[i] = true;
         for (size_t j = i + 1; j < nm; j++) {
