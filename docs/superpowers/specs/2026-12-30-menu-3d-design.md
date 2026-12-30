@@ -38,7 +38,7 @@ y se ve que es más pequeño". The dots and the narrower rows are gone. This rep
 
 - **Why it looked smaller**: the rows went from 384 to 364 px, so 4.5 % more was still less than without 3D; and 16 px of parallax need 5 % (3DS) to 7 % (XL).
 - **Why it was too much**: 16 px put the row 2.6 times its own height in front of the others.
-- **Depth**, px at full slider: rows -6, selected row 2 (8 apart), Firmware cards -4, pills 0, header, footer, log and scroll bar 0.
-- **The selected row** is the same width as the others plus 1 px each side, 4 px taller, and lighter. Its contents are not scaled. There is no room to make up for all
+- **Depth**, px at full slider: rows -4, selected row 0 (4 apart), Firmware cards -4, pills 0, header, footer, log and scroll bar 0.
+- **The selected row** is the same width as the others plus 2 px each side, 4 px taller, and lighter. Its contents are not scaled. There is no room to make up for all
   of the width (it would take 10 to 13 px); height, frame and brightness carry it.
-- **Fallback** if a console still says smaller or too far: rows -4, selected 0, 2 px each side.
+- **Chosen on a console** by the user between two test builds ("me gusta más la versión B"). The other had rows -6, selected row 2, 1 px each side.

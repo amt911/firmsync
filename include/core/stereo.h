@@ -6,14 +6,14 @@
 /* Stereoscopic top screen: what stands out, by how much, and when. Design: docs/superpowers/specs/2026-12-30-menu-3d-design.md. */
 
 /* Pixels between the two eyes' images at full slider; negative = behind the screen. Header, footer and scroll bar stay at 0. */
-#define FS_STEREO_ROW (-6.0f)
-#define FS_STEREO_SELECTED 2.0f
+#define FS_STEREO_ROW (-4.0f)
+#define FS_STEREO_SELECTED 0.0f
 #define FS_STEREO_CARD (-4.0f)
 #define FS_STEREO_PILL 0.0f
 
 /* Something that comes nearer without growing looks smaller. The selected row's card is this many pixels larger on each side (its contents
  * are not: scaled text blurs), and lighter. There is no more room across: the rows go from x 8 to 392 and the scroll bar follows. */
-#define FS_STEREO_GROW_X 1.0f
+#define FS_STEREO_GROW_X 2.0f
 #define FS_STEREO_GROW_Y 2.0f
 
 typedef enum { FS_EYE_LEFT, FS_EYE_RIGHT } fs_eye;
