@@ -272,6 +272,21 @@ static bool read_zip_files(const cJSON *arr, fs_state_t *st, fs_lang lang, char 
     return true;
 }
 
+/* "zip_pending": ["Nimbus", ...] */
+static bool read_zip_pending(const cJSON *arr, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
+{
+    if (!cJSON_IsArray(arr)) {
+        return fail(err, errlen, FS_TR(lang, "%s is not a list", "%s no es una lista"), "zip_pending");
+    }
+    for (const cJSON *entry = arr->child; entry != NULL; entry = entry->next) {
+        const size_t had = st->nzip_pending;
+        if (!cJSON_IsString(entry) || !fs_state_zip_begin(st, entry->valuestring) || st->nzip_pending == had) {
+            return fail(err, errlen, "%s", FS_TR(lang, "zip_pending: an invalid or repeated name, or too many", "zip_pending: un nombre no válido o repetido, o demasiados"));
+        }
+    }
+    return true;
+}
+
 /* "kept": [{"path": "sdmc:/3ds/Cloudpoint/user.key", "sha256": "<hex>"}, ...] */
 static bool read_kept(const cJSON *arr, fs_state_t *st, fs_lang lang, char *err, size_t errlen)
 {
@@ -464,7 +479,7 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
     if (!cJSON_IsObject(root)) {
         return fail(err, errlen, "%s", FS_TR(lang, "state.json is not a JSON object", "state.json no es un objeto JSON"));
     }
-    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false, seen_zip = false, seen_heads = false, seen_kept = false;
+    bool seen_schema = false, seen_luma = false, seen_gm9 = false, seen_apps = false, seen_cias = false, seen_zip = false, seen_pending = false, seen_heads = false, seen_kept = false;
     for (const cJSON *item = root->child; item != NULL; item = item->next) {
         const char *key = item->string;
         if (strcmp(key, "schema") == 0 && !seen_schema) {
@@ -506,6 +521,11 @@ static bool parse_into(const cJSON *root, fs_state_t *st, fs_lang lang, char *er
         } else if (strcmp(key, "zip_files") == 0 && !seen_zip) {
             seen_zip = true;
             if (!read_zip_files(item, st, lang, err, errlen)) {
+                return false;
+            }
+        } else if (strcmp(key, "zip_pending") == 0 && !seen_pending) {
+            seen_pending = true;
+            if (!read_zip_pending(item, st, lang, err, errlen)) {
                 return false;
             }
         } else {
@@ -612,6 +632,13 @@ char *fs_state_serialize(const fs_state_t *st)
                  cJSON_AddStringToObject(entry, "sha256", hex) != NULL && cJSON_AddStringToObject(entry, "tag", r->tag) != NULL &&
                  (r->updated[0] == '\0' || cJSON_AddStringToObject(entry, "updated", r->updated) != NULL);
         }
+    }
+
+    cJSON *pending = ok && st->nzip_pending > 0 ? cJSON_AddArrayToObject(root, "zip_pending") : NULL; /* absent when empty */
+    ok = ok && (st->nzip_pending == 0 || pending != NULL);
+    for (size_t i = 0; ok && i < st->nzip_pending; i++) {
+        cJSON *name = cJSON_CreateString(st->zip_pending[i]);
+        ok = name != NULL && cJSON_AddItemToArray(pending, name);
     }
 
     cJSON *kept = ok && st->nkept > 0 ? cJSON_AddArrayToObject(root, "kept") : NULL; /* absent when empty */
@@ -907,8 +934,50 @@ const fs_zip_file_record_t *fs_state_find_zip_file(const fs_state_t *st, const c
     return NULL;
 }
 
+/* Where the mark of `app` is; nzip_pending when it has none. */
+static size_t pending_at(const fs_state_t *st, const char *app)
+{
+    size_t i = 0;
+    while (i < st->nzip_pending && strcasecmp(st->zip_pending[i], app) != 0) {
+        i++;
+    }
+    return i;
+}
+
+bool fs_state_zip_begin(fs_state_t *st, const char *app)
+{
+    if (app == NULL || app[0] == '\0' || strlen(app) >= FS_APP_NAME_MAX) {
+        return false;
+    }
+    if (pending_at(st, app) < st->nzip_pending) {
+        return true;
+    }
+    if (st->nzip_pending == FS_APPS_MAX) {
+        return false;
+    }
+    strcpy(st->zip_pending[st->nzip_pending++], app);
+    return true;
+}
+
+static void drop_pending(fs_state_t *st, size_t i)
+{
+    st->nzip_pending--;
+    memmove(st->zip_pending + i, st->zip_pending + i + 1, (st->nzip_pending - i) * sizeof(st->zip_pending[0]));
+}
+
+void fs_state_zip_cancel(fs_state_t *st, const char *app)
+{
+    const size_t i = pending_at(st, app);
+    if (i < st->nzip_pending) {
+        drop_pending(st, i);
+    }
+}
+
 bool fs_state_zip_partial(const fs_state_t *st, const char *app)
 {
+    if (pending_at(st, app) < st->nzip_pending) {
+        return true;
+    }
     for (size_t i = 0; i < st->nzip; i++) {
         if (strcasecmp(st->zip[i].app, app) == 0 && st->zip[i].tag[0] == '\0') {
             return true;
@@ -917,15 +986,35 @@ bool fs_state_zip_partial(const fs_state_t *st, const char *app)
     return false;
 }
 
-void fs_state_zip_complete(fs_state_t *st, const char *app, const char *tag, const char *updated)
+/* The first `kept` records stay; the freed slots are zeroed. */
+static void cut_zip(fs_state_t *st, size_t kept)
 {
+    memset(&st->zip[kept], 0, (st->nzip - kept) * sizeof(st->zip[0]));
+    st->nzip = kept;
+}
+
+void fs_state_zip_complete(fs_state_t *st, const char *app, const char *tag, const char *updated, const char *const *paths, size_t n)
+{
+    fs_state_zip_cancel(st, app);
+    size_t kept = 0;
     for (size_t i = 0; i < st->nzip; i++) {
-        fs_zip_file_record_t *r = &st->zip[i];
-        if (strcasecmp(r->app, app) == 0 && r->tag[0] == '\0' && strlen(tag) < sizeof(r->tag) && strlen(updated) < sizeof(r->updated)) {
-            strcpy(r->tag, tag);
-            strcpy(r->updated, updated);
+        if (strcasecmp(st->zip[i].app, app) == 0) {
+            size_t k = 0;
+            while (k < n && !same_file(paths[k], st->zip[i].path)) {
+                k++;
+            }
+            if (k == n) {
+                continue;
+            }
+            snprintf(st->zip[i].tag, sizeof(st->zip[i].tag), "%s", tag); /* same bounds as the release's own fields */
+            snprintf(st->zip[i].updated, sizeof(st->zip[i].updated), "%s", updated);
         }
+        if (kept != i) {
+            st->zip[kept] = st->zip[i];
+        }
+        kept++;
     }
+    cut_zip(st, kept);
 }
 
 bool fs_state_set_zip_file(fs_state_t *st, const char *app, const char *path, const uint8_t sha256[FS_SHA256_SIZE], const char *tag,
@@ -972,25 +1061,33 @@ bool fs_state_zip_fits(const fs_state_t *st, const char *const *paths, size_t n)
     return st->nzip + fresh <= FS_STATE_MAX_ZIPFILES;
 }
 
+static bool zip_section(const fs_config_t *cfg, const char *app)
+{
+    for (size_t j = 0; j < cfg->napps; j++) {
+        if (cfg->apps[j].format == FS_APP_FMT_ZIP && same_file(app, cfg->apps[j].name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void fs_state_prune_zip(fs_state_t *st, const fs_config_t *cfg)
 {
     size_t kept = 0;
     for (size_t i = 0; i < st->nzip; i++) {
-        bool named = false;
-        for (size_t j = 0; j < cfg->napps && !named; j++) {
-            named = cfg->apps[j].format == FS_APP_FMT_ZIP && same_file(st->zip[i].app, cfg->apps[j].name);
-        }
-        if (named) {
+        if (zip_section(cfg, st->zip[i].app)) {
             if (kept != i) {
                 st->zip[kept] = st->zip[i];
             }
             kept++;
         }
     }
-    for (size_t i = kept; i < st->nzip; i++) {
-        memset(&st->zip[i], 0, sizeof(st->zip[i]));
+    cut_zip(st, kept);
+    for (size_t i = st->nzip_pending; i-- > 0;) {
+        if (!zip_section(cfg, st->zip_pending[i])) {
+            drop_pending(st, i);
+        }
     }
-    st->nzip = kept;
 }
 
 const fs_cia_head_record_t *fs_state_find_cia_head(const fs_state_t *st, const char *repo, const char *asset, const char *tag,

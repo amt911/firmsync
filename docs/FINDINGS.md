@@ -551,3 +551,11 @@ first and creates the database only when AM says it is not available; never with
   did not: `NDMU_EnterExclusiveState` (`exclusiveMode.cpp`), which stops StreetPass and the background downloads from sharing the Wi-Fi.
 - **Every check downloaded Vapecord's whole zip** (7 MB) while it was not installed, to look for a CIA it does not have. Seen with a download slowed to
   250 KiB/s: 29 s per check. `FS_ZIP_HEAD_MAX` is 2 MiB now.
+## Marking a half-done install after it failed is too late (2026-12-30)
+
+- The empty tag above is written when the install fails, so it missed whatever leaves no time for it (the power, a crash, a full card) and an
+  install that stopped after the CIA and before the first file: AM and the CIA record then said "Up to date". Now `zip_mark` saves the
+  section's name in `zip_pending` (state.json) **before** the CIA and the files, and only a whole install takes it off. If the mark cannot be
+  saved, nothing is installed. The key is absent when empty, so v0.10.0 can read the file except while an install is half-done.
+- `files_tag` is the tag of an app's first record, and a record of a file the new release dropped kept its old tag: a successful update was
+  offered again for ever. A whole install now drops those records (the file stays on the SD) and gives one tag to the rest.

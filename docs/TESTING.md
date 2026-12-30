@@ -403,6 +403,8 @@ No escribe la NAND: solo la SD. Necesita unos 20 MB libres.
    pasa a `Al día`. Existe `Vapecord/Data/PreSet/Furniture Sets/Pavé Series.inv`, con la `é` bien escrita al verlo en el PC.
 4. Sal, vuelve a entrar y pulsa **A**: PASS si `Vapecord` sigue `Al día` y la comprobación no se para varios segundos.
 5. En Rosalina (**L + abajo + SELECT**) activa el cargador de plugins y abre Animal Crossing: New Leaf: PASS si aparece el plugin.
+6. **A medias**: con el plugin sin instalar (o borrando antes `Vapecord/`), empieza la instalación y, hacia el archivo 50, cierra FirmSync desde
+   HOME. Ábrelo y pulsa **A**: PASS si la fila **no** dice `Al día`. Instala otra vez: PASS si termina, dice `Al día` y sigue así tras otra **A**.
 - Volver atrás: borra la carpeta `Vapecord/` y las de `luma/plugins/` del juego; quita la sección de `apps.ini`.
 - Me mandas: `log.txt` (dice cuánto tardó) y si el plugin aparece.
 - En Azahar (2026-12-29): los 364 archivos quedaron idénticos a los del zip. Eso no dice cuánto tarda en una consola.
