@@ -380,7 +380,7 @@ static bool net_perform_once(const char *url, const char *accept, bool with_toke
     show_progress(&t); /* the final numbers */
     aptSetSleepAllowed(sleep_was);
     aptSetHomeAllowed(home_was);
-    CURLcode cc = t.cc;
+    CURLcode cc = t.cc == CURLE_OK && t.cancel ? CURLE_ABORTED_BY_CALLBACK : t.cc; /* a "no" at the last moment is still a no */
     resp->status = t.status;
     stats_add(t.connections, t.connect_us);
     if (body.len >= BIG_BODY) {
@@ -391,7 +391,7 @@ static bool net_perform_once(const char *url, const char *accept, bool with_toke
     if (cc != CURLE_OK && cc != CURLE_ABORTED_BY_CALLBACK) {
         log_failure(&t, body.len);
     }
-    if (cc == CURLE_OK && big_buffer == BUFFER_UNTRIED) {
+    if (t.cc == CURLE_OK && big_buffer == BUFFER_UNTRIED) {
         big_buffer = BUFFER_WORKS;
     } else if (cc == CURLE_OPERATION_TIMEDOUT && big_buffer == BUFFER_UNTRIED && body.len == 0) {
         big_buffer = BUFFER_NEVER;

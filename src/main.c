@@ -250,6 +250,7 @@ typedef struct {
     u64 drawn_ms;   /* when the last frame ended, and how long it took */
     u32 draw_cost;
     bool go_home;   /* HOME was pressed during a request, which it cancels: leave once the operation has ended */
+    bool cancelled; /* the user cancelled the download of the operation that is running */
     fs_perf perf;   /* the check that is running: its time and longest pause go to the log */
     bool ptmu; /* ptmuInit worked */
     int battery;
@@ -436,6 +437,8 @@ static void perf_end(session *s, const char *what)
 static void begin_busy(session *s, const char *msg, int permille)
 {
     s->busy = true;
+    s->cancelled = false;
+    (void)aptCheckHomePressRejected(); /* libctru keeps a press refused during an earlier write: not meant for this operation */
     s->busy_msg = msg;
     s->permille = permille;
     present(s); /* the caller sets s->label first, so this first frame is not empty */
@@ -514,13 +517,21 @@ static bool wants_out(session *s, u32 keys)
     return !aptMainLoop() || s->go_home || (keys & KEY_B) != 0;
 }
 
+/* Gone to the HOME Menu, by this or another press: not again on the way back. */
+static void on_apt_home(APT_HookType what, void *ctx)
+{
+    if (what == APTHOOK_ONSUSPEND) {
+        ((session *)ctx)->go_home = false;
+    }
+}
+
 static bool on_ui_progress(void *ctx, uint64_t done, uint64_t total)
 {
     progress_ctx *p = ctx;
     session *s = p->s;
     if (p->cancelled || wants_out(s, busy_nav(s))) { /* it sticks: the next file of the same operation does not start either */
         if (!p->cancelled) {
-            p->cancelled = true;
+            p->cancelled = s->cancelled = true;
             snprintf(s->label, sizeof(s->label), "%s", FS_TR(s->app->lang, "Cancelling…", "Cancelando…"));
             s->hint[0] = '\0';
             present(s);
@@ -1401,7 +1412,7 @@ static void ui_install_all(session *s)
             break;
         case INST_STOP:
             stopped_at = nm;
-            stop = app->fail_kind == FS_FAIL_RATE ? FS_ALL_STOP_RATE : app->fail_kind == FS_FAIL_SD ? FS_ALL_STOP_SD
+            stop = s->cancelled ? FS_ALL_STOP_CANCELLED : app->fail_kind == FS_FAIL_RATE ? FS_ALL_STOP_RATE : app->fail_kind == FS_FAIL_SD ? FS_ALL_STOP_SD
                  : app->fail_kind == FS_FAIL_MEMORY ? FS_ALL_STOP_MEMORY : FS_ALL_STOP_NETWORK;
             fs_log(FS_TR(app->lang, "Install everything missing: stopped at %s: %s", "Instalar lo que falta: parada en %s: %s"), nm, app->message);
             break;
@@ -1539,6 +1550,8 @@ static void run_ui(fs_ui *ui, fs_app *app)
     begin_busy(&s, FS_TR(app->lang, "Reading the SD and CTRNAND…", "Leyendo la SD y la CTRNAND…"), -1);
     fs_app_cn_check(app); /* read-only: the cards say how CTRNAND compares with the SD from the start */
     end_busy(&s);
+    aptHookCookie home_hook;
+    aptHook(&home_hook, on_apt_home, &s);
     present(&s);
     show_long_error(&s); /* a config.ini or apps.ini error from start-up */
     ui_self_launch(&s);
@@ -1667,11 +1680,11 @@ static void run_ui(fs_ui *ui, fs_app *app)
         show_long_error(&s); /* after every action: the sequence number says whether this message was already shown */
         present(&s);
         fs_net_rest(); /* no operation is running here */
-        if (s.go_home) {
-            s.go_home = false;
+        if (s.go_home && !aptShouldClose()) { /* (closed meanwhile: nobody would wake us up) */
             aptJumpToHomeMenu(); /* returns when the user comes back or closes the app: aptMainLoop tells */
         }
     }
+    aptUnhook(&home_hook);
     app->busy_tick = NULL; /* its session ends with this function */
     app->busy_ctx = NULL;
     if (s.ptmu) {
